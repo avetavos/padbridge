@@ -4,9 +4,9 @@
 
 | เครื่อง | ไฟล์ |
 |---|---|
-| Mac ชิป Apple | `PadBridge-1.2.0-mac-arm64.dmg` |
-| Mac ชิป Intel | `PadBridge-1.2.0-mac-x64.dmg` |
-| Windows 64-bit | `PadBridge-1.2.0-win-x64.exe` |
+| Mac ชิป Apple | `PadBridge-1.3.0-mac-arm64.dmg` |
+| Mac ชิป Intel | `PadBridge-1.3.0-mac-x64.dmg` |
+| Windows 64-bit | `PadBridge-1.3.0-win-x64.exe` |
 | Linux 64-bit | ไฟล์ `.AppImage` |
 
 แอปยังไม่ได้เซ็นใบรับรอง ครั้งแรกระบบจะเตือน: บน Mac ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway ส่วน Windows กด More info > Run anyway
@@ -17,7 +17,9 @@
 - GTA V และ GTA VI ใช้ปุ่มแบบ GTA V บน PC
 - ตั้งความไวเมาส์เป็น cm/360° และวัดความเร็วกล้องของแต่ละเกมด้วย F7
 - หน้าทดสอบเป็นภาพจอยที่สว่างตามปุ่มที่กด
+- ผังปุ่มโปร่งแสงทับเกม เปิดปิดด้วย ` หรือ F10
 - โหมดเมนู: เลื่อนและคลิกด้วยเมาส์
+- หน้าเว็บ Xbox ค้าง กด F5 เพื่อโหลดใหม่ และมีไฟล์บันทึกปัญหา
 - แสดง ping, fps และแพ็กเก็ตที่หายระหว่างเล่น
 
 ## ควรรู้

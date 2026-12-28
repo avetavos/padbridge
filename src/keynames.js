@@ -1,0 +1,21 @@
+'use strict';
+
+// Names for KeyboardEvent.code values and mouse inputs; anything missing is derived from the code.
+const FULL = {
+  Mouse0: 'คลิกซ้าย', Mouse1: 'คลิกกลาง', Mouse2: 'คลิกขวา', Mouse3: 'เมาส์ 4', Mouse4: 'เมาส์ 5',
+  WheelUp: 'ล้อขึ้น', WheelDown: 'ล้อลง',
+  ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+  ShiftLeft: 'Shift ซ้าย', ShiftRight: 'Shift ขวา', ControlLeft: 'Ctrl ซ้าย', ControlRight: 'Ctrl ขวา',
+  CapsLock: 'Caps Lock', AltLeft: 'Alt ซ้าย', AltRight: 'Alt ขวา',
+  Backslash: '\\', Slash: '/', Period: '.', Comma: ',', Semicolon: ';', Quote: "'", Backquote: '`',
+  BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=',
+};
+
+// Small buttons on the drawing only have room for about three characters.
+const SHORT = {
+  Mouse0: 'M1', Mouse1: 'M3', Mouse2: 'M2', Mouse3: 'M4', Mouse4: 'M5', WheelUp: 'ล้อ↑', WheelDown: 'ล้อ↓',
+  Space: 'Spc', Enter: 'Ent', Backspace: 'Bsp', Delete: 'Del', Insert: 'Ins', PageUp: 'PgU', PageDown: 'PgD',
+  ShiftLeft: 'Shf', ShiftRight: 'Shf', ControlLeft: 'Ctl', ControlRight: 'Ctl', AltLeft: 'Alt', AltRight: 'Alt',
+};
+
+module.exports = { full: FULL, short: SHORT };

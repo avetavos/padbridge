@@ -6,7 +6,7 @@
 
 ดาวน์โหลดจาก [Releases](https://github.com/avetavos/padbridge/releases)
 
-- **Windows (x64):** เปิด `PadBridge-1.2.0-win-x64.exe` ถ้า SmartScreen เตือน เลือก More info > Run anyway
+- **Windows (x64):** เปิด `PadBridge-1.3.0-win-x64.exe` ถ้า SmartScreen เตือน เลือก More info > Run anyway
 - **macOS:** เปิด `.dmg` แล้วลาก `PadBridge.app` ไปที่ Applications ครั้งแรก macOS จะไม่ให้เปิด
   ให้ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway
 
@@ -22,11 +22,13 @@
 
 | ปุ่ม | หน้าที่ |
 |---|---|
+| ` หรือ F10 | แสดงหรือซ่อนผังปุ่มทับเกม |
 | F6 | แสดงหรือซ่อน ping |
 | F7 | วัดความเร็วกล้อง |
 | Z | สลับเดินเท้า / ขับรถ (GTA V, GTA VI, Battlefield 6) |
 | B | สลับโหมดบิน (GTA V, GTA VI) |
 | N | โหมดเมนู: ขยับเมาส์เพื่อเลือก คลิกซ้าย = A คลิกขวา = B |
+| F5 | โหลดหน้า Remote Play ใหม่ ถ้าค้าง |
 | F11 | เต็มจอ |
 
 ถ้าเปลี่ยนความไวก้านในเกม ต้องกด F7 วัดใหม่
@@ -73,6 +75,7 @@ npm run dist:linux # AppImage
 | `src/config.js` | โปรไฟล์ของแต่ละเกม ค่าเริ่มต้น และตรวจความถูกต้องของค่าที่บันทึก |
 | `src/preload.js` | จอยเสมือน: รับคีย์บอร์ด/เมาส์ แทน `navigator.getGamepads()` วัดความเร็วกล้อง และแสดง ping |
 | `src/main.js` | หน้าต่าง ไฟล์ตั้งค่า และสิทธิ์ของหน้าเว็บ |
+| `src/controller.svg` | ภาพจอยที่ใช้ทั้งในหน้าตั้งปุ่มและผังปุ่มทับเกม |
 | `src/settings/` | หน้าเลือกเกม ทดสอบ และตั้งปุ่ม |
 
 หน้าทดสอบอ่านค่าจาก `navigator.getGamepads()` ตัวเดียวกับที่หน้า Xbox อ่าน
@@ -86,5 +89,5 @@ npm run dist:linux # AppImage
 
 ## ออกเวอร์ชันใหม่
 
-แก้ `version` ใน `package.json` และ `RELEASE_NOTES.md` แล้ว push tag ที่ตรงกัน เช่น `v1.2.1`
+แก้ `version` ใน `package.json` และ `RELEASE_NOTES.md` แล้ว push tag ที่ตรงกัน เช่น `v1.3.0`
 GitHub Actions จะ build ทุกระบบและสร้าง release ให้

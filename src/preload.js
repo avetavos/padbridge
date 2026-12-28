@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, grabEscape, onEscape) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, grabEscape, onEscape, assets) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
@@ -13,7 +13,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   ];
   const WHEEL_TAP_MS = 80;
   const CAPS_TAP_MS = 120;
-  const APP_ACTIONS = ['TOGGLE', 'LAYER', 'FLY', 'CALIBRATE', 'STATS', 'POINTER'];
+  // The page reads the pad once per frame, so a very short press could fall between two reads.
+  const MIN_PRESS_MS = 50;
+  const APP_ACTIONS = ['TOGGLE', 'LAYER', 'FLY', 'CALIBRATE', 'STATS', 'OVERLAY', 'POINTER'];
   const LAYER_NAMES = { foot: 'เดินเท้า', drive: 'ขับรถ', fly: 'บิน' };
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
@@ -31,9 +33,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
 
   // ── State ──
   const held = new Set();         // physical inputs currently down
-  const tapUntil = new Map();     // inputs with no release event -> release time
+  const downAt = new Map();       // when each held input went down
+  const tapUntil = new Map();     // inputs released by a timer -> release time
   const mouse = { dx: 0, dy: 0, x: 0, y: 0, last: performance.now() };
   let active = false;
+  let wantLock = false;           // the page can lock the mouse too; only our own lock counts
   let profile;
   let layer = 'foot';             // 'foot', 'drive' or 'fly'
   let extras = new Map();         // multi-button commands of the current layer, by id
@@ -41,6 +45,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const radial = { x: 0, y: 0 };  // mouse position inside an open weapon/radio wheel
   let actionOf;                   // input code -> action, for the current layer
   let showStats = true;
+  let showOverlay = false;
+  let overlay = null;             // { host, faces } once built
+  let overlayButton;
   let statsBox;
   let statsText = '';
   let statsColor = '';
@@ -67,7 +74,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     releaseAll();
     if (isTester) window.dispatchEvent(new CustomEvent('padlayer', { detail: layer }));
-    else renderStats();
+    else { renderStats(); fillOverlay(); }
   }
   /** Change bindings mid-game; keys still held keep working under their new meaning. */
   function switchLayer(next) {
@@ -322,6 +329,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // ── Capture on/off (Pointer Lock) ──
   async function startCapture() {
     const target = document.fullscreenElement || document.body;
+    wantLock = true;
     try {
       // Raw input without OS mouse acceleration, where supported.
       await target.requestPointerLock({ unadjustedMovement: true });
@@ -329,9 +337,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       try { await target.requestPointerLock(); }
       catch (err) { console.warn('[PadBridge] pointer lock failed:', err); }
     }
+    updateCapture();
   }
-  document.addEventListener('pointerlockchange', () => {
-    active = !!document.pointerLockElement;
+  function updateCapture() {
+    if (!document.pointerLockElement) wantLock = false;
+    if (active === wantLock) return;
+    active = wantLock;
     calibration = null;
     pointerMode = false;
     setLayer(layer);
@@ -339,7 +350,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (active) announce();
     grabEscape(active && profile.escMenu);
     renderHud();
-  });
+  }
+  document.addEventListener('pointerlockchange', updateCapture);
   window.addEventListener('blur', releaseAll);
   // In games where Escape means "pause", the main process catches the key for us,
   // because the browser would otherwise use it to release the mouse.
@@ -378,11 +390,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (isTester) window.dispatchEvent(new CustomEvent('padpointer', { detail: pointerMode }));
       return true;
     }
+    if (action === 'OVERLAY') { toggleOverlay(); return true; }
     if (action === 'STATS') { showStats = !showStats; renderStats(); return true; }
     if (action === 'CALIBRATE') {
       if (!isTester) {
         releaseAll();
         calibration = { step: 0, startedAt: 0, result: {} };
+        if (showOverlay) toggleOverlay();
         renderHud();
       }
       return true;
@@ -400,7 +414,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     if (extra?.toLayer) switchLayer(extra.toLayer);
     if (tapMs) tapUntil.set(code, performance.now() + tapMs);
-    else held.add(code);
+    else { held.add(code); downAt.set(code, performance.now()); }
+  }
+  function release(code) {
+    if (!held.delete(code)) return;
+    const until = downAt.get(code) + MIN_PRESS_MS;
+    if (performance.now() < until) tapUntil.set(code, until);
   }
 
   listen('keydown', (e) => {
@@ -434,7 +453,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   listen('keyup', (e) => {
     // macOS drops keyup for keys held together with Cmd, so clear everything.
     if (e.key === 'Meta') held.clear();
-    held.delete(e.code);
+    release(e.code);
     // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off.
     if (active && isMac && e.code === 'CapsLock' && actionOf.has(e.code)) press(e.code, CAPS_TAP_MS);
     if (active && actionOf.has(e.code)) swallow(e);
@@ -451,7 +470,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       // Tester: clicks on empty space light up too; clicks on controls stay normal clicks.
       const code = `Mouse${e.button}`;
       if (isTester && !paused() && actionOf.get(code) in profile[layer] &&
-          !e.target.closest('button, input, label, summary, [data-a]')) held.add(code);
+          !e.target.closest('button, input, label, summary, [data-a]')) press(code);
       return;
     }
     swallow(e);
@@ -463,7 +482,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     report(code);
   });
   listen('mouseup', (e) => {
-    held.delete(`Mouse${e.button}`);
+    release(`Mouse${e.button}`);
     if (active) swallow(e);
   });
   listen('wheel', (e) => {
@@ -484,8 +503,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // ── On-page status (play window only; the settings page has its own UI) ──
   let hud;
   let hudTimer;
-  const keyName = (code) => code.replace(/^(Key|Digit)/, '').replace('Backslash', '\\');
-  const keyLabel = (action) => keyName(profile.app[action][0] ?? '');
+  const keyName = (code) => assets.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+  const shortName = (code) => assets.keys.short[code] ?? keyName(code).slice(0, 4);
+  const keyLabel = (action) => (profile.app[action][0] ? keyName(profile.app[action][0]) : '');
 
   function showHud(text, { background = '#33383f', hideAfter = 0, center = false } = {}) {
     if (isTester || !document.body) return;
@@ -501,20 +521,120 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       (center ? 'left:50%;top:32px;transform:translateX(-50%)' : 'left:24px;bottom:24px');
     hud.textContent = text;
     clearTimeout(hudTimer);
-    if (hideAfter) hudTimer = setTimeout(() => { hud.style.opacity = '0'; }, hideAfter);
+    if (hideAfter) hudTimer = setTimeout(() => { hud.style.opacity = '0'; hud.style.pointerEvents = 'none'; }, hideAfter);
     const parent = document.fullscreenElement || document.body;
     if (hud.parentNode !== parent) parent.appendChild(hud);
   }
   const stopKeys = () => [...(profile.escMenu ? [] : ['Esc']), ...profile.app.TOGGLE.map((c) => keyName(c))].join(' หรือ ');
   const flash = (text) => showHud(text, { background: '#1c6b3c', hideAfter: 1800 });
 
+  // ── Key map drawn over the game ──
+  const OVERLAY_CSS = `
+    :host { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; }
+    .face { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3vw; padding: 3vh 3vw;
+      font: 15px/1.5 system-ui, "Leelawadee UI", Thonburi, sans-serif; color: #eceff1; }
+    /* Two copies: surfaces at 50% so the game shows through, and lettering at full strength on top. */
+    .surfaces { background: #101312; opacity: .5; }
+    .surfaces :is(text, ul) { visibility: hidden; }
+    .lettering svg :is(path, circle):not(.line, .icon) { visibility: hidden; }
+    svg { flex: 0 1 auto; width: min(72vw, 118vh); max-height: 94vh; }
+    .body { fill: #222926; stroke: #7d8d86; stroke-width: 2; }
+    .dish { fill: #151a18; stroke: #7d8d86; stroke-width: 2; }
+    [data-a] :is(path, circle) { fill: #35403b; stroke: #9fb0a8; stroke-width: 2; }
+    .on :is(path, circle):not(.line, .icon) { fill: #45d483; stroke: #b9f5d2; }
+    .surfaces .on { opacity: 1; }
+    [data-a] .line { fill: none; stroke: #eceff1; stroke-width: 1.5; }
+    [data-a] .icon { fill: none; stroke: #eceff1; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+    text { fill: #fff; text-anchor: middle; paint-order: stroke; stroke: #101312; stroke-width: 3px; stroke-linejoin: round; }
+    .n { font-size: 18px; font-weight: 700; } .k { font-size: 15px; } .call { text-anchor: start; }
+    ul { flex: none; margin: 0; padding: 0; list-style: none; max-height: 94vh; text-shadow: 0 0 3px #101312, 0 0 3px #101312, 0 0 3px #101312; }
+    li { display: flex; gap: 12px; } b { min-width: 96px; text-align: right; }`;
+
+  function buildOverlay() {
+    const host = document.createElement('div');
+    const root = host.attachShadow({ mode: 'closed' });
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(OVERLAY_CSS);
+    root.adoptedStyleSheets = [sheet];
+    const drawing = new DOMParser().parseFromString(
+      assets.drawing.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml').documentElement;
+    const faces = ['surfaces', 'lettering'].map((name) => {
+      const face = document.createElement('div');
+      face.className = `face ${name}`;
+      face.append(document.importNode(drawing, true), document.createElement('ul'));
+      root.append(face);
+      return face;
+    });
+    overlay = { host, faces };
+  }
+  /** Write the keys of the current profile and layer onto the drawing. */
+  function fillOverlay() {
+    if (!overlay) return;
+    const rows = [
+      ...(profile.extras[layer] ?? []).map(({ id, label }) => [profile[layer][id], label]),
+      ...assets.appActions
+        .filter(({ id }) => (id !== 'LAYER' || profile.drive) && (id !== 'FLY' || profile.fly))
+        .map(({ id, label }) => [profile.app[id], label]),
+    ].filter(([codes]) => codes?.length);
+    for (const face of overlay.faces) {
+      for (const node of face.querySelectorAll('[data-a]')) {
+        const [code] = profile[layer][node.dataset.a] ?? [];
+        const full = node.querySelector('.full');
+        const short = node.querySelector('.short');
+        if (full) full.textContent = code ? keyName(code) : 'ว่าง';
+        if (short) short.textContent = code ? shortName(code) : '–';
+      }
+      face.querySelector('ul').replaceChildren(...rows.map(([codes, label]) => {
+        const row = document.createElement('li');
+        const key = document.createElement('b');
+        key.textContent = codes.map(keyName).join(' / ');
+        row.append(key, label);
+        return row;
+      }));
+    }
+  }
+  function lightOverlay() {
+    if (!showOverlay) return;
+    requestAnimationFrame(lightOverlay);
+    const on = activeActions(performance.now());
+    for (const node of overlay.faces[0].querySelectorAll('[data-a]')) node.classList.toggle('on', on.has(node.dataset.a));
+  }
+  function toggleOverlay() {
+    if (isTester) return;
+    showOverlay = !showOverlay;
+    if (showOverlay && !overlay) buildOverlay();
+    if (showOverlay) { fillOverlay(); requestAnimationFrame(lightOverlay); }
+    renderOverlay();
+  }
+  function renderOverlay() {
+    if (isTester || !document.body) return;
+    const parent = document.fullscreenElement || document.body;
+    if (!showOverlay) overlay?.host.remove();
+    else if (overlay.host.parentNode !== parent) parent.appendChild(overlay.host);
+    if (!overlayButton) {
+      overlayButton = document.createElement('button');
+      overlayButton.type = 'button';
+      overlayButton.tabIndex = -1;
+      overlayButton.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:10px 16px;border:0;border-radius:8px;' +
+        'font:15px/1.5 system-ui,"Leelawadee UI",Thonburi,sans-serif;color:#fff;background:#33383f;cursor:pointer';
+      overlayButton.addEventListener('click', () => { overlayButton.blur(); toggleOverlay(); });
+    }
+    const key = keyLabel('OVERLAY');
+    overlayButton.textContent = `${showOverlay ? 'ซ่อน' : 'แสดง'}ผังปุ่ม${key ? ` (${key})` : ''}`;
+    // While playing the mouse is captured, so the button could not be clicked anyway.
+    overlayButton.hidden = active;
+    if (overlayButton.parentNode !== parent) parent.appendChild(overlayButton);
+  }
+
   function renderHud() {
+    renderOverlay();
     if (calibration) {
       const { step, startedAt } = calibration;
       const hint = startedAt ? 'กำลังวัด กด Space เมื่อถึงจุดที่บอก' : STEPS[step].text;
       showHud(`${step + 1}/${STEPS.length}  ${hint}`, { center: true });
     } else if (active) {
       showHud(`${profile.name}: เริ่มแล้ว กด ${stopKeys()} เพื่อหยุด` +
+        (keyLabel('OVERLAY') ? ` กด ${keyLabel('OVERLAY')} เพื่อดูผังปุ่ม` : '') +
         (profile.mouse.calibrated || !keyLabel('CALIBRATE') ? '' : ` กด ${keyLabel('CALIBRATE')} เพื่อวัดความเร็วกล้องของเกมนี้`),
       { background: '#1c6b3c', hideAfter: 4000 });
     } else {
@@ -578,7 +698,18 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
 
   document.addEventListener('fullscreenchange', () => { renderHud(); renderStats(); });
-  window.addEventListener('load', () => { renderHud(); announce(); });
+  window.addEventListener('load', () => {
+    renderHud();
+    announce();
+    // Now and then the site's page never finishes starting. Say what to do instead of sitting there.
+    if (location.hostname === 'play.xbox.com') {
+      setTimeout(() => {
+        const started = Object.keys(document.body).some((key) => key.startsWith('__react'));
+        if (!started) showHud('หน้าเว็บ Xbox โหลดไม่เสร็จ กด F5 เพื่อโหลดใหม่', { background: '#8a4b12', center: true });
+        if (!started) console.error('[PadBridge] page did not start');
+      }, 15000);
+    }
+  });
 
   if (isTester) Object.assign(window, { startCapture, setPadLayer: setLayer });
 }
@@ -596,6 +727,7 @@ if (isSettings || isXbox) {
       (result) => { ipcRenderer.send('calibration:save', result); },
       (on) => { ipcRenderer.send('escape:grab', !!on); },
       (callback) => { ipcRenderer.on('escape:pressed', () => callback()); },
+      ipcRenderer.sendSync('overlay:get'),
     ],
   });
 }
@@ -609,6 +741,7 @@ if (isSettings) {
     importFile: () => ipcRenderer.invoke('settings:import'),
     exportFile: () => ipcRenderer.invoke('settings:export'),
     play: () => ipcRenderer.invoke('play:open'),
+    showLog: () => ipcRenderer.invoke('log:show'),
     onChange: (callback) => { ipcRenderer.on('config:changed', (_e, config) => callback(config)); },
   });
 }

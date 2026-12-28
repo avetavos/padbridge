@@ -1,7 +1,7 @@
 {
   "name": "padbridge",
   "productName": "PadBridge",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Play Xbox Remote Play with a keyboard and mouse as a virtual controller",
   "author": "avetavos",
   "private": true,

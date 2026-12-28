@@ -35,10 +35,11 @@ const APP_ACTIONS = [
   { id: 'FLY', label: 'สลับโหมดบิน', group: 'app' },
   { id: 'CALIBRATE', label: 'วัดความเร็วกล้อง', group: 'app' },
   { id: 'STATS', label: 'แสดง / ซ่อน ping', group: 'app' },
+  { id: 'OVERLAY', label: 'แสดง / ซ่อนผังปุ่ม', group: 'app' },
   { id: 'POINTER', label: 'โหมดเมนู (คลิก = A)', group: 'app' },
 ];
 
-const APP = { TOGGLE: ['F8', 'Backslash'], LAYER: ['KeyZ'], FLY: ['KeyB'], CALIBRATE: ['F7'], STATS: ['F6'], POINTER: ['KeyN'] };
+const APP = { TOGGLE: ['F8', 'Backslash'], LAYER: ['KeyZ'], FLY: ['KeyB'], CALIBRATE: ['F7'], STATS: ['F6'], OVERLAY: ['Backquote', 'F10'], POINTER: ['KeyN'] };
 const MOVE = { LS_UP: ['KeyW'], LS_DOWN: ['KeyS'], LS_LEFT: ['KeyA'], LS_RIGHT: ['KeyD'] };
 const LOOK = { RS_UP: ['KeyI'], RS_DOWN: ['KeyK'], RS_LEFT: ['KeyJ'], RS_RIGHT: ['KeyL'] };
 const SHOOT = { LT: ['Mouse2'], RT: ['Mouse0'] };

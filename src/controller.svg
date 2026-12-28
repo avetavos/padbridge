@@ -1,0 +1,30 @@
+<svg viewBox="128 32 744 582" aria-label="จอยเสมือน">
+  <g data-a="LT" class="" role="button" tabindex="0"><title></title><path d="M268 104V74q0-34 40-34h40q32 0 32 34v30z"/><text x="324" y="66" class="n">LT</text><text x="324" y="88" class="k full"></text></g>
+  <g data-a="RT" class="" role="button" tabindex="0"><title></title><path d="M732 104V74q0-34-40-34h-40q-32 0-32 34v30z"/><text x="676" y="66" class="n">RT</text><text x="676" y="88" class="k full"></text></g>
+  <g data-a="LB" class="" role="button" tabindex="0"><title></title><path d="M240 160q6-46 54-46h92q26 0 26 24v22z"/><text x="300" y="144" class="n">LB</text><text x="358" y="144" class="k full"></text></g>
+  <g data-a="RB" class="" role="button" tabindex="0"><title></title><path d="M760 160q-6-46-54-46h-92q-26 0-26 24v22z"/><text x="700" y="144" class="n">RB</text><text x="642" y="144" class="k full"></text></g>
+  <path class="body" d="M306 152Q360 140 404 156H596Q640 140 694 152C776 166 806 250 832 380C852 482 846 592 782 602C722 610 700 548 664 510C640 486 600 478 500 478C400 478 360 486 336 510C300 548 278 610 218 602C154 592 148 482 168 380C194 250 224 166 306 152Z"/>
+  <circle class="dish" cx="312" cy="254" r="74"/>
+  <g data-a="LS_UP" class="" role="button" tabindex="0"><title></title><circle cx="312" cy="199" r="17"/><text x="312" y="204" class="k short"></text></g>
+  <g data-a="LS_DOWN" class="" role="button" tabindex="0"><title></title><circle cx="312" cy="309" r="17"/><text x="312" y="314" class="k short"></text></g>
+  <g data-a="LS_LEFT" class="" role="button" tabindex="0"><title></title><circle cx="257" cy="254" r="17"/><text x="257" y="259" class="k short"></text></g>
+  <g data-a="LS_RIGHT" class="" role="button" tabindex="0"><title></title><circle cx="367" cy="254" r="17"/><text x="367" y="259" class="k short"></text></g>
+  <g data-a="LS" class="press" role="button" tabindex="0"><title></title><path class="line" d="M258 203L196 138"/><text x="136" y="108" class="k call">กด LS</text><text x="136" y="128" class="k full call"></text><g class="cap"><circle cx="312" cy="254" r="33"/><text x="312" y="260" class="n">LS</text></g></g>
+  <circle class="dish" cx="604" cy="386" r="74"/>
+  <g data-a="RS_UP" class="" role="button" tabindex="0"><title></title><circle cx="604" cy="331" r="17"/><text x="604" y="336" class="k short"></text></g>
+  <g data-a="RS_DOWN" class="" role="button" tabindex="0"><title></title><circle cx="604" cy="441" r="17"/><text x="604" y="446" class="k short"></text></g>
+  <g data-a="RS_LEFT" class="" role="button" tabindex="0"><title></title><circle cx="549" cy="386" r="17"/><text x="549" y="391" class="k short"></text></g>
+  <g data-a="RS_RIGHT" class="" role="button" tabindex="0"><title></title><circle cx="659" cy="386" r="17"/><text x="659" y="391" class="k short"></text></g>
+  <g data-a="RS" class="press" role="button" tabindex="0"><title></title><path class="line" d="M590 460L556 522"/><text x="548" y="542" class="k mid">กด RS</text><text x="548" y="562" class="k full mid"></text><g class="cap"><circle cx="604" cy="386" r="33"/><text x="604" y="392" class="n">RS</text></g></g>
+  <g data-a="UP" class="" role="button" tabindex="0"><title></title><path d="M377 367V328q0-8 8-8h22q8 0 8 8v39L396 386z"/><text x="396" y="349" class="k short"></text></g>
+  <g data-a="DOWN" class="" role="button" tabindex="0"><title></title><path d="M377 405V444q0 8 8 8h22q8 0 8-8v-39L396 386z"/><text x="396" y="433" class="k short"></text></g>
+  <g data-a="LEFT" class="" role="button" tabindex="0"><title></title><path d="M377 367H338q-8 0-8 8v22q0 8 8 8h39L396 386z"/><text x="353" y="391" class="k short"></text></g>
+  <g data-a="RIGHT" class="" role="button" tabindex="0"><title></title><path d="M415 367H454q8 0 8 8v22q0 8-8 8h-39L396 386z"/><text x="439" y="391" class="k short"></text></g>
+  <g data-a="Y" class="" role="button" tabindex="0"><title></title><circle cx="690" cy="202" r="28"/><text x="690" y="201" class="n">Y</text><text x="690" y="219" class="k short"></text></g>
+  <g data-a="X" class="" role="button" tabindex="0"><title></title><circle cx="638" cy="254" r="28"/><text x="638" y="253" class="n">X</text><text x="638" y="271" class="k short"></text></g>
+  <g data-a="B" class="" role="button" tabindex="0"><title></title><circle cx="742" cy="254" r="28"/><text x="742" y="253" class="n">B</text><text x="742" y="271" class="k short"></text></g>
+  <g data-a="A" class="" role="button" tabindex="0"><title></title><circle cx="690" cy="306" r="28"/><text x="690" y="305" class="n">A</text><text x="690" y="323" class="k short"></text></g>
+  <g data-a="GUIDE" class="" role="button" tabindex="0"><title></title><circle cx="500" cy="200" r="22"/><path class="icon" d="M489 201l11-10 11 10M492 199v11h16v-11"/><text x="500" y="242" class="k">Xbox</text><text x="500" y="260" class="k full"></text></g>
+  <g data-a="VIEW" class="" role="button" tabindex="0"><title></title><circle cx="436" cy="232" r="16"/><path class="icon" d="M429 226h9v7h-9zM434 231h9v7h-9z"/><text x="436" y="268" class="k">View</text><text x="436" y="286" class="k full"></text></g>
+  <g data-a="MENU" class="" role="button" tabindex="0"><title></title><circle cx="564" cy="232" r="16"/><path class="icon" d="M557 227h14M557 232h14M557 237h14"/><text x="564" y="268" class="k">Menu</text><text x="564" y="286" class="k full"></text></g>
+</svg>

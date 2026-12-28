@@ -5,10 +5,13 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { ACTIONS, APP_ACTIONS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize } = require('./config');
 
+const KEY_NAMES = require('./keynames');
+
 const PLAY_URL = 'https://www.xbox.com/remoteplay';
 const PLAY_PARTITION = 'persist:xbox';
 const SETTINGS_FILE = path.join(__dirname, 'settings', 'index.html');
 const SETTINGS_URL = pathToFileURL(SETTINGS_FILE).href;
+const DRAWING = fs.readFileSync(path.join(__dirname, 'controller.svg'), 'utf8');
 const PRELOAD = path.join(__dirname, 'preload.js');
 // Hosts that may load inside the play window; anything else opens in the normal browser.
 const ALLOWED_HOSTS = ['xbox.com', 'live.com', 'microsoft.com', 'microsoftonline.com', 'xboxlive.com'];
@@ -38,6 +41,34 @@ function setConfig(next) {
   for (const win of [settingsWindow, playWindow]) win?.webContents.send('profile:changed', activeProfile());
   settingsWindow?.webContents.send('config:changed', config);
   return config;
+}
+
+// ── Problem log for the Xbox page ──
+const logPath = () => path.join(app.getPath('userData'), 'remote-play.log');
+const MAX_LOG = 500 * 1024;
+let logSize = 0;
+
+/** Addresses and messages can carry sign-in tokens, so drop queries and anything token-like. */
+const redact = (text) => String(text)
+  .replace(/[?#][^\s"')]*/g, '')
+  .replace(/[A-Za-z0-9_\-.+/=]{60,}/g, '[…]')
+  .slice(0, 600);
+function log(kind, text) {
+  if (logSize > MAX_LOG) return;
+  const line = `${new Date().toISOString()} ${kind} ${redact(text)}\n`;
+  logSize += line.length;
+  fs.appendFile(logPath(), line, () => {});
+}
+function watchForProblems(webContents) {
+  webContents.on('console-message', (e) => {
+    if (e.level === 'warning' || e.level === 'error') log(e.level, e.message);
+  });
+  webContents.on('did-navigate', (_e, url, status) => log('page', `${status} ${url}`));
+  webContents.on('did-fail-load', (_e, code, description, url) => log('load-failed', `${code} ${description} ${url}`));
+  webContents.on('render-process-gone', (_e, { reason }) => log('crashed', reason));
+  webContents.session.webRequest.onErrorOccurred((d) => {
+    if (d.error !== 'net::ERR_ABORTED') log('request-failed', `${d.error} ${d.url}`);
+  });
 }
 
 // ── Escape as the game's menu key ──
@@ -85,6 +116,7 @@ function openPlay() {
     webPreferences: webPreferences({ partition: PLAY_PARTITION, backgroundThrottling: false }),
   });
   const { webContents } = playWindow;
+  watchForProblems(webContents);
   webContents.on('will-navigate', (e) => {
     if (!isAllowed(e.url)) { e.preventDefault(); openOutside(e.url); }
   });
@@ -99,6 +131,10 @@ function openPlay() {
     if (input.type === 'keyDown' && input.key === 'F11' && !input.isAutoRepeat) {
       e.preventDefault();
       playWindow.setFullScreen(!playWindow.isFullScreen());
+    }
+    if (input.type === 'keyDown' && input.key === 'F5' && !input.isAutoRepeat) {
+      e.preventDefault();
+      playWindow.loadURL(PLAY_URL);
     }
   });
   webContents.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
@@ -118,6 +154,7 @@ function openPlay() {
 
 // ── IPC ──
 ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
+ipcMain.on('overlay:get', (e) => { e.returnValue = { drawing: DRAWING, keys: KEY_NAMES, appActions: APP_ACTIONS }; });
 ipcMain.on('escape:grab', (e, on) => {
   if (playWindow && e.sender === playWindow.webContents) setWantEscape(on === true);
 });
@@ -139,6 +176,7 @@ function handle(channel, fn) {
 }
 handle('settings:init', () => ({
   config, actions: ACTIONS, appActions: APP_ACTIONS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
+  drawing: DRAWING, keys: KEY_NAMES,
 }));
 handle('settings:save', (next) => setConfig(next));
 handle('settings:reset', (id) => {
@@ -164,6 +202,7 @@ handle('settings:import', async () => {
   return { config: setConfig(data) };
 });
 handle('play:open', () => openPlay());
+handle('log:show', () => shell.showItemInFolder(fs.existsSync(logPath()) ? logPath() : app.getPath('userData')));
 
 // ── App ──
 if (!app.requestSingleInstanceLock()) {
@@ -176,9 +215,11 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', openSettings);
   app.whenReady().then(() => {
     config = loadConfig();
+    fs.writeFileSync(logPath(), `PadBridge ${app.getVersion()} ${process.platform} ${process.arch}\n`);
     // Windows/Linux: no menu, so Ctrl+W and friends can't close the game.
     Menu.setApplicationMenu(process.platform === 'darwin'
-      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
+        { label: 'Remote Play', submenu: [{ label: 'โหลดหน้าใหม่', click: () => { if (playWindow) playWindow.loadURL(PLAY_URL); else openPlay(); } }] }])
       : null);
 
     const granted = ['pointerLock', 'fullscreen', 'keyboardLock', 'storage-access', 'top-level-storage-access'];
