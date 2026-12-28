@@ -1,0 +1,193 @@
+'use strict';
+const { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, session, shell } = require('electron');
+const fs = require('node:fs');
+const path = require('node:path');
+const { pathToFileURL } = require('node:url');
+const { ACTIONS, APP_ACTIONS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize } = require('./config');
+
+const PLAY_URL = 'https://www.xbox.com/remoteplay';
+const PLAY_PARTITION = 'persist:xbox';
+const SETTINGS_FILE = path.join(__dirname, 'settings', 'index.html');
+const SETTINGS_URL = pathToFileURL(SETTINGS_FILE).href;
+const PRELOAD = path.join(__dirname, 'preload.js');
+// Hosts that may load inside the play window; anything else opens in the normal browser.
+const ALLOWED_HOSTS = ['xbox.com', 'live.com', 'microsoft.com', 'microsoftonline.com', 'xboxlive.com'];
+
+let settingsWindow = null;
+let playWindow = null;
+let config = sanitize();
+
+// ── Config file ──
+const configPath = () => path.join(app.getPath('userData'), 'config.json');
+
+function loadConfig() {
+  try { return sanitize(JSON.parse(fs.readFileSync(configPath(), 'utf8'))); }
+  catch (err) {
+    if (err.code !== 'ENOENT') console.warn('Ignoring unreadable config:', err.message);
+    return sanitize();
+  }
+}
+const activeProfile = () => config.profiles[config.active];
+
+function setConfig(next) {
+  config = sanitize(next);
+  // Write then rename, so a crash can't leave a half-written file.
+  const tmp = `${configPath()}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(config, null, 2));
+  fs.renameSync(tmp, configPath());
+  for (const win of [settingsWindow, playWindow]) win?.webContents.send('profile:changed', activeProfile());
+  settingsWindow?.webContents.send('config:changed', config);
+  return config;
+}
+
+// ── Escape as the game's menu key ──
+// Chromium releases the mouse on Escape before the page or 'before-input-event' can see it,
+// so take the key from the system instead, only while the game window is focused and captured.
+let wantEscape = false;
+function updateEscape() {
+  const grab = wantEscape && !!playWindow?.isFocused();
+  if (grab === globalShortcut.isRegistered('Escape')) return;
+  if (grab) globalShortcut.register('Escape', () => playWindow?.webContents.send('escape:pressed'));
+  else globalShortcut.unregister('Escape');
+}
+function setWantEscape(on) { wantEscape = on; updateEscape(); }
+
+// ── Windows ──
+const isAllowed = (url) => {
+  try {
+    const { protocol, hostname } = new URL(url);
+    return protocol === 'https:' && ALLOWED_HOSTS.some((h) => hostname === h || hostname.endsWith(`.${h}`));
+  } catch { return false; }
+};
+const openOutside = (url) => { if (/^https?:/.test(url)) shell.openExternal(url); };
+
+const webPreferences = (extra) => ({
+  preload: PRELOAD, contextIsolation: true, sandbox: true, nodeIntegration: false, spellcheck: false, ...extra,
+});
+
+function openSettings() {
+  if (settingsWindow) { settingsWindow.show(); settingsWindow.focus(); return; }
+  settingsWindow = new BrowserWindow({
+    width: 1180, height: 800, minWidth: 940, minHeight: 620,
+    title: 'PadBridge', backgroundColor: '#101312',
+    webPreferences: webPreferences(),
+  });
+  settingsWindow.webContents.on('will-navigate', (e) => e.preventDefault());
+  settingsWindow.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  settingsWindow.on('closed', () => { settingsWindow = null; });
+  settingsWindow.loadFile(SETTINGS_FILE);
+}
+
+function openPlay() {
+  if (playWindow) { playWindow.show(); playWindow.focus(); return; }
+  playWindow = new BrowserWindow({
+    width: 1280, height: 760, title: 'Remote Play', backgroundColor: '#000000',
+    webPreferences: webPreferences({ partition: PLAY_PARTITION, backgroundThrottling: false }),
+  });
+  const { webContents } = playWindow;
+  webContents.on('will-navigate', (e) => {
+    if (!isAllowed(e.url)) { e.preventDefault(); openOutside(e.url); }
+  });
+  webContents.setWindowOpenHandler(({ url }) => {
+    if (isAllowed(url)) {
+      return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: webPreferences({ partition: PLAY_PARTITION }) } };
+    }
+    openOutside(url);
+    return { action: 'deny' };
+  });
+  webContents.on('before-input-event', (e, input) => {
+    if (input.type === 'keyDown' && input.key === 'F11' && !input.isAutoRepeat) {
+      e.preventDefault();
+      playWindow.setFullScreen(!playWindow.isFullScreen());
+    }
+  });
+  webContents.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
+    if (!isMainFrame || code === -3 || !playWindow) return;   // -3: replaced by another navigation
+    dialog.showMessageBox(playWindow, {
+      type: 'error', message: 'เปิดหน้า Xbox Remote Play ไม่ได้',
+      detail: `ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง (${description})`, buttons: ['ลองอีกครั้ง', 'ปิด'], cancelId: 1,
+    }).then(({ response }) => { if (response === 0) playWindow?.loadURL(PLAY_URL); });
+  });
+  playWindow.on('closed', () => { playWindow = null; setWantEscape(false); });
+  webContents.on('did-navigate', () => setWantEscape(false));
+  webContents.on('render-process-gone', () => setWantEscape(false));
+  playWindow.on('focus', updateEscape);
+  playWindow.on('blur', updateEscape);
+  playWindow.loadURL(PLAY_URL);
+}
+
+// ── IPC ──
+ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
+ipcMain.on('escape:grab', (e, on) => {
+  if (playWindow && e.sender === playWindow.webContents) setWantEscape(on === true);
+});
+// Comes from the Xbox page's window, so accept nothing but the four measured numbers.
+ipcMain.on('calibration:save', (e, result) => {
+  if (!playWindow || e.sender !== playWindow.webContents) return;
+  const { deadzone, maxTurn, curve, adsTurn } = result ?? {};
+  if (![deadzone, maxTurn, curve, adsTurn].every(Number.isFinite)) return;
+  const next = structuredClone(config);
+  Object.assign(next.profiles[next.active].mouse, { deadzone, maxTurn, curve, adsTurn, calibrated: true });
+  setConfig(next);
+});
+
+function handle(channel, fn) {
+  ipcMain.handle(channel, (e, ...args) => {
+    if (e.senderFrame?.url !== SETTINGS_URL) throw new Error('Not allowed');
+    return fn(...args);
+  });
+}
+handle('settings:init', () => ({
+  config, actions: ACTIONS, appActions: APP_ACTIONS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
+}));
+handle('settings:save', (next) => setConfig(next));
+handle('settings:reset', (id) => {
+  const { [id]: _dropped, ...profiles } = config.profiles;
+  return setConfig({ ...config, profiles });
+});
+handle('settings:export', async () => {
+  const { canceled, filePath } = await dialog.showSaveDialog(settingsWindow, {
+    defaultPath: 'padbridge-keys.json', filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (canceled) return false;
+  fs.writeFileSync(filePath, JSON.stringify(config, null, 2));
+  return true;
+});
+handle('settings:import', async () => {
+  const { canceled, filePaths } = await dialog.showOpenDialog(settingsWindow, {
+    properties: ['openFile'], filters: [{ name: 'JSON', extensions: ['json'] }],
+  });
+  if (canceled) return null;
+  let data;
+  try { data = JSON.parse(fs.readFileSync(filePaths[0], 'utf8')); } catch { return { error: true }; }
+  if (!data?.profiles && !data?.bindings) return { error: true };
+  return { config: setConfig(data) };
+});
+handle('play:open', () => openPlay());
+
+// ── App ──
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  // Look like the Chromium we are, so the site doesn't reject an unknown browser.
+  app.userAgentFallback = app.userAgentFallback
+    .replace(/\s(Electron|PadBridge|padbridge)\/\S+/g, '');
+
+  app.on('second-instance', openSettings);
+  app.whenReady().then(() => {
+    config = loadConfig();
+    // Windows/Linux: no menu, so Ctrl+W and friends can't close the game.
+    Menu.setApplicationMenu(process.platform === 'darwin'
+      ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' }])
+      : null);
+
+    const granted = ['pointerLock', 'fullscreen', 'keyboardLock', 'storage-access', 'top-level-storage-access'];
+    for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION)]) {
+      s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
+    }
+    openSettings();
+    app.on('activate', openSettings);
+  });
+  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('window-all-closed', () => app.quit());
+}
