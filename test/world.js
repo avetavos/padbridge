@@ -49,6 +49,7 @@ async function makeWorld(mouse = {}) {
   const world = {
     api, fire,
     get now() { return now; },
+    advance(ms) { now += ms; }, // advance the clock without reading the pad
     pad: () => navigator.getGamepads().find(Boolean),
     wait(ms, step = 4, each = nothing) { for (let t = 0; t < ms; t += step) { now += step; each(now); world.pad(); } },
     down: (code) => fire('keydown', { code, key: code }),

@@ -7,7 +7,10 @@
   "private": true,
   "main": "src/main.js",
   "scripts": {
-    "start": "electron .",
+    "start": "node scripts/start.js .",
+    "build:mouse": "node scripts/build-mouse.js",
+    "bench:look": "node scripts/bench-look.js",
+    "predist:mac": "npm run build:mouse",
     "test": "node --test",
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
@@ -23,6 +26,7 @@
     "productName": "PadBridge",
     "files": [
       "src/**/*",
+      "!src/native/*.m",
       "package.json"
     ],
     "directories": {
@@ -49,6 +53,7 @@
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
+      "asarUnpack": ["src/native/*.node"],
       "target": [
         {
           "target": "dmg",

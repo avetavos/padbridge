@@ -36,17 +36,30 @@ const APP_ACTIONS = [
   { id: 'CALIBRATE', label: 'วัดความเร็วกล้อง', group: 'app' },
   { id: 'STATS', label: 'แสดง / ซ่อน ping', group: 'app' },
   { id: 'OVERLAY', label: 'แสดง / ซ่อนผังปุ่ม', group: 'app' },
+  { id: 'FOOT', label: 'กลับสู่โหมดเดินเท้า', group: 'app' },
+  { id: 'PROMPTS', label: 'ป้ายปุ่ม PC บนภาพ / แถบเทียบปุ่ม / ปิด', group: 'app' },
   { id: 'POINTER', label: 'โหมดเมนู (คลิก = A)', group: 'app' },
 ];
 
-const APP = { TOGGLE: ['F8', 'Backslash'], LAYER: ['KeyZ'], FLY: ['KeyB'], CALIBRATE: ['F7'], STATS: ['F6'], OVERLAY: ['Backquote', 'F10'], POINTER: ['KeyN'] };
+const APP = {
+  TOGGLE: ['F8', 'Backslash'], LAYER: ['KeyZ'], FLY: ['KeyB'], CALIBRATE: ['F7'], STATS: ['F6'],
+  OVERLAY: ['Backquote', 'F10'], POINTER: ['F3'], FOOT: ['F5'], PROMPTS: ['F4'],
+};
 const MOVE = { LS_UP: ['KeyW'], LS_DOWN: ['KeyS'], LS_LEFT: ['KeyA'], LS_RIGHT: ['KeyD'] };
 const LOOK = { RS_UP: ['KeyI'], RS_DOWN: ['KeyK'], RS_LEFT: ['KeyJ'], RS_RIGHT: ['KeyL'] };
 const SHOOT = { LT: ['Mouse2'], RT: ['Mouse0'] };
 const SYSTEM = { MENU: ['KeyP'], GUIDE: ['F9'] };
 
-const PITCH_ROLL = {
-  LS_UP: ['Numpad8', 'ArrowUp'], LS_DOWN: ['Numpad5', 'ArrowDown'], LS_LEFT: ['Numpad4', 'ArrowLeft'], LS_RIGHT: ['Numpad6', 'ArrowRight'],
+// These keys retain the same meaning on foot and in vehicles.
+const COMMON = {
+  ...LOOK, ...SYSTEM,
+  UP: ['ArrowUp'], DOWN: ['ArrowDown'], LEFT: ['ArrowLeft'], RIGHT: ['KeyE', 'ArrowRight'],
+  VIEW: ['KeyV'], LB: ['Tab'], RS: ['KeyC', 'Mouse1'], Y: ['KeyY'],
+  VEHICLE: ['KeyF'], SPECIAL: ['CapsLock', 'Mouse3'], MAP: ['KeyM'], STICK: ['AltLeft', 'AltRight', 'KeyT'],
+};
+const VEHICLE_KEYS = {
+  RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA', 'Numpad4'], LS_RIGHT: ['KeyD', 'Numpad6'],
+  LS_UP: ['ShiftLeft', 'ShiftRight', 'Numpad8'], LS_DOWN: ['ControlLeft', 'ControlRight', 'Numpad5'],
 };
 
 /**
@@ -58,6 +71,7 @@ const PITCH_ROLL = {
  *   set      commands with the same text here share one line on the key map
  */
 const STICK = { id: 'STICK', label: 'ดันก้านขวาค้างด้วยเมาส์', stick: true };
+const FOCUS = { id: 'SPECIAL', label: 'Focus', hold: ['LS', 'RS'] };
 const MAP = { id: 'MAP', label: 'แผนที่', steps: [[['MENU'], 100], [[], 900], [['A'], 100]] };
 // The weapon wheel needs LB held for a moment before it is open.
 const wheelSlot = (id, label, ...direction) => ({
@@ -67,22 +81,23 @@ const wheelSlot = (id, label, ...direction) => ({
 // deadzone..fps describe how the game turns the camera, measured with Look Sensitivity 14, Response
 // Curve Standard and right deadzone 0. In-game calibration replaces them with the player's own.
 const MOUSE = {
-  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0,
+  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 140, verticalTurn: 1, fps: 30, calibrated: false,
 };
 
 /**
- * The default keys of GTA V on PC, for the Default control scheme of GTA VI. Layers map
+ * Keyboard and mouse for the Default control scheme of GTA VI. Layers map
  * action -> physical inputs: KeyboardEvent.code values (independent of the Thai/English
  * layout), Mouse0-4, WheelUp or WheelDown. `rev` goes up when saved bindings no longer fit.
  */
 const PRESET = {
-  name: 'GTA VI', rev: 2,
+  name: 'GTA VI', rev: 3,
   radial: { foot: ['LB', 'LEFT', 'DOWN', 'RIGHT'], drive: ['LB', 'LEFT', 'DOWN', 'RIGHT'] },
   extras: {
     foot: [
-      { id: 'VEHICLE', label: 'ขึ้นยานพาหนะ', hold: ['Y'] }, MAP, STICK,
-      { id: 'THROW', label: 'ปาระเบิด', steps: [[['LT'], 60], [['LT', 'RB'], 500]] }, { id: 'SPECIAL', label: 'Focus', hold: ['LS', 'RS'] },
+      { id: 'VEHICLE', label: 'ขึ้นยานพาหนะ', hold: ['Y'] }, MAP, STICK, FOCUS,
+      { id: 'THROW', label: 'ปาระเบิด', steps: [[['LT'], 60], [['LT', 'RB'], 500]] },
+      { id: 'SHOULDER', label: 'กระโดด / สลับไหล่ตอนเล็ง', hold: ['A'], aim: ['LEFT'] },
       { id: 'NEXT', label: 'สลับอาวุธ / ซูมเข้า', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['UP'] },
       { id: 'PREV', label: 'สลับอาวุธ / ซูมออก', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['DOWN'] },
       wheelSlot('SLOT1', 'ช่องอาวุธบน', 'RS_UP'), wheelSlot('SLOT2', 'ช่องอาวุธบนขวา', 'RS_UP', 'RS_RIGHT'),
@@ -90,36 +105,27 @@ const PRESET = {
       wheelSlot('SLOT5', 'ช่องอาวุธล่าง', 'RS_DOWN'), wheelSlot('SLOT6', 'ช่องอาวุธล่างซ้าย', 'RS_DOWN', 'RS_LEFT'),
       wheelSlot('SLOT7', 'ช่องอาวุธซ้าย', 'RS_LEFT'), wheelSlot('SLOT8', 'ช่องอาวุธบนซ้าย', 'RS_UP', 'RS_LEFT'),
     ],
-    drive: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP, STICK],
-    fly: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP],
+    drive: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP, FOCUS, STICK],
+    fly: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP, FOCUS, STICK],
   },
   foot: {
-    ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
-    A: ['Space', 'Enter'], B: ['ControlLeft', 'Backspace'], X: ['KeyR', 'KeyO', 'KeyX'], Y: ['KeyE', 'KeyY'],
-    LB: ['Tab'], RB: ['KeyQ'], LS: ['ShiftLeft'], RS: ['KeyC'],
-    UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight'],
-    VIEW: ['KeyV'],
-    VEHICLE: ['KeyF'], THROW: ['KeyG'], SPECIAL: ['CapsLock'], MAP: ['KeyM'], STICK: ['KeyT'], NEXT: ['WheelUp'], PREV: ['WheelDown'],
+    ...COMMON, ...MOVE, ...SHOOT,
+    A: ['Space', 'Enter'], B: ['ControlLeft', 'ControlRight', 'Backspace'], X: ['KeyR'],
+    RB: ['KeyQ', 'Mouse4'], LS: ['ShiftLeft', 'ShiftRight'], SHOULDER: ['KeyX'],
+    THROW: ['KeyG'], NEXT: ['WheelUp'], PREV: ['WheelDown'],
     SLOT1: ['Digit1'], SLOT2: ['Digit2'], SLOT3: ['Digit3'], SLOT4: ['Digit4'],
     SLOT5: ['Digit5'], SLOT6: ['Digit6'], SLOT7: ['Digit7'], SLOT8: ['Digit8'],
   },
   // One set for everything that moves: in an aircraft the same keys give throttle, roll and pitch.
   drive: {
-    ...LOOK, ...SYSTEM,
-    RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA', 'Numpad4'], LS_RIGHT: ['KeyD', 'Numpad6'],
-    LS_UP: ['ShiftLeft', 'Numpad8'], LS_DOWN: ['ControlLeft', 'Numpad5'],
-    RB: ['Mouse0'], LB: ['Tab'], A: ['Space', 'Enter'], B: ['KeyH', 'KeyX', 'Backspace'], X: ['KeyR'], Y: ['KeyY'],
-    LS: ['KeyE', 'KeyG'], RS: ['KeyC'],
-    UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft', 'KeyQ'], RIGHT: ['ArrowRight'],
-    VIEW: ['KeyV'],
-    VEHICLE: ['KeyF'], MAP: ['KeyM'], STICK: ['KeyT'],
+    ...COMMON, ...VEHICLE_KEYS,
+    RB: ['Mouse0', 'KeyQ', 'Mouse4'], A: ['Space', 'Enter'], B: ['KeyH', 'KeyR', 'Backspace'],
+    X: ['KeyX'], LS: ['KeyN', 'KeyG'],
   },
   fly: {
-    ...LOOK, ...SYSTEM, ...PITCH_ROLL,
-    RT: ['KeyW'], LT: ['KeyS'], X: ['KeyA'], B: ['KeyD', 'Backspace'], RB: ['Space', 'Mouse0'], LB: ['Tab'],
-    A: ['Enter'], Y: ['KeyY'], LS: ['KeyG'], RS: ['KeyC'],
-    UP: ['Mouse1'], DOWN: ['AltLeft'], LEFT: ['KeyQ'], RIGHT: ['KeyE'], VIEW: ['KeyV'],
-    VEHICLE: ['KeyF'], MAP: ['KeyM'],
+    ...COMMON, ...VEHICLE_KEYS,
+    X: ['KeyQ', 'KeyX'], B: ['KeyE', 'KeyR', 'Backspace'], RIGHT: ['ArrowRight'],
+    RB: ['Space', 'Mouse0', 'Mouse4'], A: ['Enter'], LS: ['KeyG'],
   },
 };
 
@@ -152,12 +158,43 @@ function fillBindings(ids, given, defaults, used) {
   return out;
 }
 
+// Only bindings whose defaults changed in revision 3. Drop a saved row only
+// when it exactly matches the old default, so custom keys still take priority.
+const OLD_COMMON = {
+  RS: ['KeyC'], UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], RIGHT: ['ArrowRight'], STICK: ['KeyT'],
+};
+const OLD_BINDINGS = {
+  app: { POINTER: ['KeyN'] },
+  foot: {
+    ...OLD_COMMON, B: ['ControlLeft', 'Backspace'], X: ['KeyR', 'KeyO', 'KeyX'], Y: ['KeyE', 'KeyY'],
+    RB: ['KeyQ'], LS: ['ShiftLeft'], SPECIAL: ['CapsLock'],
+  },
+  drive: {
+    ...OLD_COMMON, B: ['KeyH', 'KeyX', 'Backspace'], X: ['KeyR'], RB: ['Mouse0'], LS: ['KeyE', 'KeyG'],
+    LS_UP: ['ShiftLeft', 'Numpad8'], LS_DOWN: ['ControlLeft', 'Numpad5'], LEFT: ['ArrowLeft', 'KeyQ'],
+  },
+  fly: {
+    B: ['KeyD', 'Backspace'], X: ['KeyA'], RB: ['Space', 'Mouse0'], RS: ['KeyC'],
+    LS_UP: ['Numpad8', 'ArrowUp'], LS_DOWN: ['Numpad5', 'ArrowDown'], LS_LEFT: ['Numpad4', 'ArrowLeft'], LS_RIGHT: ['Numpad6', 'ArrowRight'],
+    UP: ['Mouse1'], DOWN: ['AltLeft'], LEFT: ['KeyQ'], RIGHT: ['KeyE'],
+  },
+};
+
 function sanitizeProfile(input) {
   const src = isObject(input) ? { ...input } : {};
-  // Bindings saved from an older preset are replaced; calibration is kept.
   const { name, rev, radial, extras } = PRESET;
-  const outdated = (src.rev ?? 1) < rev;
-  if (outdated) for (const id of LAYERS) delete src[id];
+  const previous = Number.isInteger(src.rev) ? src.rev : 1;
+  if (previous < 2) for (const id of LAYERS) delete src[id];
+  if (previous < 3) {
+    for (const [layer, defaults] of Object.entries(OLD_BINDINGS)) {
+      if (!isObject(src[layer])) continue;
+      const given = src[layer] = { ...src[layer] };
+      for (const [action, keys] of Object.entries(defaults)) {
+        const saved = given[action];
+        if (Array.isArray(saved) && saved.length === keys.length && keys.every((k, i) => k === saved[i])) delete given[action];
+      }
+    }
+  }
 
   const appUsed = new Set();
   const givenApp = isObject(src.app) ? { ...src.app } : {};
@@ -173,12 +210,12 @@ function sanitizeProfile(input) {
 
   let m = isObject(src.mouse) ? src.mouse : {};
   // Without a calibration, the rest was tuned by eye against the old numbers.
-  if (outdated && !m.calibrated) m = { dpi: m.dpi, invertY: m.invertY };
+  if (previous < 2 && !m.calibrated) m = { dpi: m.dpi, invertY: m.invertY };
   const mouse = { ...MOUSE };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
-  for (const key of ['invertY', 'calibrated']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
+  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   return { name, rev, radial, extras, app, foot: layer('foot'), drive: layer('drive'), fly: layer('fly'), mouse };
 }

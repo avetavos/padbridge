@@ -31,15 +31,14 @@ function loadConfig() {
   }
 }
 const activeProfile = () => config.profiles[config.active];
-
-function setConfig(next) {
-  config = sanitize(next);
+function setConfig(input) {
+  const next = sanitize(input);
   // Write then rename, so a crash can't leave a half-written file.
   const tmp = `${configPath()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(config, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
   fs.renameSync(tmp, configPath());
+  config = next;
   for (const win of [settingsWindow, playWindow]) win?.webContents.send('profile:changed', activeProfile());
-  settingsWindow?.webContents.send('config:changed', config);
   return config;
 }
 
@@ -71,17 +70,21 @@ function watchForProblems(webContents) {
   });
 }
 
-// ── Escape as the game's menu key ──
+// ── Capture-scoped changes in the desktop process ──
 // Chromium releases the mouse on Escape before the page or 'before-input-event' can see it,
 // so take the key from the system instead, only while the game window is focused and captured.
-let wantEscape = false;
-function updateEscape() {
-  const grab = wantEscape && !!playWindow?.isFocused();
-  if (grab === globalShortcut.isRegistered('Escape')) return;
-  if (grab) globalShortcut.register('Escape', () => playWindow?.webContents.send('escape:pressed'));
+let nativeMouse;
+let captured = false;
+function updateInput() {
+  const playing = captured && !!playWindow?.isFocused();
+  const uncoalesced = playing && activeProfile().mouse.uncoalesced;
+  const applied = nativeMouse?.setUncoalesced(uncoalesced);
+  if (uncoalesced) log('mouse', applied ? 'AppKit uncoalesced' : 'AppKit unavailable');
+  if (playing === globalShortcut.isRegistered('Escape')) return;
+  if (playing) globalShortcut.register('Escape', () => playWindow?.webContents.send('escape:pressed'));
   else globalShortcut.unregister('Escape');
 }
-function setWantEscape(on) { wantEscape = on; updateEscape(); }
+function setCaptured(on) { captured = on; updateInput(); }
 
 // ── Windows ──
 const isAllowed = (url) => {
@@ -132,7 +135,9 @@ function openPlay() {
       e.preventDefault();
       playWindow.setFullScreen(!playWindow.isFullScreen());
     }
-    if (input.type === 'keyDown' && input.key === 'F5' && !input.isAutoRepeat) {
+    // While GTA VI owns input F5 returns to on-foot controls. Outside capture it reloads the page.
+    if (input.type === 'keyDown' && input.key === 'F5' && !input.isAutoRepeat &&
+        !(captured && activeProfile().app.FOOT?.includes('F5'))) {
       e.preventDefault();
       playWindow.loadURL(PLAY_URL);
     }
@@ -144,19 +149,21 @@ function openPlay() {
       detail: `ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง (${description})`, buttons: ['ลองอีกครั้ง', 'ปิด'], cancelId: 1,
     }).then(({ response }) => { if (response === 0) playWindow?.loadURL(PLAY_URL); });
   });
-  playWindow.on('closed', () => { playWindow = null; setWantEscape(false); });
-  webContents.on('did-navigate', () => setWantEscape(false));
-  webContents.on('render-process-gone', () => setWantEscape(false));
-  playWindow.on('focus', updateEscape);
-  playWindow.on('blur', updateEscape);
+  playWindow.on('closed', () => { playWindow = null; setCaptured(false); });
+  webContents.on('did-navigate', () => setCaptured(false));
+  webContents.on('render-process-gone', () => setCaptured(false));
+  playWindow.on('focus', updateInput);
+  playWindow.on('blur', updateInput);
   playWindow.loadURL(PLAY_URL);
 }
 
 // ── IPC ──
 ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
-ipcMain.on('overlay:get', (e) => { e.returnValue = { drawing: DRAWING, keys: KEY_NAMES, appActions: APP_ACTIONS }; });
-ipcMain.on('escape:grab', (e, on) => {
-  if (playWindow && e.sender === playWindow.webContents) setWantEscape(on === true);
+ipcMain.on('overlay:get', (e) => {
+  e.returnValue = { drawing: DRAWING, keys: KEY_NAMES, appActions: APP_ACTIONS, nativeMouse: !!nativeMouse };
+});
+ipcMain.on('input:captured', (e, on) => {
+  if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) setCaptured(on === true);
 });
 // Comes from the Xbox page's window, so accept nothing but the measured numbers.
 ipcMain.on('calibration:save', (e, result) => {
@@ -169,7 +176,9 @@ ipcMain.on('calibration:save', (e, result) => {
     if (Number.isFinite(result[key])) mouse[key] = result[key];
   }
   mouse.calibrated = true;
+  // Edits initiated by the settings page already get the result in their reply.
   setConfig(next);
+  settingsWindow?.webContents.send('config:changed', config);
 });
 
 function handle(channel, fn) {
@@ -180,7 +189,7 @@ function handle(channel, fn) {
 }
 handle('settings:init', () => ({
   config, actions: ACTIONS, appActions: APP_ACTIONS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
-  drawing: DRAWING, keys: KEY_NAMES,
+  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse,
 }));
 handle('settings:save', (next) => setConfig(next));
 handle('settings:reset', (id) => {
@@ -219,7 +228,12 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', openSettings);
   app.whenReady().then(() => {
     config = loadConfig();
+    if (process.platform === 'darwin' && fs.existsSync(path.join(__dirname, 'native/mouse.node'))) {
+      try { nativeMouse = require('./native/mouse.node'); }
+      catch (err) { console.warn('AppKit mouse option unavailable:', err.message); }
+    }
     fs.writeFileSync(logPath(), `PadBridge ${app.getVersion()} ${process.platform} ${process.arch}\n`);
+    if (activeProfile().mouse.uncoalesced) log('mouse', nativeMouse ? 'AppKit ready' : 'AppKit unavailable');
     // Windows/Linux: no menu, so Ctrl+W and friends can't close the game.
     Menu.setApplicationMenu(process.platform === 'darwin'
       ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
@@ -227,12 +241,18 @@ if (!app.requestSingleInstanceLock()) {
       : null);
 
     const granted = ['pointerLock', 'fullscreen', 'keyboardLock', 'storage-access', 'top-level-storage-access'];
+    session.fromPartition(PLAY_PARTITION).registerPreloadScript({
+      type: 'frame', matches: ['https://*.xbox.com/*'], filePath: path.join(__dirname, 'prompts.js'),
+    });
     for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION)]) {
       s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
     }
     openSettings();
-    app.on('activate', openSettings);
+    if (process.argv.includes('--play')) openPlay();
+    app.on('activate', () => {
+      if (!BrowserWindow.getAllWindows().length) openSettings();
+    });
   });
-  app.on('will-quit', () => globalShortcut.unregisterAll());
+  app.on('will-quit', () => { nativeMouse?.setUncoalesced(false); globalShortcut.unregisterAll(); });
   app.on('window-all-closed', () => app.quit());
 }
