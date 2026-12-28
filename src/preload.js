@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, grabEscape, onEscape, assets, measure) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
@@ -15,7 +15,6 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const CAPS_TAP_MS = 120;
   // The page reads the pad once per frame, so a very short press could fall between two reads.
   const MIN_PRESS_MS = 50;
-  const APP_ACTIONS = ['TOGGLE', 'LAYER', 'FLY', 'CALIBRATE', 'STATS', 'OVERLAY', 'POINTER'];
   const LAYER_NAMES = { foot: 'เดินเท้า', drive: 'ยานพาหนะ', fly: 'บิน' };
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
@@ -26,18 +25,20 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const STEER_OUT_MS = 80;
   // Menu mode: the mouse works menus the way it does on a computer. Consoles have no
   // pointer, so moving the mouse steps the selection and clicking confirms it.
-  const POINTER_MAP = {
-    A: ['Mouse0', 'Enter', 'Space'], B: ['Mouse2', 'Backspace'], X: ['KeyR'], Y: ['KeyF'],
+  const PC_MENU = {
+    A: ['Enter', 'Mouse0', 'ShiftLeft', 'ShiftRight'], B: ['Backspace', 'Mouse2', 'KeyR'],
+    X: ['Space', 'KeyX'], Y: ['KeyF'], LB: ['Tab'], RB: ['KeyQ', 'Mouse4'],
     UP: ['WheelUp', 'ArrowUp', 'KeyW'], DOWN: ['WheelDown', 'ArrowDown', 'KeyS'],
-    LEFT: ['ArrowLeft', 'KeyA'], RIGHT: ['ArrowRight', 'KeyD'],
-    LB: ['KeyQ'], RB: ['KeyE'], VIEW: ['Tab'], MENU: ['KeyP'], GUIDE: ['F9'],
+    LEFT: ['ArrowLeft', 'KeyA'], RIGHT: ['ArrowRight', 'KeyD', 'KeyE'],
+    VIEW: ['KeyV'], MENU: ['KeyP'], GUIDE: ['F9'],
   };
+  const movement = { KeyW: 'LS_UP', KeyA: 'LS_LEFT', KeyS: 'LS_DOWN', KeyD: 'LS_RIGHT' };
   const STEP_CM = 0.4;            // mouse travel per menu step
   const STEP_MS = 60;             // how long a step is pressed, and the pause after it
 
   // ── State ──
-  const held = new Set();         // physical inputs currently down
-  const downAt = new Map();       // when each held input went down
+  const held = new Map();         // physical inputs and when each went down
+  let cachedActions = null;
   const tapUntil = new Map();     // inputs released by a timer -> release time
   const mouse = { dx: 0, dy: 0 };  // counts not used yet, for menus and weapon wheels
   const look = {};                // where the mouse has pointed the camera, see mouseStick()
@@ -53,7 +54,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let layer = 'foot';             // 'foot', 'drive' or 'fly'
   let extras = new Map();         // multi-button commands of the current layer, by id
   let macros = [];                // running and queued step sequences
-  const radial = { x: 0, y: 0 };  // mouse position inside an open weapon/radio wheel
+  const radial = { x: 0, y: 0, rotation: 0, at: 0 };
+  const rotateKeys = { ArrowLeft: -1, ArrowRight: 1 };
   let actionOf;                   // input code -> action, for the current layer
   let showStats = 1;              // 0 hidden, 1 short, 2 with details
   let showOverlay = false;
@@ -65,6 +67,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let calibration = null;         // measuring by hand: { step, startedAt, result }
   let measuring = null;           // measuring from the picture: what the stick is held at
   let pointerMode = false;
+  let promptMode = 'auto';
   let steps = [];                 // queued menu steps: { action, start }
 
   function resetLook() {
@@ -73,31 +76,60 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       stepX: 0, stepY: 0, at: 0,  // the latest mouse event: its share, and when it happened
       gap: look.gap ?? 8,         // usual time between mouse events, ms
       givenX: 0, givenY: 0,       // degrees passed on, which the game can only turn so fast
-      trail: [], polled: 0,       // recent values of `given`: [time, x, y]
+      trail: [], polled: performance.now(), // calibrated positions or low-latency impulses
+      firstMove: null, lastMove: 0, lastEvent: 0, pendingAt: null,
       outX: 0, outY: 0, aiming: false,
     });
   }
+  function setHeld(code, downAt = performance.now()) {
+    held.set(code, downAt);
+    tapUntil.delete(code);
+    cachedActions = null;
+  }
   function releaseAll() {
     held.clear();
+    cachedActions = null;
+    steering.x = steering.y = 0;
+    steering.moving = false;
     tapUntil.clear();
     mouse.dx = mouse.dy = 0;
     resetLook();
     steps = [];
     macros = [];
-    radial.x = radial.y = 0;
+    radial.x = radial.y = radial.rotation = 0;
   }
   function setLayer(next) {
     layer = profile[next] ? next : 'foot';
     extras = new Map((profile.extras[layer] ?? []).map((x) => [x.id, x]));
     actionOf = new Map();
-    for (const map of [pointerMode ? POINTER_MAP : profile[layer], profile.app]) {
+    for (const map of [pointerMode ? PC_MENU : profile[layer], profile.app]) {
       for (const [action, codes] of Object.entries(map)) {
         for (const code of codes) actionOf.set(code, action);
       }
     }
     releaseAll();
     if (isTester) window.dispatchEvent(new CustomEvent('padlayer', { detail: layer }));
-    else { renderStats(); fillOverlay(); }
+    else { renderStats(); fillOverlay(); syncPrompts(); }
+  }
+  function syncPrompts() {
+    if (isTester) return;
+    if (!active || !promptMode || calibration || measuring) {
+      updatePrompts(null);
+      return;
+    }
+    // Prefer dedicated menu aliases. Never advertise a key already taken by a shortcut.
+    const labels = {};
+    const names = {
+      Backspace: '⌫', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+      Mouse0: 'M1', Mouse2: 'M2', Mouse1: 'M3', Mouse3: 'M4', Mouse4: 'M5',
+      ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl',
+    };
+    for (const [button, preferred] of Object.entries({ A: 'Enter', B: 'Backspace', X: 'Space', Y: 'KeyF' })) {
+      const sends = (action) => action === button || (button === 'Y' && action === 'VEHICLE');
+      const code = sends(actionOf.get(preferred)) ? preferred : [...actionOf].find(([, action]) => sends(action))?.[0];
+      if (code) labels[button] = names[code] ?? keyName(code);
+    }
+    updatePrompts(promptMode, labels);
   }
   // ── Getting in and out of vehicles, told by the picture (see findHud) ──
   const OPENS = /^(MENU|GUIDE|LB|UP|DOWN|LEFT|RIGHT|MAP)$/;
@@ -114,7 +146,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     sight.missed = !map;
     if (flicker) return;
     if (map !== sight.map) {
-      const opened = now - usedMenu < 1200 || [...held].some((code) => OPENS.test(actionOf.get(code)));
+      const opened = now - usedMenu < 1200 || [...held.keys()].some((code) => OPENS.test(actionOf.get(code)));
       Object.assign(sight, { map, since: now, covered: !map && opened });
     }
     const named = card && !sight.card;
@@ -145,21 +177,33 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Change bindings mid-game; keys still held keep working under their new meaning. */
   function switchLayer(next) {
     const keep = [...held];
+    if (pointerMode) {
+      pointerMode = false;
+      keep.length = 0; // don't turn held menu clicks into shots
+      if (isTester) window.dispatchEvent(new CustomEvent('padpointer', { detail: false }));
+    }
     setLayer(next);
-    for (const code of keep) if (actionOf.has(code) && !extras.get(actionOf.get(code))?.steps) held.add(code);
+    for (const [code, downAt] of keep) if (actionOf.has(code) && !extras.get(actionOf.get(code))?.steps) setHeld(code, downAt);
     flash(`โหมด${LAYER_NAMES[layer]}`);
   }
   function applyProfile(next) {
     const changed = next.name !== profile?.name;
     profile = next;
-    if (changed) pointerMode = false;
+    mouse.countsPerCm = profile.mouse.dpi / 2.54;
+    mouse.degreesPerCount = 360 / (profile.mouse.cm360 * mouse.countsPerCm);
+    if (changed) { pointerMode = false; promptMode = 'auto'; }
     setLayer(changed ? 'foot' : layer);
   }
   applyProfile(initialProfile);
-  onProfile((next) => { applyProfile(next); grabEscape(active); renderHud(); });
+  onProfile((next) => {
+    applyProfile(next);
+    for (const peer of peers) tuneReceivers(peer);
+    reportCapture(active);
+    renderHud();
+  });
 
   function queueSteps() {
-    const travel = (profile.mouse.dpi / 2.54) * STEP_CM;
+    const travel = mouse.countsPerCm * STEP_CM;
     const horizontal = Math.abs(mouse.dx) > Math.abs(mouse.dy);
     const distance = horizontal ? mouse.dx : mouse.dy;
     if (Math.abs(distance) < travel) return;
@@ -169,9 +213,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
 
   // ── State -> gamepad ──
+  const pending = () => !!(tapUntil.size || macros.length || steps.length);
   function activeActions(now) {
+    const cacheable = !pending() && !leaving(now);
+    if (cacheable && cachedActions) return cachedActions;
     const pressed = new Set();
-    for (const code of held) pressed.add(actionOf.get(code));
+    for (const code of held.keys()) pressed.add(actionOf.get(code));
     for (const [code, until] of tapUntil) {
       if (now < until) pressed.add(actionOf.get(code));
       else tapUntil.delete(code);
@@ -202,6 +249,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (on.delete('RT')) on.add('LS_UP');
       if (on.delete('LT')) on.add('LS_DOWN');
     }
+    if (cacheable) cachedActions = on;
     return on;
   }
   function keyStick(on, prefix) {
@@ -210,23 +258,35 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const len = Math.hypot(x, y) || 1;
     return [x / len, y / len];
   }
-  /** With a weapon or radio wheel open, the mouse points at a slot, as it does on a PC. Holding
-      the STICK key does the same anywhere, for locks and hotwiring, where the stick must stay put. */
-  function radialStick() {
-    const cm = profile.mouse.dpi / 2.54;
+  // In a lock, hold the right stick at the last angle. The wheel nudges it
+  // and the arrows rotate it without sending a D-pad or weapon command.
+  const holdingStick = () => !pointerMode && profile[layer].STICK?.some((code) => held.has(code));
+  function turnStick(degrees) {
+    const angle = (radial.x || radial.y ? Math.atan2(radial.y, radial.x) : -Math.PI / 2) + degrees * Math.PI / 180;
+    radial.x = Math.cos(angle) * mouse.countsPerCm;
+    radial.y = Math.sin(angle) * mouse.countsPerCm;
+  }
+  function rotateStick(now) {
+    if (radial.rotation) turnStick(radial.rotation * 75 * Math.min(50, now - radial.at) / 1000);
+    radial.at = now;
+  }
+  function radialStick(lock, now) {
+    const cm = mouse.countsPerCm;
+    if (lock) rotateStick(now);
     radial.x += mouse.dx;
     radial.y += mouse.dy;
     mouse.dx = mouse.dy = 0;
     const distance = Math.hypot(radial.x, radial.y);
+    if (distance < cm * (lock ? 0.08 : 0.35)) return [0, 0];
+    const direction = [radial.x / distance, radial.y / distance];
     if (distance > cm) { radial.x *= cm / distance; radial.y *= cm / distance; }
-    if (distance < cm * 0.35) return [0, 0];
-    return [radial.x / Math.hypot(radial.x, radial.y), radial.y / Math.hypot(radial.x, radial.y)];
+    return direction;
   }
 
   /** Add a mouse movement to the path the camera should follow. */
   function moveLook(dx, dy, at) {
     const m = profile.mouse;
-    const perCount = (360 * 2.54) / (m.cm360 * m.dpi) * (look.aiming ? m.adsScale : 1);
+    const perCount = mouse.degreesPerCount * (look.aiming ? m.adsScale : 1);
     const x = dx * perCount;
     const y = dy * perCount * m.vertical * (m.invertY ? -1 : 1);
     const since = at - look.at;
@@ -238,12 +298,58 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     look.askedY += y;
   }
 
+  // Remote Play may poll several times between two game frames. Expose a movement
+  // on the very first read and keep it visible for one game frame. A flick above
+  // the stick limit never builds up a backlog, and a reversal drops the old turn.
+  function fastLook(now, aiming, frame, topX, topY) {
+    const m = profile.mouse;
+    const { trail } = look;
+    const elapsed = now - look.polled;
+    if (aiming !== look.aiming) {
+      trail.length = 0;
+      look.firstMove = null;
+      look.outX = look.outY = 0;
+      look.aiming = aiming;
+    }
+    if (elapsed <= 0 && !mouse.dx && !mouse.dy) return;
+    look.polled = now;
+    while (trail.length && now - trail[0][0] >= frame - 0.001) trail.shift();
+    if (mouse.dx || mouse.dy) {
+      const scale = mouse.degreesPerCount * (aiming ? m.adsScale : 1) * m.fps;
+      const x = mouse.dx * scale / topX;
+      const y = mouse.dy * scale * m.vertical * (m.invertY ? -1 : 1) / topY;
+      mouse.dx = mouse.dy = 0;
+      const length = Math.hypot(x, y);
+      const reversed = x * look.outX + y * look.outY < 0;
+      if (reversed || !trail.length) look.firstMove = now;
+      if (reversed || length >= 1) trail.length = 0;
+      look.lastMove = now;
+      const limit = Math.max(1, length);
+      trail.push([now, x / limit, y / limit]);
+    } else if (trail.length && look.lastMove - look.firstMove >= frame - 0.001 &&
+        now - look.lastEvent >= 9 && Math.hypot(look.outX * topX, look.outY * topY) > 10) {
+      // A sustained turn has stopped. Allow a 125 Hz mouse one 8 ms gap plus
+      // scheduling jitter. Fine aim and isolated counts still need a full frame.
+      trail.length = 0;
+    }
+    let x = 0, y = 0;
+    for (const [at, dx, dy] of trail) {
+      // Fractional last poll when game and polling periods don't divide evenly.
+      const weight = Math.min(1, (frame - (now - at)) / Math.min(frame, elapsed || frame));
+      x += dx * weight;
+      y += dy * weight;
+    }
+    const old = m.smoothing ** ((elapsed || 8) / 8);
+    const scale = (1 - old) / Math.max(1, Math.hypot(x, y));
+    look.outX = look.outX * old + x * scale;
+    look.outY = look.outY * old + y * scale;
+  }
+
   /**
    * Make the camera turn by the same angle per centimetre of mouse as on a PC.
    *
-   * A stick sets a speed, and the game reads it once per frame. So we always answer with the
-   * average speed of the mouse over the last game frame: whatever moment the game reads it,
-   * those speeds then add up to exactly the distance the mouse moved.
+   * A stick sets a speed. Average over a game frame so that the angle depends
+   * on how far the mouse moved, even when the web page polls much faster.
    *
    * The game turns at  top * ((stick - deadzone) / (1 - deadzone)) ^ curve  deg/s,
    * which we solve for `stick`.
@@ -254,7 +360,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const topX = aiming ? m.adsTurn : m.maxTurn;
     const topY = topX * m.verticalTurn;
     const elapsed = now - look.polled;
-    if (elapsed > 0) {
+    if (m.lowLatency && !measuring) {
+      fastLook(now, aiming, frame, topX, topY);
+    } else if (elapsed > 0) {
       look.polled = now;
       look.aiming = aiming;
       // The hand has moved on since the last event: assume it kept going until the next is due.
@@ -304,6 +412,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     };
     steering.x = roll(steering.x, target[0]);
     steering.y = roll(steering.y, target[1]);
+    steering.moving = steering.x !== target[0] || steering.y !== target[1];
     return [steering.x, steering.y];
   }
 
@@ -385,6 +494,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function snapshot(index) {
     const now = performance.now();
     polls += 1;
+    if (look.pendingAt !== null) {
+      const wait = now - look.pendingAt;
+      if (statsRun && showStats === 2 && wait >= 0) {
+        statsRun.wait += wait;
+        statsRun.peak = Math.max(statsRun.peak, wait);
+        statsRun.samples++;
+      }
+      look.pendingAt = null;
+    }
     let on;
     let stick;                    // right stick
     if (measuring?.buttons) {
@@ -398,31 +516,30 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       on = activeActions(now);
       const byKeys = keyStick(on, 'RS');
       // LT means "aim" on foot but "brake" in a car.
-      const wheelOpen = on.has('STICK') || (!macros.length && (profile.radial[layer] ?? []).some((button) => on.has(button)));
+      const lock = on.has('STICK');
+      const wheelOpen = lock || (!macros.length && (profile.radial[layer] ?? []).some((button) => on.has(button)));
       if (!wheelOpen) radial.x = radial.y = 0;
       if (wheelOpen || pointerMode) resetLook();
-      else mouse.dx = mouse.dy = 0;
+      else if (!profile.mouse.lowLatency || measuring) mouse.dx = mouse.dy = 0;
       const byMouse = pointerMode ? [0, 0]
-        : wheelOpen ? radialStick() : mouseStick(now, layer === 'foot' && on.has('LT'));
+        : wheelOpen ? radialStick(lock, now) : mouseStick(now, layer === 'foot' && on.has('LT'));
       stick = byKeys[0] || byKeys[1] ? byKeys : byMouse;
     }
-    const fields = {
-      id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)',
-      index,
-      connected: true,
-      mapping: 'standard',
-      timestamp: now,
-      axes: [...moveStick(now, on), ...stick],
-      buttons: BUTTONS.map((name) => {
-        const pressed = on.has(name);
-        return { pressed, touched: pressed, value: pressed ? 1 : 0 };
-      }),
-      vibrationActuator,
-    };
     const pad = Object.create(Gamepad.prototype);
-    for (const [key, value] of Object.entries(fields)) {
+    function field(key, value) {
       Object.defineProperty(pad, key, { value, enumerable: true });
     }
+    field('id', 'Xbox 360 Controller (XInput STANDARD GAMEPAD)');
+    field('index', index);
+    field('connected', true);
+    field('mapping', 'standard');
+    field('timestamp', now);
+    field('axes', [...moveStick(now, on), ...stick]);
+    field('buttons', BUTTONS.map((id) => {
+      const pressed = on.has(id);
+      return { pressed, touched: pressed, value: pressed ? 1 : 0 };
+    }));
+    field('vibrationActuator', vibrationActuator);
     return pad;
   }
 
@@ -471,12 +588,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!document.pointerLockElement) wantLock = false;
     if (active === wantLock) return;
     active = wantLock;
+    rawMouse = false;
     calibration = measuring = null;
     pointerMode = false;
     setLayer(layer);
-    releaseAll();
     if (active) announce();
-    grabEscape(active);
+    reportCapture(active);
     renderHud();
   }
   document.addEventListener('pointerlockchange', updateCapture);
@@ -504,6 +621,18 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   };
 
   function runAppAction(action) {
+    if (action === 'FOOT') {
+      parked = null;
+      usedDoor = -Infinity;
+      switchLayer('foot');
+      return true;
+    }
+    if (action === 'PROMPTS') {
+      promptMode = promptMode === 'auto' ? 'legend' : promptMode === 'legend' ? null : 'auto';
+      syncPrompts();
+      flash(promptMode === 'auto' ? 'แสดงปุ่ม PC ทับไอคอน' : promptMode ? 'แสดงแถบเทียบปุ่ม' : 'ซ่อนป้ายปุ่ม PC');
+      return true;
+    }
     if (action === 'LAYER' || action === 'FLY') {
       const target = action === 'FLY' ? 'fly' : 'drive';
       if (profile[target]) {
@@ -517,16 +646,17 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (action === 'POINTER') {
       pointerMode = !pointerMode;
       setLayer(layer);
-      flash(pointerMode ? 'โหมดเมนู: ขยับเมาส์เพื่อเลือก คลิกซ้ายตกลง คลิกขวาย้อนกลับ' : 'กลับสู่โหมดเล่นเกม');
+      flash(pointerMode ? 'โหมดเมนู ขยับเมาส์เพื่อเลือก คลิกซ้ายตกลง คลิกขวาย้อนกลับ กด WASD เพื่อกลับไปเล่น' : 'กลับสู่โหมดเล่นเกม');
       if (isTester) window.dispatchEvent(new CustomEvent('padpointer', { detail: pointerMode }));
       return true;
     }
     if (action === 'OVERLAY') { toggleOverlay(); return true; }
-    if (action === 'STATS') { showStats = (showStats + 1) % 3; renderStats(); return true; }
+    if (action === 'STATS') { showStats = (showStats + 1) % 3; syncStats(); return true; }
     if (action === 'CALIBRATE') {
       if (!isTester) {
         releaseAll();
         measuring = {};
+        syncPrompts();
         if (showOverlay) toggleOverlay();
         measure();
       }
@@ -537,6 +667,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function stopCalibration() {
     calibration = measuring = null;
     releaseAll();
+    syncPrompts();
     flash('ยกเลิกการวัดแล้ว ใช้ค่าเดิม');
   }
 
@@ -544,8 +675,17 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function press(code, tapMs = 0) {
     const action = actionOf.get(code);
     const extra = extras.get(action);
+    if (extra?.stick && !holdingStick()) {
+      radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
+      flash('ค้างปุ่มนี้ไว้ ใช้เมาส์ชี้มุม หรือกด ← → หมุน แล้วใช้ล้อเมาส์ปรับละเอียด');
+    }
+    if (rotateKeys[code] && (action === 'LEFT' || action === 'RIGHT') && holdingStick()) {
+      rotateStick(performance.now());
+      radial.rotation = rotateKeys[code];
+      return;
+    }
     // On foot Y alone does more than open doors.
-    if (action === 'VEHICLE' || (action === 'Y' && layer !== 'foot')) usedDoor = performance.now();
+    if (!pointerMode && (action === 'VEHICLE' || (action === 'Y' && layer !== 'foot'))) usedDoor = performance.now();
     if (OPENS.test(action)) usedMenu = performance.now();
     const aiming = extra?.aim && activeActions(performance.now()).has('LT');
     if (extra?.steps && !aiming) {
@@ -553,16 +693,34 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     if (tapMs) tapUntil.set(code, performance.now() + tapMs);
-    else { held.add(code); downAt.set(code, performance.now()); }
+    else setHeld(code);
   }
   function release(code) {
-    if (!held.delete(code)) return;
-    const until = downAt.get(code) + MIN_PRESS_MS;
+    if (radial.rotation && radial.rotation === rotateKeys[code]) {
+      rotateStick(performance.now());
+      radial.rotation = 0;
+    }
+    const down = held.get(code);
+    if (down === undefined) return;
+    held.delete(code);
+    cachedActions = null;
+    if (extras.get(actionOf.get(code))?.stick) {
+      if (!holdingStick()) {
+        radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
+        resetLook();
+      }
+      return;
+    }
+    const until = down + MIN_PRESS_MS;
     if (performance.now() < until) tapUntil.set(code, until);
   }
 
   listen('keydown', (e) => {
     if (paused()) return;
+    // GTA VI menus can close in the game without notifying the page. Resume
+    // gameplay on the first movement key, before looking up its binding.
+    if (active && pointerMode && !e.metaKey && !e.repeat &&
+        (profile.foot[movement[e.code]]?.includes(e.code) || profile[layer].STICK?.includes(e.code))) switchLayer(layer);
     const action = actionOf.get(e.code);
     if (action === 'TOGGLE' && (active || !isTyping(e.target))) {
       swallow(e);
@@ -591,7 +749,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   });
   listen('keyup', (e) => {
     // macOS drops keyup for keys held together with Cmd, so clear everything.
-    if (e.key === 'Meta') held.clear();
+    if (e.key === 'Meta') releaseAll();
     release(e.code);
     // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off.
     if (active && isMac && e.code === 'CapsLock' && actionOf.has(e.code)) press(e.code, CAPS_TAP_MS);
@@ -605,10 +763,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (e.type === 'pointerrawupdate') rawMouse = true;
     else if (rawMouse) return;
     moves += 1;
+    look.lastEvent = e.timeStamp;
+    // Time the oldest movement waiting for the next real getGamepads read.
+    if (showStats === 2 && statsRun && !pointerMode) {
+      look.pendingAt ??= e.getCoalescedEvents?.()[0]?.timeStamp ?? e.timeStamp;
+    }
     mouse.dx += e.movementX;
     mouse.dy += e.movementY;
     if (pointerMode) queueSteps();
-    else moveLook(e.movementX, e.movementY, e.timeStamp);
+    else if (!profile.mouse.lowLatency) moveLook(e.movementX, e.movementY, e.timeStamp);
   }
   listen('pointerrawupdate', (e) => { moved(e); if (active) swallow(e); });
   listen('mousemove', (e) => { moved(e); if (active) swallow(e); });
@@ -638,8 +801,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!e.deltaY) return;
     const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
     if (calibration || measuring) return;
+    if (holdingStick()) {
+      turnStick(Math.sign(e.deltaY) * 5);
+      return;
+    }
     const action = actionOf.get(code);
-    if (action && !APP_ACTIONS.includes(action)) press(code, WHEEL_TAP_MS);
+    if (action && !Object.hasOwn(profile.app, action)) press(code, WHEEL_TAP_MS);
     report(code);
   });
   for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu',
@@ -724,7 +891,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function fillOverlay() {
     if (!overlay) return;
     const extraRows = [];
-    for (const { id, label, set } of profile.extras[layer] ?? []) {
+    for (const { id, label, set } of pointerMode ? [] : profile.extras[layer] ?? []) {
       const codes = profile[layer][id];
       const last = extraRows.at(-1);
       if (set && last?.[1] === set && codes.length) last[0] = [last[0][0], codes[0]];
@@ -738,7 +905,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     ].filter(([codes]) => codes?.length);
     for (const face of overlay.faces) {
       for (const node of face.querySelectorAll('[data-a]')) {
-        const [code] = profile[layer][node.dataset.a] ?? [];
+        const code = [...actionOf].find(([, action]) => action === node.dataset.a)?.[0];
         const full = node.querySelector('.full');
         const short = node.querySelector('.short');
         if (full) full.textContent = code ? keyName(code) : 'ว่าง';
@@ -788,6 +955,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
 
   function renderHud() {
     renderOverlay();
+    syncPrompts();
     if (calibration) {
       const { step, startedAt } = calibration;
       const hint = startedAt ? 'กำลังวัด กด Space เมื่อถึงจุดที่บอก' : STEPS[step].text;
@@ -803,29 +971,109 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
   // ── Connection stats: ping comes from the stream's own WebRTC connection ──
   const peers = new Set();
-  let previous = null;
-  let polls = 0;                  // since the last update: how often the page read the pad
-  let moves = 0;                  // and how often the mouse reported a movement
+  const priorTargets = new WeakMap();
+  const peerStreams = new WeakMap();
+  let statsRun = null;
+  let polls = 0, moves = 0;
+
+  function tuneReceivers(peer) {
+    // Synchronized tracks use the larger target. Keep unrelated voice audio alone.
+    const synced = new Set();
+    for (const stream of peerStreams.get(peer) ?? []) {
+      if (stream.getVideoTracks().length) {
+        for (const track of stream.getAudioTracks()) synced.add(track);
+      }
+    }
+    for (const receiver of peer.getReceivers?.() ?? []) {
+      if (!('jitterBufferTarget' in receiver)) continue;
+      try {
+        if (profile.mouse.lowLatency && (receiver.track?.kind === 'video' || synced.has(receiver.track))) {
+          if (!priorTargets.has(receiver)) priorTargets.set(receiver, receiver.jitterBufferTarget);
+          receiver.jitterBufferTarget = 0;
+        } else if (priorTargets.has(receiver)) {
+          if (receiver.jitterBufferTarget === 0) receiver.jitterBufferTarget = priorTargets.get(receiver);
+          priorTargets.delete(receiver);
+        }
+      } catch { /* Optional browser hint. Leave unsupported receivers alone. */ }
+    }
+  }
 
   if (!isTester && window.RTCPeerConnection) {
     const Native = window.RTCPeerConnection;
     window.RTCPeerConnection = class RTCPeerConnection extends Native {
-      constructor(...args) { super(...args); peers.add(this); }
+      constructor(...args) {
+        super(...args);
+        const streams = new Set();
+        peerStreams.set(this, streams);
+        this.addEventListener('track', (event) => {
+          for (const stream of event.streams ?? []) streams.add(stream);
+          tuneReceivers(this);
+        });
+        this.addEventListener('connectionstatechange', () => {
+          if (this.connectionState === 'connected') { peers.add(this); tuneReceivers(this); }
+          else peers.delete(this);
+          syncStats();
+        });
+      }
+      close() {
+        super.close();
+        if (peers.delete(this)) syncStats();
+      }
     };
-    setInterval(updateStats, 1000);
   }
-  async function updateStats() {
+  function syncStats() {
+    look.pendingAt = null;
+    if (statsRun?.frame) {
+      statsRun.frame.cancel();
+      statsRun.frame = null;
+    }
+    if (!showStats || !peers.size) {
+      clearTimeout(statsRun?.timer);
+      statsRun = null;
+      statsText = '';
+    } else if (!statsRun) {
+      statsRun = { previous: null, timer: null, wait: 0, peak: 0, samples: 0 };
+      updateStats(statsRun);
+    }
+    renderStats();
+  }
+  // Sample a single WebRTC frame per stats interval, only while details are open.
+  // receiveTime is the LAST packet. expectedDisplayTime is a prediction.
+  function sampleFrame(video) {
+    const player = [...document.querySelectorAll('video')].find((v) =>
+      !v.paused && v.videoWidth && v.requestVideoFrameCallback &&
+      (!video.trackIdentifier || v.srcObject?.getVideoTracks?.().some((t) => t.id === video.trackIdentifier)));
+    if (!player) return null;
+    const sample = { cancel: () => player.cancelVideoFrameCallback(id) };
+    const id = player.requestVideoFrameCallback((_now, { receiveTime, expectedDisplayTime }) => {
+      if (Number.isFinite(receiveTime) && expectedDisplayTime >= receiveTime) {
+        sample.ms = Math.round(expectedDisplayTime - receiveTime);
+      }
+    });
+    return sample;
+  }
+  async function updateStats(run) {
     let ping = null;
     let video = null;
+    let codec;
     for (const peer of peers) {
-      if (peer.connectionState === 'closed') { peers.delete(peer); continue; }
-      if (peer.connectionState !== 'connected') continue;
-      const reports = [...(await peer.getStats()).values()];
-      const transport = reports.find((x) => x.type === 'transport' && x.selectedCandidatePairId);
-      const pair = reports.find((x) => x.type === 'candidate-pair' &&
-        (transport ? x.id === transport.selectedCandidatePairId : x.nominated && x.state === 'succeeded'));
+      let reports;
+      try { reports = await peer.getStats(); }
+      catch { reports = null; }  // The stream can close during a read.
+      if (run !== statsRun) return;
+      if (!reports || !peers.has(peer)) continue;
+      let selected, nominated, incoming;
+      for (const report of reports.values()) {
+        if (report.type === 'transport' && report.selectedCandidatePairId) selected ??= report.selectedCandidatePairId;
+        if (report.type === 'candidate-pair' && report.nominated && report.state === 'succeeded') nominated ??= report;
+        if (report.type === 'inbound-rtp' && report.kind === 'video') incoming ??= report;
+      }
+      const pair = selected ? reports.get(selected) : nominated;
       if (Number.isFinite(pair?.currentRoundTripTime)) ping = Math.round(pair.currentRoundTripTime * 1000);
-      video = reports.find((x) => x.type === 'inbound-rtp' && x.kind === 'video') ?? video;
+      if (incoming) {
+        video = incoming;
+        codec = reports.get(incoming.codecId)?.mimeType?.split('/').pop();
+      }
     }
     statsText = '';
     if (ping !== null) {
@@ -833,26 +1081,42 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       statsColor = ping <= 30 ? '#7be3a4' : ping <= 70 ? '#ffd479' : '#ff9a8a';
       if (video) {
         if (video.framesPerSecond) statsText += `   ${Math.round(video.framesPerSecond)} fps`;
+        const previous = run.previous;
         if (previous && video.id === previous.id) {
           const lost = Math.max(0, video.packetsLost - previous.packetsLost);
           const received = video.packetsReceived - previous.packetsReceived;
           if (received + lost > 0) statsText += `   แพ็กเก็ตหาย ${((100 * lost) / (received + lost)).toFixed(1)}%`;
-          if (showStats === 2) statsText += details(video, previous);
+          if (showStats === 2) statsText += details(video, previous, codec, run);
         }
       }
     }
-    previous = video;
+    polls = moves = 0;
+    run.wait = run.peak = run.samples = 0;
+    run.frame?.cancel();
+    run.frame = showStats === 2 && video ? sampleFrame(video) : null;
+    run.previous = video;
     renderStats();
+    // Schedule after the read so slow calls never overlap within a run.
+    run.timer = setTimeout(() => updateStats(run), 1000);
   }
   /** Where the time goes, for tracking down delay. */
-  function details(now, before) {
+  function details(now, before, codec, run) {
     const seconds = (now.timestamp - before.timestamp) / 1000;
-    const perFrame = (total, count) => ((1000 * (now[total] - before[total])) / Math.max(1, now[count] - before[count])).toFixed(0);
-    const text = `\nรอในบัฟเฟอร์ ${perFrame('jitterBufferDelay', 'jitterBufferEmittedCount')} ms   ถอดรหัส ${perFrame('totalDecodeTime', 'framesDecoded')} ms` +
-      `   รับถึงแสดง ${perFrame('totalProcessingDelay', 'framesDecoded')} ms` +
-      `\nหน้าเว็บอ่านจอย ${(polls / seconds).toFixed(0)}/วินาที   เมาส์ ${(moves / seconds).toFixed(0)}/วินาที${rawMouse ? ' (ดิบ)' : ''}`;
-    polls = moves = 0;
-    return text;
+    const perFrame = (total, count) => {
+      const frames = now[count] - before[count];
+      const ms = 1000 * (now[total] - before[total]);
+      return frames > 0 && ms >= 0 ? (ms / frames).toFixed(0) : '–';
+    };
+    const rate = (count) => seconds > 0 ? (count / seconds).toFixed(0) : '–';
+    const dropped = now.framesDropped - before.framesDropped;
+    const format = [codec, now.frameHeight && `${now.frameHeight}p`, dropped >= 0 && `ตก ${dropped} เฟรม`].filter(Boolean);
+    return (format.length ? '   ' + format.join(' ') : '') +
+      `\nรอในบัฟเฟอร์ ${perFrame('jitterBufferDelay', 'jitterBufferEmittedCount')} ms   ถอดรหัส ${perFrame('totalDecodeTime', 'framesDecoded')} ms` +
+      `   รับถึงถอดรหัสเสร็จ ${perFrame('totalProcessingDelay', 'framesDecoded')} ms` +
+      (run.frame?.ms != null ? `\nแพ็กเก็ตสุดท้ายถึงเวลาฉายโดยประมาณ ${run.frame.ms} ms` : '') +
+      `\nหน้าเว็บอ่านจอย ${rate(polls)}/วินาที   เมาส์ ${rate(moves)}/วินาที${rawMouse ? ' (ดิบ)' : ''}` +
+      (active && assets.nativeMouse && profile.mouse.uncoalesced ? '   AppKit' : '') +
+      (run.samples ? `\nเมาส์ถึงอ่านจอย เฉลี่ย ${(run.wait / run.samples).toFixed(1)} ms   สูงสุด ${run.peak.toFixed(1)} ms` : '');
   }
   function renderStats() {
     if (isTester || !document.body) return;
@@ -862,8 +1126,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
-    const mode = active && profile.drive ? LAYER_NAMES[layer] : '';
-    statsBox.textContent = [mode, statsText].filter(Boolean).join('   ');
+    const mode = !active ? '' : pointerMode ? 'เมนู' : profile.drive ? LAYER_NAMES[layer] : '';
+    const text = [mode, statsText].filter(Boolean).join('   ');
+    if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
     statsBox.hidden = !showStats || !statsBox.textContent;
     const parent = document.fullscreenElement || document.body;
@@ -884,7 +1149,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
   });
 
-  if (isTester) Object.assign(window, { startCapture, setPadLayer: setLayer });
+  if (isTester) Object.assign(window, {
+    startCapture, setPadLayer: setLayer, hasPendingPadInput: () => pending() || steering.moving,
+  });
 
   // For the code that watches the picture, which runs outside the page.
   return {
@@ -897,7 +1164,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     /** Move the mouse path, as mouse counts. */
     move: (dx, dy) => { if (measuring) moveLook(dx, dy, performance.now()); },
     say: (text) => { if (measuring) showHud(text, { center: true }); },
-    finish: (text) => { measuring = null; releaseAll(); flash(text); },
+    finish: (text) => { measuring = null; releaseAll(); syncPrompts(); flash(text); },
     byHand: () => { measuring = null; calibration = { step: 0, startedAt: 0, result: {} }; renderHud(); },
   };
 }
@@ -1236,17 +1503,22 @@ function findHud(grey, known) {
 
   // The rest is read at places given from the map's top-left corner, at its default size.
   const unit = map.h / 167;
-  const area = (x, y, w, h) => {
-    const values = [];
-    for (let j = Math.max(0, Math.round(map.y + y * unit)); j < Math.min(H, map.y + (y + h) * unit); j++) {
-      for (let i = Math.max(0, Math.round(map.x + x * unit)); i < Math.min(W, map.x + (x + w) * unit); i++) values.push(grey[j * W + i]);
+  // Recover the upper median and fraction brighter than it + 60, without sorting pixels.
+  const bins = new Uint32Array(256);
+  const lettering = (x, y, w, h) => {
+    bins.fill(0);
+    const left = Math.max(0, Math.round(map.x + x * unit)), top = Math.max(0, Math.round(map.y + y * unit));
+    const right = Math.min(W, Math.ceil(map.x + (x + w) * unit)), bottom = Math.min(H, Math.ceil(map.y + (y + h) * unit));
+    if (right <= left || bottom <= top) return 0;
+    for (let j = top; j < bottom; j++) {
+      for (let i = j * W + left, end = j * W + right; i < end; i++) bins[grey[i]]++;
     }
-    return values;
-  };
-  /** How much of an area is lettering: much brighter than most of the area. */
-  const lettering = (values) => {
-    const usual = [...values].sort((a, b) => a - b)[values.length >> 1];
-    return values.filter((v) => v > usual + 60).length / (values.length || 1);
+    const n = (right - left) * (bottom - top);
+    let usual = 0, count = bins[0];
+    while (count <= (n >> 1)) count += bins[++usual];
+    let brighter = 0;
+    for (let k = usual + 61; k < bins.length; k++) brighter += bins[k];
+    return brighter / n;
   };
   /** Best share of a level line, give or take 2, below which it gets brighter, or just different. */
   const edge = (at, brighter) => {
@@ -1273,11 +1545,11 @@ function findHud(grey, known) {
     return n ? on / n : 0;
   };
   // "9:08 am" is there when the player asked for the map on foot.
-  const clock = lettering(area(185, 10, 105, 26)) > 0.09;
+  const clock = lettering(185, 10, 105, 26) > 0.09;
   // The card sits on top of the map: white lettering on a dark panel, and under it a lighter strip
   // with two dim icons. The name of a district is only a strip; it goes between the two.
   const card = [0, -48].some((up) => edge(up - 48, true) > 0.6 && edge(up - 9) > 0.9 && smooth(20, up - 44, 260, 32) > 0.75
-    && lettering(area(20, up - 140, 260, 90)) > 0.03 && lettering(area(20, up - 44, 260, 32)) < 0.07);
+    && lettering(20, up - 140, 260, 90) > 0.03 && lettering(20, up - 44, 260, 32) < 0.07);
   return { map: true, clock, card, at: map };
 }
 
@@ -1293,34 +1565,20 @@ if (isSettings || isXbox) {
       (callback) => { ipcRenderer.on('profile:changed', (_e, profile) => callback(profile)); },
       isSettings,
       (result) => { ipcRenderer.send('calibration:save', result); },
-      (on) => { ipcRenderer.send('escape:grab', !!on); },
+      (on) => { ipcRenderer.send('input:captured', !!on); },
       (callback) => { ipcRenderer.on('escape:pressed', () => callback()); },
       ipcRenderer.sendSync('overlay:get'),
       () => { calibrate(); },
+      (mode, labels) => globalThis.updatePadPrompts?.(mode, labels),
     ],
   });
 }
 
 const playingVideo = () => [...document.querySelectorAll('video')].find((v) => v.videoWidth && !v.paused);
 
-/** Tell the pad what the game shows, five times a second, in games where that means something. */
-function watchHud() {
-  const paint = new OffscreenCanvas(640, 400).getContext('2d', { willReadFrequently: true });
-  const grey = new Uint8Array(640 * 400);
-  let known = { x: 33, y: 204, w: 300, h: 167 };      // where the game puts the map by default
-  setInterval(() => {
-    const video = pad.watching() && playingVideo();
-    if (!video) return;
-    const unit = video.videoHeight / 1080;
-    paint.drawImage(video, 0, 680 * unit, 640 * unit, 400 * unit, 0, 0, 640, 400);
-    const { data } = paint.getImageData(0, 0, 640, 400);
-    for (let i = 0; i < grey.length; i++) grey[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2];
-    const { at, ...seen } = findHud(grey, known);
-    if (at) known = at;
-    pad.saw(seen);
-  }, 200);
+if (isXbox && globalThis.startPadScanner) {
+  globalThis.updatePadPrompts = globalThis.startPadScanner(pad, findHud, playingVideo);
 }
-if (isXbox) watchHud();
 
 async function calibrate() {
   try {
