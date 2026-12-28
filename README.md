@@ -4,8 +4,10 @@
 
 ## ติดตั้ง
 
+ดาวน์โหลดจาก [Releases](https://github.com/avetavos/padbridge/releases)
+
 - **Windows (x64):** เปิด `PadBridge-1.2.0-win-x64.exe` ถ้า SmartScreen เตือน เลือก More info > Run anyway
-- **macOS:** แตก zip แล้วลาก `PadBridge.app` ไปที่ Applications ครั้งแรก macOS จะไม่ให้เปิด
+- **macOS:** เปิด `.dmg` แล้วลาก `PadBridge.app` ไปที่ Applications ครั้งแรก macOS จะไม่ให้เปิด
   ให้ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway
 
 ทั้งสองระบบเตือนเพราะตัวติดตั้งยังไม่ได้เซ็นด้วยใบรับรองของนักพัฒนา
@@ -81,3 +83,8 @@ npm run dist:linux # AppImage
 - LT/RT เป็นแบบกดสุดหรือปล่อย ไม่มีน้ำหนักการกด
 - หันได้ไม่เร็วกว่าที่เกมยอมให้จอยหัน และมีดีเลย์ของสตรีมเสมอ
 - เกมออนไลน์บางเกมห้ามใช้เมาส์และคีย์บอร์ดปลอมเป็นจอย ตรวจกฎของเกมก่อนใช้
+
+## ออกเวอร์ชันใหม่
+
+แก้ `version` ใน `package.json` และ `RELEASE_NOTES.md` แล้ว push tag ที่ตรงกัน เช่น `v1.2.1`
+GitHub Actions จะ build ทุกระบบและสร้าง release ให้
