@@ -13,8 +13,8 @@ function load(name) {
 }
 
 /** `keys` presses and releases by KeyboardEvent.code; `pad` is what the Xbox page would read. */
-async function makeWorld(profileId, mouse = {}) {
-  const profile = sanitize().profiles[profileId];
+async function makeWorld(mouse = {}) {
+  const profile = sanitize().profiles.gta6;
   Object.assign(profile.mouse, mouse);
   let now = 1000;
   const listeners = {};

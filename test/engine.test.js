@@ -31,7 +31,7 @@ for (const fps of [30, 60]) {
   for (const speed of [4, 40, 160]) {
     test(`the camera turns as far as the mouse says, evenly: ${speed} deg/s at ${fps} fps`, async () => {
       const model = { deadzone: 0.1, maxTurn: 220, curve: 3 };
-      const world = await makeWorld('gta6', { ...model, dpi: 800, cm360: 30, fps });
+      const world = await makeWorld({ ...model, dpi: 800, cm360: 30, fps });
       const { camera, steps } = turn(world, { fps, ms: 1500, speed, model });
       assert.ok(Math.abs(camera / (speed * 1.5) - 1) < 0.03, `turned ${camera}`);
       const middle = steps.slice(5, Math.floor(1.4 * fps));
@@ -43,13 +43,13 @@ for (const fps of [30, 60]) {
 }
 test('movement the game cannot follow is finished, but not for long', async () => {
   const model = { deadzone: 0, maxTurn: 200, curve: 2 };
-  const world = await makeWorld('gta6', { ...model, dpi: 800, cm360: 30, fps: 60 });
+  const world = await makeWorld({ ...model, dpi: 800, cm360: 30, fps: 60 });
   const { camera } = turn(world, { fps: 60, ms: 100, speed: 2000, model });
   assert.ok(camera > 70 && camera < 95, `turned ${camera}`);
 });
 
-test('GTA VI: any vehicle that brings up its card switches the keys, and getting out switches back', async () => {
-  const world = await makeWorld('gta6');
+test('any vehicle that brings up its card switches the keys, and getting out switches back', async () => {
+  const world = await makeWorld();
   assert.equal(drives(world), false);
   world.tap('KeyF');
   assert.equal(drives(world), false, 'the door may be locked');
@@ -64,15 +64,15 @@ test('GTA VI: any vehicle that brings up its card switches the keys, and getting
   show(world, NOTHING, 200);
   assert.equal(drives(world), false);
 });
-test('GTA VI: without a card, the map coming up just after F will do', async () => {
-  const world = await makeWorld('gta6');
+test('without a card, the map coming up just after F will do', async () => {
+  const world = await makeWorld();
   world.tap('KeyF');
   show(world, NOTHING, 3000);
   show(world, MAP, 800);
   assert.equal(drives(world), true);
 });
-test('GTA VI: a map on foot is not a vehicle', async () => {
-  const world = await makeWorld('gta6');
+test('a map on foot is not a vehicle', async () => {
+  const world = await makeWorld();
   show(world, NOTHING, 1000);
   world.tap('ArrowDown');
   show(world, { ...MAP, clock: true }, 5000);
@@ -84,8 +84,8 @@ test('GTA VI: a map on foot is not a vehicle', async () => {
   show(world, MAP, 5000);
   assert.equal(drives(world), false);
 });
-test('GTA VI: getting in and out on the way to a destination, with the map always up', async () => {
-  const world = await makeWorld('gta6');
+test('getting in and out on the way to a destination, with the map always up', async () => {
+  const world = await makeWorld();
   show(world, MAP, 3000);
   world.tap('KeyF');
   show(world, MAP, 3000);
@@ -97,8 +97,8 @@ test('GTA VI: getting in and out on the way to a destination, with the map alway
   show(world, MAP, 200);
   assert.equal(drives(world), false);
 });
-test('GTA VI: the cinematic camera hides the map for minutes, and pausing meanwhile is fine', async () => {
-  const world = await makeWorld('gta6');
+test('the cinematic camera hides the map for minutes, and pausing meanwhile is fine', async () => {
+  const world = await makeWorld();
   show(world, { ...MAP, card: true }, 1000);
   show(world, MAP, 3000);
   world.down('AltLeft');
@@ -113,14 +113,14 @@ test('GTA VI: the cinematic camera hides the map for minutes, and pausing meanwh
   show(world, NOTHING, 2000);
   assert.equal(drives(world), false);
 });
-test('GTA VI: one look without the map is not enough', async () => {
-  const world = await makeWorld('gta6');
+test('one look without the map is not enough', async () => {
+  const world = await makeWorld();
   show(world, { ...MAP, card: true }, 1000);
   for (let i = 0; i < 20; i++) { show(world, MAP, 400); show(world, NOTHING, 200); }
   assert.equal(drives(world), true);
 });
-test('GTA VI: getting out during a mission, where the map stays', async () => {
-  const world = await makeWorld('gta6');
+test('getting out during a mission, where the map stays', async () => {
+  const world = await makeWorld();
   show(world, MAP, 2000);
   show(world, { ...MAP, card: true }, 1000);
   show(world, MAP, 3000);
@@ -129,8 +129,8 @@ test('GTA VI: getting out during a mission, where the map stays', async () => {
   show(world, MAP, 2200);
   assert.equal(drives(world), false);
 });
-test('GTA VI: a menu over the map changes nothing, being thrown out does', async () => {
-  const world = await makeWorld('gta6');
+test('a menu over the map changes nothing, being thrown out does', async () => {
+  const world = await makeWorld();
   show(world, { ...MAP, card: true }, 1000);
   world.tap('KeyP');
   show(world, NOTHING, 10000);
@@ -143,8 +143,8 @@ test('GTA VI: a menu over the map changes nothing, being thrown out does', async
   assert.equal(drives(world), true);
 });
 
-test('GTA VI: arrested, and only then pausing the game', async () => {
-  const world = await makeWorld('gta6');
+test('arrested, and only then pausing the game', async () => {
+  const world = await makeWorld();
   show(world, { ...MAP, card: true }, 1000);
   show(world, MAP, 3000);
   show(world, NOTHING, 1000);
@@ -153,18 +153,8 @@ test('GTA VI: arrested, and only then pausing the game', async () => {
   assert.equal(drives(world), false);
 });
 
-test('other games: the pedals work right after pressing Y in a vehicle', async () => {
-  for (const [game, key] of [['battlefield', 'Digit1'], ['gta5', 'KeyY']]) {
-    const world = await makeWorld(game);
-    world.tap('KeyZ');
-    world.tap(key);
-    world.wait(300);
-    assert.equal(drives(world), true, game);
-  }
-});
-
 test('steering rolls over quickly on wheels, and at once on foot', async () => {
-  const world = await makeWorld('gta6');
+  const world = await makeWorld();
   world.down('KeyD');
   assert.equal(world.pad().axes[0], 1);
   world.up('KeyD');
@@ -178,7 +168,7 @@ test('steering rolls over quickly on wheels, and at once on foot', async () => {
   assert.equal(world.pad().axes[0], 1);
 });
 test('holding T keeps the right stick where the mouse pushed it', async () => {
-  const world = await makeWorld('gta6');
+  const world = await makeWorld();
   world.down('KeyT');
   world.pad();
   world.fire('pointerrawupdate', { movementX: 0, movementY: 400 });
@@ -189,7 +179,7 @@ test('holding T keeps the right stick where the mouse pushed it', async () => {
   assert.equal(Math.hypot(...world.pad().axes.slice(2)), 0);
 });
 test('M opens the map through the pause menu', async () => {
-  const world = await makeWorld('gta6');
+  const world = await makeWorld();
   world.tap('KeyM');
   const seen = [];
   world.wait(1300, 4, () => { const on = world.using().join(); if (on !== seen.at(-1)) seen.push(on); });

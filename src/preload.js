@@ -102,7 +102,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // ── Getting in and out of vehicles, told by the picture (see findHud) ──
   const OPENS = /^(MENU|GUIDE|LB|UP|DOWN|LEFT|RIGHT|MAP)$/;
   /** The door button was pressed in a vehicle, and the picture has not shown yet what came of it. */
-  const leaving = (now) => profile.watch && !isTester && layer !== 'foot' && now - usedDoor < 4000;
+  const leaving = (now) => !isTester && layer !== 'foot' && now - usedDoor < 4000;
 
   /** The game shows its small map in every kind of vehicle, and a card with the name when you get in. */
   function saw({ map, clock, card }) {
@@ -156,7 +156,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     setLayer(changed ? 'foot' : layer);
   }
   applyProfile(initialProfile);
-  onProfile((next) => { applyProfile(next); grabEscape(active && profile.escMenu); renderHud(); });
+  onProfile((next) => { applyProfile(next); grabEscape(active); renderHud(); });
 
   function queueSteps() {
     const travel = (profile.mouse.dpi / 2.54) * STEP_CM;
@@ -476,7 +476,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     setLayer(layer);
     releaseAll();
     if (active) announce();
-    grabEscape(active && profile.escMenu);
+    grabEscape(active);
     renderHud();
   }
   document.addEventListener('pointerlockchange', updateCapture);
@@ -552,7 +552,6 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (macros.length < 2) macros.push({ steps: extra.steps });
       return;
     }
-    if (extra?.toLayer) switchLayer(extra.toLayer);
     if (tapMs) tapUntil.set(code, performance.now() + tapMs);
     else { held.add(code); downAt.set(code, performance.now()); }
   }
@@ -673,7 +672,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const parent = document.fullscreenElement || document.body;
     if (hud.parentNode !== parent) parent.appendChild(hud);
   }
-  const stopKeys = () => [...(profile.escMenu ? [] : ['Esc']), ...profile.app.TOGGLE.map((c) => keyName(c))].join(' หรือ ');
+  const stopKeys = () => profile.app.TOGGLE.map((c) => keyName(c)).join(' หรือ ');
   const flash = (text) => showHud(text, { background: '#1c6b3c', hideAfter: 1800 });
 
   // ── Key map drawn over the game ──
@@ -890,7 +889,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // For the code that watches the picture, which runs outside the page.
   return {
     /** Whether to look for signs of a vehicle now, and what was seen. */
-    watching: () => active && !measuring && !calibration && !pointerMode && !!profile.watch,
+    watching: () => active && !measuring && !calibration && !pointerMode,
     saw,
     measuring: () => !!measuring,
     /** Hold the right stick and buttons; without arguments, the mouse path is in control. */

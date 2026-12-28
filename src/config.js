@@ -28,7 +28,7 @@ const ACTIONS = [
   { id: 'MENU', label: 'Menu', group: 'system' },
   { id: 'GUIDE', label: 'Xbox', group: 'system' },
 ];
-/** Shortcuts for PadBridge itself; shared by both layers of a profile. */
+/** Shortcuts for PadBridge itself; the same on foot, in vehicles and in the air. */
 const APP_ACTIONS = [
   { id: 'TOGGLE', label: 'เริ่ม / หยุด', group: 'app' },
   { id: 'LAYER', label: 'สลับเดินเท้า / ยานพาหนะ', group: 'app' },
@@ -54,173 +54,72 @@ const PITCH_ROLL = {
  *   hold     buttons pressed while the key is down
  *   aim      used instead while LT is held
  *   steps    buttons pressed in sequence, [buttons, ms]
- *   toLayer  bindings to switch to when pressed
  *   stick    while held, the mouse pushes the right stick and it stays there
  *   set      commands with the same text here share one line on the key map
  */
-const VEHICLE_IN = { id: 'VEHICLE', label: 'ขึ้นรถ (สลับปุ่มให้เอง)', hold: ['Y'], toLayer: 'drive' };
-const VEHICLE_OUT = { id: 'VEHICLE', label: 'ลงรถ (สลับปุ่มให้เอง)', hold: ['Y'], toLayer: 'foot' };
-const SPECIAL = { id: 'SPECIAL', label: 'ความสามารถพิเศษ', hold: ['LS', 'RS'] };
-const THROW = (buttons, ms = 120) => ({ id: 'THROW', label: 'ปาระเบิด', steps: [[['LT'], 60], [buttons, ms]] });
 const STICK = { id: 'STICK', label: 'ดันก้านขวาค้างด้วยเมาส์', stick: true };
 const MAP = { id: 'MAP', label: 'แผนที่', steps: [[['MENU'], 100], [[], 900], [['A'], 100]] };
-// The time a game needs with LB held before its weapon wheel is open.
-const wheel = (opening) => (id, label, ...direction) => ({ id, label, steps: [[['LB'], opening], [['LB', ...direction], 250], [['LB'], 50]] });
-const wheelSlot = wheel(150);
-const loadoutSlot = (...args) => ({ ...wheel(350)(...args), set: 'เลือกอาวุธจากวงล้อ' });
+// The weapon wheel needs LB held for a moment before it is open.
+const wheelSlot = (id, label, ...direction) => ({
+  id, label, set: 'เลือกอาวุธจากวงล้อ', steps: [[['LB'], 350], [['LB', ...direction], 250], [['LB'], 50]],
+});
 
-// deadzone..fps describe how the game turns the camera. The shipped values are
-// only starting points: in-game calibration replaces them with measured ones.
+// deadzone..fps describe how the game turns the camera, measured with Look Sensitivity 14, Response
+// Curve Standard and right deadzone 0. In-game calibration replaces them with the player's own.
 const MOUSE = {
-  dpi: 800, cm360: 30, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0,
-  deadzone: 0.15, maxTurn: 240, curve: 1.5, adsTurn: 120, verticalTurn: 1, fps: 60, calibrated: false,
+  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0,
+  deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 140, verticalTurn: 1, fps: 30, calibrated: false,
 };
 
 /**
- * Game profiles. Layers map action -> physical inputs: KeyboardEvent.code values
- * (independent of the Thai/English layout), Mouse0-4, WheelUp or WheelDown.
+ * The default keys of GTA V on PC, for the Default control scheme of GTA VI. Layers map
+ * action -> physical inputs: KeyboardEvent.code values (independent of the Thai/English
+ * layout), Mouse0-4, WheelUp or WheelDown. `rev` goes up when saved bindings no longer fit.
  */
-const PROFILES = {
-  general: {
-    name: 'เกมทั่วไป',
-    foot: {
-      ...MOVE, ...LOOK, ...SHOOT, GUIDE: ['F9'],
-      A: ['Space'], B: ['KeyC', 'Backspace'], X: ['KeyR'], Y: ['KeyF'], LB: ['KeyQ'], RB: ['KeyE'],
-      LS: ['ShiftLeft'], RS: ['Mouse1', 'KeyV'],
-      UP: ['ArrowUp', 'WheelUp'], DOWN: ['ArrowDown', 'WheelDown'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight'],
-      VIEW: ['Tab'], MENU: ['Enter'],
-    },
+const PRESET = {
+  name: 'GTA VI', rev: 2,
+  radial: { foot: ['LB', 'LEFT', 'DOWN', 'RIGHT'], drive: ['LB', 'LEFT', 'DOWN', 'RIGHT'] },
+  extras: {
+    foot: [
+      { id: 'VEHICLE', label: 'ขึ้นยานพาหนะ', hold: ['Y'] }, MAP, STICK,
+      { id: 'THROW', label: 'ปาระเบิด', steps: [[['LT'], 60], [['LT', 'RB'], 500]] }, { id: 'SPECIAL', label: 'Focus', hold: ['LS', 'RS'] },
+      { id: 'NEXT', label: 'สลับอาวุธ / ซูมเข้า', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['UP'] },
+      { id: 'PREV', label: 'สลับอาวุธ / ซูมออก', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['DOWN'] },
+      wheelSlot('SLOT1', 'ช่องอาวุธบน', 'RS_UP'), wheelSlot('SLOT2', 'ช่องอาวุธบนขวา', 'RS_UP', 'RS_RIGHT'),
+      wheelSlot('SLOT3', 'ช่องอาวุธขวา (มือเปล่า)', 'RS_RIGHT'), wheelSlot('SLOT4', 'ช่องอาวุธล่างขวา', 'RS_DOWN', 'RS_RIGHT'),
+      wheelSlot('SLOT5', 'ช่องอาวุธล่าง', 'RS_DOWN'), wheelSlot('SLOT6', 'ช่องอาวุธล่างซ้าย', 'RS_DOWN', 'RS_LEFT'),
+      wheelSlot('SLOT7', 'ช่องอาวุธซ้าย', 'RS_LEFT'), wheelSlot('SLOT8', 'ช่องอาวุธบนซ้าย', 'RS_UP', 'RS_LEFT'),
+    ],
+    drive: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP, STICK],
+    fly: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP],
   },
-  // Both GTA profiles follow the default keys of GTA V on PC.
-  gta5: {
-    name: 'GTA V', rev: 2, escMenu: true,
-    radial: { foot: ['LB', 'DOWN'], drive: ['LEFT', 'DOWN'] },
-    extras: {
-      foot: [
-        VEHICLE_IN, THROW(['LT', 'LEFT']), SPECIAL,
-        { id: 'NEXT', label: 'อาวุธถัดไป / ซูมเข้า', hold: ['RIGHT'], aim: ['UP'] },
-        { id: 'PREV', label: 'อาวุธก่อนหน้า / ซูมออก', hold: ['LEFT'], aim: ['DOWN'] },
-        { id: 'HEAVY', label: 'โจมตีหนัก', hold: ['RT'] },
-        wheelSlot('MELEE', 'มือเปล่า / อาวุธประชิด', 'RS_DOWN'), wheelSlot('SHOTGUN', 'ลูกซอง', 'RS_DOWN', 'RS_LEFT'),
-        wheelSlot('HEAVYGUN', 'อาวุธหนัก', 'RS_LEFT'), wheelSlot('THROWN', 'อาวุธขว้าง', 'RS_UP', 'RS_LEFT'),
-        wheelSlot('PISTOL', 'ปืนพก', 'RS_UP'), wheelSlot('SMG', 'ปืนกลมือ', 'RS_UP', 'RS_RIGHT'),
-        wheelSlot('RIFLE', 'ไรเฟิลจู่โจม', 'RS_RIGHT'), wheelSlot('SNIPER', 'สไนเปอร์', 'RS_DOWN', 'RS_RIGHT'),
-      ],
-      drive: [VEHICLE_OUT, { id: 'DRIVEBY', label: 'ยิงจากในรถ', hold: ['LB', 'RB'] }, SPECIAL],
-      fly: [VEHICLE_OUT],
-    },
-    foot: {
-      ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
-      A: ['ShiftLeft', 'Enter'], B: ['KeyR', 'Backspace'], X: ['Space'], Y: ['KeyY'],
-      LB: ['Tab'], RB: ['KeyQ'], LS: ['ControlLeft'], RS: ['KeyC'],
-      UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight', 'KeyE'],
-      VIEW: ['KeyV'],
-      VEHICLE: ['KeyF'], THROW: ['KeyG'], SPECIAL: ['CapsLock'], HEAVY: ['KeyO'], NEXT: ['WheelUp'], PREV: ['WheelDown'],
-      MELEE: ['Digit1', 'Digit2'], SHOTGUN: ['Digit3'], HEAVYGUN: ['Digit4'], THROWN: ['Digit5'],
-      PISTOL: ['Digit6'], SMG: ['Digit7'], RIFLE: ['Digit8'], SNIPER: ['Digit9'],
-    },
-    drive: {
-      ...LOOK, ...SYSTEM,
-      RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA'], LS_RIGHT: ['KeyD'], LS_UP: ['ShiftLeft'], LS_DOWN: ['ControlLeft'],
-      LB: ['Mouse2'], RB: ['Space'], Y: ['KeyY'], X: ['Tab', 'WheelUp', 'WheelDown'], A: ['KeyX', 'Enter'], B: ['KeyR', 'Backspace'],
-      LS: ['KeyE'], RS: ['KeyC'],
-      UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft', 'KeyQ'], RIGHT: ['ArrowRight', 'KeyH'],
-      VIEW: ['KeyV'],
-      VEHICLE: ['KeyF'], DRIVEBY: ['Mouse0'], SPECIAL: ['CapsLock'],
-    },
-    fly: {
-      ...LOOK, ...SYSTEM, ...PITCH_ROLL,
-      RT: ['KeyW'], LT: ['KeyS'], LB: ['KeyA'], RB: ['KeyD'], A: ['Space', 'Mouse0', 'Enter'], X: ['Tab', 'WheelUp', 'WheelDown'],
-      B: ['KeyR', 'Backspace'], Y: ['KeyY'], LS: ['KeyG'], RS: ['KeyC'],
-      UP: ['Mouse1'], DOWN: ['AltLeft'], LEFT: ['KeyQ'], RIGHT: ['KeyE', 'KeyH'], VIEW: ['KeyV'],
-      VEHICLE: ['KeyF'],
-    },
+  foot: {
+    ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
+    A: ['Space', 'Enter'], B: ['ControlLeft', 'Backspace'], X: ['KeyR', 'KeyO', 'KeyX'], Y: ['KeyE', 'KeyY'],
+    LB: ['Tab'], RB: ['KeyQ'], LS: ['ShiftLeft'], RS: ['KeyC'],
+    UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight'],
+    VIEW: ['KeyV'],
+    VEHICLE: ['KeyF'], THROW: ['KeyG'], SPECIAL: ['CapsLock'], MAP: ['KeyM'], STICK: ['KeyT'], NEXT: ['WheelUp'], PREV: ['WheelDown'],
+    SLOT1: ['Digit1'], SLOT2: ['Digit2'], SLOT3: ['Digit3'], SLOT4: ['Digit4'],
+    SLOT5: ['Digit5'], SLOT6: ['Digit6'], SLOT7: ['Digit7'], SLOT8: ['Digit8'],
   },
-  // `watch`: this game's picture tells when the player is in a vehicle, so F only gets in and out.
-  gta6: {
-    name: 'GTA VI', rev: 2, escMenu: true, watch: true,
-    // Measured in the game: Look Sensitivity 14, Response Curve Standard, right deadzone 0.
-    mouse: { cm360: 20, deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 140, fps: 30 },
-    radial: { foot: ['LB', 'LEFT', 'DOWN', 'RIGHT'], drive: ['LB', 'LEFT', 'DOWN', 'RIGHT'] },
-    extras: {
-      foot: [
-        { id: 'VEHICLE', label: 'ขึ้นยานพาหนะ', hold: ['Y'] }, THROW(['LT', 'RB'], 500), { ...SPECIAL, label: 'Focus' }, MAP, STICK,
-        { id: 'NEXT', label: 'สลับอาวุธ / ซูมเข้า', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['UP'] },
-        { id: 'PREV', label: 'สลับอาวุธ / ซูมออก', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['DOWN'] },
-        loadoutSlot('SLOT1', 'ช่องอาวุธบน', 'RS_UP'), loadoutSlot('SLOT2', 'ช่องอาวุธบนขวา', 'RS_UP', 'RS_RIGHT'),
-        loadoutSlot('SLOT3', 'ช่องอาวุธขวา (มือเปล่า)', 'RS_RIGHT'), loadoutSlot('SLOT4', 'ช่องอาวุธล่างขวา', 'RS_DOWN', 'RS_RIGHT'),
-        loadoutSlot('SLOT5', 'ช่องอาวุธล่าง', 'RS_DOWN'), loadoutSlot('SLOT6', 'ช่องอาวุธล่างซ้าย', 'RS_DOWN', 'RS_LEFT'),
-        loadoutSlot('SLOT7', 'ช่องอาวุธซ้าย', 'RS_LEFT'), loadoutSlot('SLOT8', 'ช่องอาวุธบนซ้าย', 'RS_UP', 'RS_LEFT'),
-      ],
-      drive: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP, STICK],
-      fly: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP],
-    },
-    foot: {
-      ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
-      A: ['Space', 'Enter'], B: ['ControlLeft', 'Backspace'], X: ['KeyR', 'KeyO', 'KeyX'], Y: ['KeyE', 'KeyY'],
-      LB: ['Tab'], RB: ['KeyQ'], LS: ['ShiftLeft'], RS: ['KeyC'],
-      UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight'],
-      VIEW: ['KeyV'],
-      VEHICLE: ['KeyF'], THROW: ['KeyG'], SPECIAL: ['CapsLock'], MAP: ['KeyM'], STICK: ['KeyT'], NEXT: ['WheelUp'], PREV: ['WheelDown'],
-      SLOT1: ['Digit1'], SLOT2: ['Digit2'], SLOT3: ['Digit3'], SLOT4: ['Digit4'],
-      SLOT5: ['Digit5'], SLOT6: ['Digit6'], SLOT7: ['Digit7'], SLOT8: ['Digit8'],
-    },
-    // One set for everything that moves: in an aircraft the same keys give throttle, roll and pitch.
-    drive: {
-      ...LOOK, ...SYSTEM,
-      RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA', 'Numpad4'], LS_RIGHT: ['KeyD', 'Numpad6'],
-      LS_UP: ['ShiftLeft', 'Numpad8'], LS_DOWN: ['ControlLeft', 'Numpad5'],
-      RB: ['Mouse0'], LB: ['Tab'], A: ['Space', 'Enter'], B: ['KeyH', 'KeyX', 'Backspace'], X: ['KeyR'], Y: ['KeyY'],
-      LS: ['KeyE', 'KeyG'], RS: ['KeyC'],
-      UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft', 'KeyQ'], RIGHT: ['ArrowRight'],
-      VIEW: ['KeyV'],
-      VEHICLE: ['KeyF'], MAP: ['KeyM'], STICK: ['KeyT'],
-    },
-    fly: {
-      ...LOOK, ...SYSTEM, ...PITCH_ROLL,
-      RT: ['KeyW'], LT: ['KeyS'], X: ['KeyA'], B: ['KeyD', 'Backspace'], RB: ['Space', 'Mouse0'], LB: ['Tab'],
-      A: ['Enter'], Y: ['KeyY'], LS: ['KeyG'], RS: ['KeyC'],
-      UP: ['Mouse1'], DOWN: ['AltLeft'], LEFT: ['KeyQ'], RIGHT: ['KeyE'], VIEW: ['KeyV'],
-      VEHICLE: ['KeyF'], MAP: ['KeyM'],
-    },
+  // One set for everything that moves: in an aircraft the same keys give throttle, roll and pitch.
+  drive: {
+    ...LOOK, ...SYSTEM,
+    RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA', 'Numpad4'], LS_RIGHT: ['KeyD', 'Numpad6'],
+    LS_UP: ['ShiftLeft', 'Numpad8'], LS_DOWN: ['ControlLeft', 'Numpad5'],
+    RB: ['Mouse0'], LB: ['Tab'], A: ['Space', 'Enter'], B: ['KeyH', 'KeyX', 'Backspace'], X: ['KeyR'], Y: ['KeyY'],
+    LS: ['KeyE', 'KeyG'], RS: ['KeyC'],
+    UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft', 'KeyQ'], RIGHT: ['ArrowRight'],
+    VIEW: ['KeyV'],
+    VEHICLE: ['KeyF'], MAP: ['KeyM'], STICK: ['KeyT'],
   },
-  cod: {
-    name: 'Call of Duty',
-    foot: {
-      ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
-      A: ['Space', 'Enter'], B: ['KeyC', 'ControlLeft', 'Backspace'], X: ['KeyR', 'KeyF'], Y: ['Digit1', 'WheelUp', 'WheelDown'],
-      LB: ['KeyQ'], RB: ['KeyG'], LS: ['ShiftLeft'], RS: ['KeyV', 'Mouse1'],
-      UP: ['ArrowUp', 'KeyT'], DOWN: ['ArrowDown', 'KeyB'], LEFT: ['ArrowLeft', 'Digit3'], RIGHT: ['ArrowRight', 'Digit4'],
-      VIEW: ['Tab'],
-    },
-  },
-  deadspace: {
-    name: 'Dead Space',
-    foot: {
-      ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
-      A: ['KeyE', 'Enter'], B: ['KeyF', 'Backspace'], X: ['KeyR'], Y: ['KeyC'],
-      LB: ['KeyQ'], RB: ['Space'], LS: ['ShiftLeft'], RS: ['KeyX', 'Mouse1'],
-      UP: ['ArrowUp', 'Digit1', 'WheelUp'], RIGHT: ['ArrowRight', 'Digit2'], DOWN: ['ArrowDown', 'Digit3', 'WheelDown'], LEFT: ['ArrowLeft', 'Digit4'],
-      VIEW: ['Tab'],
-    },
-  },
-  battlefield: {
-    name: 'Battlefield 6',
-    foot: {
-      ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
-      A: ['Space', 'Enter'], B: ['KeyC', 'ControlLeft', 'Backspace'], X: ['KeyR', 'KeyE'], Y: ['Digit1', 'WheelUp', 'WheelDown'],
-      LB: ['KeyQ'], RB: ['KeyG'], LS: ['ShiftLeft'], RS: ['KeyF', 'Mouse1'],
-      UP: ['ArrowUp', 'KeyX'], DOWN: ['ArrowDown', 'KeyT'], LEFT: ['ArrowLeft', 'Digit3'], RIGHT: ['ArrowRight', 'Digit4'],
-      VIEW: ['Tab', 'KeyM'],
-    },
-    drive: {
-      ...LOOK, ...SYSTEM,
-      RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA'], LS_RIGHT: ['KeyD'], LS_UP: ['ArrowUp'], LS_DOWN: ['ArrowDown'],
-      A: ['KeyF', 'Enter'], B: ['Space', 'Backspace'], X: ['KeyE'], Y: ['Digit1', 'WheelUp', 'WheelDown'],
-      LB: ['Mouse2'], RB: ['Mouse0'], LS: ['ShiftLeft'], RS: ['KeyV', 'Mouse1'],
-      UP: ['KeyQ'], DOWN: ['KeyT'], LEFT: ['ArrowLeft', 'Digit3'], RIGHT: ['ArrowRight', 'Digit4'],
-      VIEW: ['Tab', 'KeyM'],
-    },
+  fly: {
+    ...LOOK, ...SYSTEM, ...PITCH_ROLL,
+    RT: ['KeyW'], LT: ['KeyS'], X: ['KeyA'], B: ['KeyD', 'Backspace'], RB: ['Space', 'Mouse0'], LB: ['Tab'],
+    A: ['Enter'], Y: ['KeyY'], LS: ['KeyG'], RS: ['KeyC'],
+    UP: ['Mouse1'], DOWN: ['AltLeft'], LEFT: ['KeyQ'], RIGHT: ['KeyE'], VIEW: ['KeyV'],
+    VEHICLE: ['KeyF'], MAP: ['KeyM'],
   },
 };
 
@@ -253,63 +152,44 @@ function fillBindings(ids, given, defaults, used) {
   return out;
 }
 
-function sanitizeProfile(id, input) {
-  const preset = PROFILES[id];
+function sanitizeProfile(input) {
   const src = isObject(input) ? { ...input } : {};
-  // Bindings saved from an older preset of this game are replaced; calibration is kept.
-  const rev = preset.rev ?? 1;
+  // Bindings saved from an older preset are replaced; calibration is kept.
+  const { name, rev, radial, extras } = PRESET;
   const outdated = (src.rev ?? 1) < rev;
-  if (outdated) for (const name of LAYERS) delete src[name];
+  if (outdated) for (const id of LAYERS) delete src[id];
 
   const appUsed = new Set();
   const givenApp = isObject(src.app) ? { ...src.app } : {};
   // Without a toggle there is no way to start capturing.
   if (!Array.isArray(givenApp.TOGGLE) || !givenApp.TOGGLE.some(isValidCode)) delete givenApp.TOGGLE;
   // A shortcut added by an update must not take a key the user already bound to a control.
-  const taken = LAYERS.flatMap((name) => (isObject(src[name]) ? Object.values(src[name]).flat() : []));
+  const taken = LAYERS.flatMap((id) => (isObject(src[id]) ? Object.values(src[id]).flat() : []));
   for (const { id: action } of APP_ACTIONS) {
     if (action !== 'TOGGLE' && !Array.isArray(givenApp[action])) givenApp[action] = APP[action].filter((c) => !taken.includes(c));
   }
   const app = fillBindings(APP_ACTIONS.map((a) => a.id), givenApp, APP, appUsed);
-
-  const extras = preset.extras ?? {};
-  const layer = (name) => {
-    if (!preset[name]) return null;
-    const ids = [...ACTIONS, ...(extras[name] ?? [])].map((a) => a.id);
-    return fillBindings(ids, isObject(src[name]) ? src[name] : {}, preset[name], new Set(appUsed));
-  };
+  const layer = (id) => fillBindings([...ACTIONS, ...extras[id]].map((a) => a.id), isObject(src[id]) ? src[id] : {}, PRESET[id], new Set(appUsed));
 
   let m = isObject(src.mouse) ? src.mouse : {};
   // Without a calibration, the rest was tuned by eye against the old numbers.
   if (outdated && !m.calibrated) m = { dpi: m.dpi, invertY: m.invertY };
-  const mouse = { ...MOUSE, ...preset.mouse };
+  const mouse = { ...MOUSE };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
   for (const key of ['invertY', 'calibrated']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
-  return {
-    name: preset.name, rev, escMenu: !!preset.escMenu, watch: !!preset.watch, radial: preset.radial ?? {}, extras,
-    app, foot: layer('foot'), drive: layer('drive'), fly: layer('fly'), mouse,
-  };
+  return { name, rev, radial, extras, app, foot: layer('foot'), drive: layer('drive'), fly: layer('fly'), mouse };
 }
 
-/** Version 1 had one flat set of bindings; keep it as the general profile. */
-function upgrade(src) {
-  if (!isObject(src.bindings) || isObject(src.profiles)) return src;
-  const { TOGGLE, ...foot } = src.bindings;
-  return { active: 'general', profiles: { general: { app: { TOGGLE }, foot, mouse: { invertY: src.mouse?.invertY } } } };
-}
-
-/** Turn untrusted input (disk, import, IPC) into a complete, conflict-free config. */
+/**
+ * Turn untrusted input (disk, import, IPC) into a complete, conflict-free config. The file still
+ * has room for several games, as in 1.3.0, but GTA VI is the only one left.
+ */
 function sanitize(input) {
-  const src = upgrade(isObject(input) ? input : {});
-  const given = isObject(src.profiles) ? src.profiles : {};
-  return {
-    version: 2,
-    active: Object.hasOwn(PROFILES, src.active) ? src.active : 'general',
-    profiles: Object.fromEntries(Object.keys(PROFILES).map((id) => [id, sanitizeProfile(id, given[id])])),
-  };
+  const given = isObject(input) && isObject(input.profiles) ? input.profiles : {};
+  return { version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) } };
 }
 
 module.exports = { ACTIONS, APP_ACTIONS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize };

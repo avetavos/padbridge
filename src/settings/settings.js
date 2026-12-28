@@ -44,8 +44,7 @@ function notify(text, warn = false) {
 // ── Mapping list ──
 function allActions() {
   const extras = (profile().extras[layer] ?? []).map((x) => ({ ...x, group: 'game' }));
-  const app = meta.appActions.filter(({ id }) => (id !== 'LAYER' || profile().drive) && (id !== 'FLY' || profile().fly));
-  return [...meta.actions, ...extras, ...app];
+  return [...meta.actions, ...extras, ...meta.appActions];
 }
 function render() {
   const actions = allActions();
@@ -69,7 +68,7 @@ function render() {
     button.setAttribute('aria-label', label);
     button.classList.toggle('unbound', !codes.length);
   }
-  const { mouse, drive, fly, name, app } = profile();
+  const { mouse, app } = profile();
   for (const input of document.querySelectorAll('[data-m]')) {
     const value = mouse[input.dataset.m];
     if (input.type === 'checkbox') input.checked = value;
@@ -79,21 +78,11 @@ function render() {
   const calKey = app.CALIBRATE.length ? keyName(app.CALIBRATE[0]) : 'ปุ่มวัดความเร็วกล้อง (ยังไม่ได้ตั้ง)';
   $('#calKey').textContent = calKey;
   $('#calSummary').textContent = mouse.calibrated ? 'ความเร็วกล้องของเกม: วัดแล้ว' : 'ความเร็วกล้องของเกม: ยังไม่ได้วัด ใช้ค่าประมาณ';
-  $('#mapTitle').textContent = name;
-  $('#layers').hidden = !drive;
-  $('[data-layer=fly]').hidden = !fly;
   for (const button of document.querySelectorAll('[data-layer]')) button.ariaPressed = String(button.dataset.layer === layer);
 
-  const game = window.GAMES[config.active];
-  $('#gameName').textContent = name;
-  $('#about').textContent = game.about ?? '';
-  $('#onlineNotice').textContent = game.notice ?? '';
-  $('#heroArt').innerHTML = game.art;
-  $('#tips').replaceChildren(...game.tips.map((textContent) => el('li', { textContent })));
   $('#calState').textContent = mouse.calibrated
     ? `วัดความเร็วกล้องแล้ว เมาส์หมุนครบรอบที่ ${mouse.cm360} ซม.`
     : `เมื่อเข้าเกมแล้ว กด ${calKey} เพื่อวัดความเร็วกล้อง เมาส์จะเล็งแม่นหลังวัดเสร็จ`;
-  for (const tile of document.querySelectorAll('.tile')) tile.ariaPressed = String(tile.dataset.id === config.active);
   renderCapture();
 }
 
@@ -161,7 +150,7 @@ async function assign(code) {
   await edit((p) => {
     // An app shortcut works in both layers, so it must be free in both.
     const maps = isApp(id) ? [p.app, p.foot, p.drive, p.fly] : [p.app, p[layer]];
-    for (const map of maps.filter(Boolean)) {
+    for (const map of maps) {
       for (const a of Object.keys(map)) if (a !== id) map[a] = map[a].filter((c) => c !== code);
     }
     (isApp(id) ? p.app : p[layer])[id][index] = code;
@@ -269,34 +258,12 @@ function show(view) {
     button.toggleAttribute('aria-current', button.dataset.view === view);
   }
 }
-async function selectGame(active) {
-  tested.clear();
-  layer = 'foot';
-  window.setPadLayer('foot');
-  config = await api.save({ ...config, active });
-  render();
-}
-function buildTiles() {
-  $('#tiles').replaceChildren(...Object.entries(config.profiles).map(([id, { name }]) => {
-    const tile = el('button', { className: 'tile', onclick: () => selectGame(id) });
-    tile.dataset.id = id;
-    tile.innerHTML = `<svg viewBox="0 0 320 180" aria-hidden="true">${window.GAMES[id].art}</svg>`;
-    tile.append(el('span', { textContent: name }));
-    return tile;
-  }));
-  // Left/right moves between tiles, like a console dashboard.
-  $('#tiles').onkeydown = (e) => {
-    const step = { ArrowLeft: 'previousElementSibling', ArrowRight: 'nextElementSibling' }[e.key];
-    if (step) document.activeElement[step]?.focus();
-  };
-}
 
 async function main() {
   ({ config, ...meta } = await api.init());
 
   $('.pad').innerHTML = meta.drawing;
   api.onChange((next) => { config = next; if (!listening) render(); });
-  buildTiles();
   for (const button of document.querySelectorAll('nav [data-view]')) button.onclick = () => show(button.dataset.view);
   for (const button of document.querySelectorAll('[data-layer]')) button.onclick = () => window.setPadLayer(button.dataset.layer);
   $('#goSetup').onclick = () => show('setup');
@@ -348,7 +315,7 @@ async function main() {
     config = await api.reset(config.active);
     tested.clear();
     render();
-    notify(`คืนค่าปุ่มและเมาส์ของ ${profile().name} แล้ว`);
+    notify('คืนค่าปุ่มและเมาส์แล้ว');
   };
 
   render();

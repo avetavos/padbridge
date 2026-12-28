@@ -10,7 +10,7 @@
   <nav aria-label="เมนู">
     <strong>PadBridge</strong>
     <button data-view="home">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h7v6H4zM13 5h7v6h-7zM4 13h7v6H4zM13 13h7v6h-7z"/></svg>เกม
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 8h-3v8h-5v-6h-2v6H6v-8H3z"/></svg>หน้าแรก
     </button>
     <button data-view="setup">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v2h2V8zm4 0v2h2V8zm4 0v2h2V8zm4 0v2h2V8zM7 14v2h10v-2z" fill-rule="evenodd"/></svg>ปุ่มและเมาส์
@@ -19,20 +19,25 @@
   </nav>
 
   <main id="home">
-    <svg id="heroArt" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"></svg>
+    <svg id="heroArt" viewBox="0 0 320 180" preserveAspectRatio="xMidYMid slice" aria-hidden="true"><rect width="320" height="180" fill="#f08a7b"/><rect width="320" height="70" fill="#d4608f"/><circle cx="214" cy="92" r="40" fill="#ffd9a0"/><rect y="112" width="320" height="68" fill="#2b6f86"/><g fill="#1d2b44"><path d="M84 180c4-50 2-80-6-112l8-2c10 34 14 66 10 114z"/><path d="M82 66c-18-14-38-12-50 4 18-6 34-6 50-4zM82 66c-4-20-20-30-38-26 16 6 28 14 38 26zM82 66c6-20 24-28 42-20-18 2-32 10-42 20zM82 66c20-10 40-4 48 14-16-10-32-14-48-14z"/></g></svg>
     <section class="hero">
-      <h1 id="gameName"></h1>
-      <p id="about"></p>
-      <p id="onlineNotice" class="warn"></p>
+      <h1>GTA VI</h1>
+      <p>ใช้ปุ่มแบบ GTA V บน PC แอปดูจากภาพเกมว่าอยู่ในยานพาหนะหรือไม่ แล้วสลับชุดปุ่มให้เอง ถ้าสลับผิดกด Z</p>
       <div class="actions">
         <button id="play" class="primary">เปิด Remote Play</button>
         <button id="goSetup">ทดสอบและตั้งปุ่ม</button>
       </div>
       <h2>ตั้งค่าในเกมก่อนเล่น</h2>
-      <ul id="tips"></ul>
+      <ul>
+        <li>Control Scheme: Default</li>
+        <li>Controller: Look และ Aim Sensitivity 14, Look และ Aim Acceleration 14, Aim Response Curve เป็น Standard, Deadzone (Right Stick) 0, View Button เป็น Camera</li>
+        <li>Gameplay: Targeting เป็น Free Aim, Aim Assist Strength 0, ปิด Shooting Assist, Aiming เป็น Hold</li>
+        <li>Camera: Horizontal และ Vertical Follow Speed ตอนเดินเท้าเป็น 0, ปิด Weapon Sway และ Camera Shake</li>
+        <li>UI: Minimap เป็น Dynamic เพราะแอปใช้แผนที่ย่อดูว่าขึ้นหรือลงยานพาหนะ</li>
+        <li>Esc เปิดเมนูของเกม ถ้าจะปล่อยเมาส์ให้กด F8 หรือ \</li>
+      </ul>
       <p id="calState"></p>
     </section>
-    <div id="tiles" role="group" aria-label="เลือกเกม"></div>
   </main>
 
   <main id="setup" hidden>
@@ -69,7 +74,7 @@
 
     <section id="mapping" aria-label="ตั้งปุ่ม">
       <div class="tools">
-        <h2 id="mapTitle"></h2>
+        <h2>ตั้งปุ่ม</h2>
         <button id="import" class="quiet">นำเข้า</button>
         <button id="export" class="quiet">ส่งออก</button>
         <button id="reset" class="quiet">คืนค่าเริ่มต้น</button>
@@ -81,7 +86,6 @@
       <div id="list"></div>
     </section>
   </main>
-  <script src="games.js"></script>
   <script src="settings.js"></script>
 </body>
 </html>

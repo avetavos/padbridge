@@ -202,7 +202,7 @@ handle('settings:import', async () => {
   if (canceled) return null;
   let data;
   try { data = JSON.parse(fs.readFileSync(filePaths[0], 'utf8')); } catch { return { error: true }; }
-  if (!data?.profiles && !data?.bindings) return { error: true };
+  if (!data?.profiles?.gta6) return { error: true };
   return { config: setConfig(data) };
 });
 handle('play:open', () => openPlay());
