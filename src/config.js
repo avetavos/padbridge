@@ -31,7 +31,7 @@ const ACTIONS = [
 /** Shortcuts for PadBridge itself; shared by both layers of a profile. */
 const APP_ACTIONS = [
   { id: 'TOGGLE', label: 'เริ่ม / หยุด', group: 'app' },
-  { id: 'LAYER', label: 'สลับเดินเท้า / ขับรถ', group: 'app' },
+  { id: 'LAYER', label: 'สลับเดินเท้า / ยานพาหนะ', group: 'app' },
   { id: 'FLY', label: 'สลับโหมดบิน', group: 'app' },
   { id: 'CALIBRATE', label: 'วัดความเร็วกล้อง', group: 'app' },
   { id: 'STATS', label: 'แสดง / ซ่อน ping', group: 'app' },
@@ -55,18 +55,25 @@ const PITCH_ROLL = {
  *   aim      used instead while LT is held
  *   steps    buttons pressed in sequence, [buttons, ms]
  *   toLayer  bindings to switch to when pressed
+ *   stick    while held, the mouse pushes the right stick and it stays there
+ *   set      commands with the same text here share one line on the key map
  */
 const VEHICLE_IN = { id: 'VEHICLE', label: 'ขึ้นรถ (สลับปุ่มให้เอง)', hold: ['Y'], toLayer: 'drive' };
 const VEHICLE_OUT = { id: 'VEHICLE', label: 'ลงรถ (สลับปุ่มให้เอง)', hold: ['Y'], toLayer: 'foot' };
 const SPECIAL = { id: 'SPECIAL', label: 'ความสามารถพิเศษ', hold: ['LS', 'RS'] };
 const THROW = (buttons, ms = 120) => ({ id: 'THROW', label: 'ปาระเบิด', steps: [[['LT'], 60], [buttons, ms]] });
-const wheelSlot = (id, label, ...direction) => ({ id, label, steps: [[['LB'], 150], [['LB', ...direction], 250], [['LB'], 50]] });
+const STICK = { id: 'STICK', label: 'ดันก้านขวาค้างด้วยเมาส์', stick: true };
+const MAP = { id: 'MAP', label: 'แผนที่', steps: [[['MENU'], 100], [[], 900], [['A'], 100]] };
+// The time a game needs with LB held before its weapon wheel is open.
+const wheel = (opening) => (id, label, ...direction) => ({ id, label, steps: [[['LB'], opening], [['LB', ...direction], 250], [['LB'], 50]] });
+const wheelSlot = wheel(150);
+const loadoutSlot = (...args) => ({ ...wheel(350)(...args), set: 'เลือกอาวุธจากวงล้อ' });
 
-// deadzone..adsTurn describe how the game turns the camera. The shipped values are
+// deadzone..fps describe how the game turns the camera. The shipped values are
 // only starting points: in-game calibration replaces them with measured ones.
 const MOUSE = {
-  dpi: 800, cm360: 30, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0.15,
-  deadzone: 0.15, maxTurn: 240, curve: 1.5, adsTurn: 120, calibrated: false,
+  dpi: 800, cm360: 30, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0,
+  deadzone: 0.15, maxTurn: 240, curve: 1.5, adsTurn: 120, verticalTurn: 1, fps: 60, calibrated: false,
 };
 
 /**
@@ -129,41 +136,52 @@ const PROFILES = {
       VEHICLE: ['KeyF'],
     },
   },
+  // `watch`: this game's picture tells when the player is in a vehicle, so F only gets in and out.
   gta6: {
-    name: 'GTA VI', escMenu: true,
+    name: 'GTA VI', rev: 2, escMenu: true, watch: true,
+    // Measured in the game: Look Sensitivity 14, Response Curve Standard, right deadzone 0.
+    mouse: { cm360: 20, deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 140, fps: 30 },
     radial: { foot: ['LB', 'LEFT', 'DOWN', 'RIGHT'], drive: ['LB', 'LEFT', 'DOWN', 'RIGHT'] },
     extras: {
       foot: [
-        VEHICLE_IN, THROW(['LT', 'RB'], 500), { ...SPECIAL, label: 'Focus' },
+        { id: 'VEHICLE', label: 'ขึ้นยานพาหนะ', hold: ['Y'] }, THROW(['LT', 'RB'], 500), { ...SPECIAL, label: 'Focus' }, MAP, STICK,
         { id: 'NEXT', label: 'สลับอาวุธ / ซูมเข้า', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['UP'] },
         { id: 'PREV', label: 'สลับอาวุธ / ซูมออก', steps: [[['LT'], 200], [['LT', 'Y'], 100]], aim: ['DOWN'] },
+        loadoutSlot('SLOT1', 'ช่องอาวุธบน', 'RS_UP'), loadoutSlot('SLOT2', 'ช่องอาวุธบนขวา', 'RS_UP', 'RS_RIGHT'),
+        loadoutSlot('SLOT3', 'ช่องอาวุธขวา (มือเปล่า)', 'RS_RIGHT'), loadoutSlot('SLOT4', 'ช่องอาวุธล่างขวา', 'RS_DOWN', 'RS_RIGHT'),
+        loadoutSlot('SLOT5', 'ช่องอาวุธล่าง', 'RS_DOWN'), loadoutSlot('SLOT6', 'ช่องอาวุธล่างซ้าย', 'RS_DOWN', 'RS_LEFT'),
+        loadoutSlot('SLOT7', 'ช่องอาวุธซ้าย', 'RS_LEFT'), loadoutSlot('SLOT8', 'ช่องอาวุธบนซ้าย', 'RS_UP', 'RS_LEFT'),
       ],
-      drive: [VEHICLE_OUT],
-      fly: [VEHICLE_OUT],
+      drive: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP, STICK],
+      fly: [{ id: 'VEHICLE', label: 'ลงยานพาหนะ', hold: ['Y'] }, MAP],
     },
     foot: {
       ...MOVE, ...LOOK, ...SHOOT, ...SYSTEM,
-      A: ['Space', 'Enter'], B: ['ControlLeft', 'Backspace'], X: ['KeyR', 'KeyO'], Y: ['KeyE'],
+      A: ['Space', 'Enter'], B: ['ControlLeft', 'Backspace'], X: ['KeyR', 'KeyO', 'KeyX'], Y: ['KeyE', 'KeyY'],
       LB: ['Tab'], RB: ['KeyQ'], LS: ['ShiftLeft'], RS: ['KeyC'],
       UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft'], RIGHT: ['ArrowRight'],
-      VIEW: ['KeyM', 'KeyV'],
-      VEHICLE: ['KeyF'], THROW: ['KeyG'], SPECIAL: ['CapsLock'], NEXT: ['WheelUp'], PREV: ['WheelDown'],
+      VIEW: ['KeyV'],
+      VEHICLE: ['KeyF'], THROW: ['KeyG'], SPECIAL: ['CapsLock'], MAP: ['KeyM'], STICK: ['KeyT'], NEXT: ['WheelUp'], PREV: ['WheelDown'],
+      SLOT1: ['Digit1'], SLOT2: ['Digit2'], SLOT3: ['Digit3'], SLOT4: ['Digit4'],
+      SLOT5: ['Digit5'], SLOT6: ['Digit6'], SLOT7: ['Digit7'], SLOT8: ['Digit8'],
     },
+    // One set for everything that moves: in an aircraft the same keys give throttle, roll and pitch.
     drive: {
       ...LOOK, ...SYSTEM,
-      RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA'], LS_RIGHT: ['KeyD'], LS_UP: ['ShiftLeft'], LS_DOWN: ['ControlLeft'],
+      RT: ['KeyW'], LT: ['KeyS'], LS_LEFT: ['KeyA', 'Numpad4'], LS_RIGHT: ['KeyD', 'Numpad6'],
+      LS_UP: ['ShiftLeft', 'Numpad8'], LS_DOWN: ['ControlLeft', 'Numpad5'],
       RB: ['Mouse0'], LB: ['Tab'], A: ['Space', 'Enter'], B: ['KeyH', 'KeyX', 'Backspace'], X: ['KeyR'], Y: ['KeyY'],
-      LS: ['KeyE'], RS: ['KeyC'],
+      LS: ['KeyE', 'KeyG'], RS: ['KeyC'],
       UP: ['ArrowUp', 'Mouse1'], DOWN: ['ArrowDown', 'AltLeft'], LEFT: ['ArrowLeft', 'KeyQ'], RIGHT: ['ArrowRight'],
-      VIEW: ['KeyM', 'KeyV'],
-      VEHICLE: ['KeyF'],
+      VIEW: ['KeyV'],
+      VEHICLE: ['KeyF'], MAP: ['KeyM'], STICK: ['KeyT'],
     },
     fly: {
       ...LOOK, ...SYSTEM, ...PITCH_ROLL,
       RT: ['KeyW'], LT: ['KeyS'], X: ['KeyA'], B: ['KeyD', 'Backspace'], RB: ['Space', 'Mouse0'], LB: ['Tab'],
       A: ['Enter'], Y: ['KeyY'], LS: ['KeyG'], RS: ['KeyC'],
-      UP: ['Mouse1'], DOWN: ['AltLeft'], LEFT: ['KeyQ'], RIGHT: ['KeyE'], VIEW: ['KeyM', 'KeyV'],
-      VEHICLE: ['KeyF'],
+      UP: ['Mouse1'], DOWN: ['AltLeft'], LEFT: ['KeyQ'], RIGHT: ['KeyE'], VIEW: ['KeyV'],
+      VEHICLE: ['KeyF'], MAP: ['KeyM'],
     },
   },
   cod: {
@@ -208,7 +226,7 @@ const PROFILES = {
 
 const LIMITS = {
   dpi: [100, 12800], cm360: [8, 100], vertical: [0.3, 3], adsScale: [0.2, 2], smoothing: [0, 0.8],
-  deadzone: [0, 0.5], maxTurn: [40, 1500], curve: [0.5, 4], adsTurn: [10, 1500],
+  deadzone: [0, 0.5], maxTurn: [40, 1500], curve: [0.5, 4], adsTurn: [10, 1500], verticalTurn: [0.2, 3], fps: [20, 120],
 };
 
 // Escape is used by PadBridge itself; the others don't give reliable key-up events.
@@ -240,7 +258,8 @@ function sanitizeProfile(id, input) {
   const src = isObject(input) ? { ...input } : {};
   // Bindings saved from an older preset of this game are replaced; calibration is kept.
   const rev = preset.rev ?? 1;
-  if ((src.rev ?? 1) < rev) for (const name of LAYERS) delete src[name];
+  const outdated = (src.rev ?? 1) < rev;
+  if (outdated) for (const name of LAYERS) delete src[name];
 
   const appUsed = new Set();
   const givenApp = isObject(src.app) ? { ...src.app } : {};
@@ -260,15 +279,17 @@ function sanitizeProfile(id, input) {
     return fillBindings(ids, isObject(src[name]) ? src[name] : {}, preset[name], new Set(appUsed));
   };
 
-  const m = isObject(src.mouse) ? src.mouse : {};
-  const mouse = { ...MOUSE };
+  let m = isObject(src.mouse) ? src.mouse : {};
+  // Without a calibration, the rest was tuned by eye against the old numbers.
+  if (outdated && !m.calibrated) m = { dpi: m.dpi, invertY: m.invertY };
+  const mouse = { ...MOUSE, ...preset.mouse };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
   for (const key of ['invertY', 'calibrated']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   return {
-    name: preset.name, rev, escMenu: !!preset.escMenu, radial: preset.radial ?? {}, extras,
+    name: preset.name, rev, escMenu: !!preset.escMenu, watch: !!preset.watch, radial: preset.radial ?? {}, extras,
     app, foot: layer('foot'), drive: layer('drive'), fly: layer('fly'), mouse,
   };
 }

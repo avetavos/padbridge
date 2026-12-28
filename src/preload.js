@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, grabEscape, onEscape, assets) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, grabEscape, onEscape, assets, measure) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
@@ -16,10 +16,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // The page reads the pad once per frame, so a very short press could fall between two reads.
   const MIN_PRESS_MS = 50;
   const APP_ACTIONS = ['TOGGLE', 'LAYER', 'FLY', 'CALIBRATE', 'STATS', 'OVERLAY', 'POINTER'];
-  const LAYER_NAMES = { foot: 'เดินเท้า', drive: 'ขับรถ', fly: 'บิน' };
+  const LAYER_NAMES = { foot: 'เดินเท้า', drive: 'ยานพาหนะ', fly: 'บิน' };
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
-  const CARRY_MS = 120;
+  const CARRY_MS = 300;
+  // Steering with keys: first response, then the time to reach full lock and to let go.
+  const STEER_START = 0.25;
+  const STEER_IN_MS = 160;
+  const STEER_OUT_MS = 80;
   // Menu mode: the mouse works menus the way it does on a computer. Consoles have no
   // pointer, so moving the mouse steps the selection and clicking confirms it.
   const POINTER_MAP = {
@@ -35,7 +39,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const held = new Set();         // physical inputs currently down
   const downAt = new Map();       // when each held input went down
   const tapUntil = new Map();     // inputs released by a timer -> release time
-  const mouse = { dx: 0, dy: 0, x: 0, y: 0, last: performance.now() };
+  const mouse = { dx: 0, dy: 0 };  // counts not used yet, for menus and weapon wheels
+  const look = {};                // where the mouse has pointed the camera, see mouseStick()
+  const steering = { x: 0, y: 0, at: 0 };
+  // What the picture showed last, see saw(). `covered`: something the player opened hides the map.
+  const sight = { map: false, card: false, since: 0, missed: false, covered: false };
+  let usedDoor = -Infinity;       // when the button for getting in and out was last pressed
+  let usedMenu = -Infinity;       // and the last button that puts something over the game
+  let parked = null;              // { layer, at } when a vehicle was left because its map went away
   let active = false;
   let wantLock = false;           // the page can lock the mouse too; only our own lock counts
   let profile;
@@ -44,21 +55,33 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let macros = [];                // running and queued step sequences
   const radial = { x: 0, y: 0 };  // mouse position inside an open weapon/radio wheel
   let actionOf;                   // input code -> action, for the current layer
-  let showStats = true;
+  let showStats = 1;              // 0 hidden, 1 short, 2 with details
   let showOverlay = false;
   let overlay = null;             // { host, faces } once built
   let overlayButton;
   let statsBox;
   let statsText = '';
   let statsColor = '';
-  let calibration = null;
+  let calibration = null;         // measuring by hand: { step, startedAt, result }
+  let measuring = null;           // measuring from the picture: what the stick is held at
   let pointerMode = false;
   let steps = [];                 // queued menu steps: { action, start }
 
+  function resetLook() {
+    Object.assign(look, {
+      askedX: 0, askedY: 0,       // degrees the mouse has asked for so far
+      stepX: 0, stepY: 0, at: 0,  // the latest mouse event: its share, and when it happened
+      gap: look.gap ?? 8,         // usual time between mouse events, ms
+      givenX: 0, givenY: 0,       // degrees passed on, which the game can only turn so fast
+      trail: [], polled: 0,       // recent values of `given`: [time, x, y]
+      outX: 0, outY: 0, aiming: false,
+    });
+  }
   function releaseAll() {
     held.clear();
     tapUntil.clear();
-    mouse.dx = mouse.dy = mouse.x = mouse.y = 0;
+    mouse.dx = mouse.dy = 0;
+    resetLook();
     steps = [];
     macros = [];
     radial.x = radial.y = 0;
@@ -76,6 +99,49 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (isTester) window.dispatchEvent(new CustomEvent('padlayer', { detail: layer }));
     else { renderStats(); fillOverlay(); }
   }
+  // ── Getting in and out of vehicles, told by the picture (see findHud) ──
+  const OPENS = /^(MENU|GUIDE|LB|UP|DOWN|LEFT|RIGHT|MAP)$/;
+  /** The door button was pressed in a vehicle, and the picture has not shown yet what came of it. */
+  const leaving = (now) => profile.watch && !isTester && layer !== 'foot' && now - usedDoor < 4000;
+
+  /** The game shows its small map in every kind of vehicle, and a card with the name when you get in. */
+  function saw({ map, clock, card }) {
+    const now = performance.now();
+    const sinceDoor = now - usedDoor;
+    // One look without the map can be a flash or an explosion; two in a row mean it is gone.
+    // Not while getting out: the next key press should already mean what it does on foot.
+    const flicker = !map && sight.map && !sight.missed && !(layer !== 'foot' && sinceDoor < 5000);
+    sight.missed = !map;
+    if (flicker) return;
+    if (map !== sight.map) {
+      const opened = now - usedMenu < 1200 || [...held].some((code) => OPENS.test(actionOf.get(code)));
+      Object.assign(sight, { map, since: now, covered: !map && opened });
+    }
+    const named = card && !sight.card;
+    sight.card = card;
+    const since = now - sight.since;
+    const go = (next) => { usedDoor = -Infinity; switchLayer(next); };
+
+    if (layer === 'foot') {
+      // On foot the map also comes up during missions, for a destination, and with a clock when
+      // asked for. So trust the card, or a map that comes up just after F or soon after it went away.
+      const appeared = map && !clock && since > 250 && since < 1500;
+      if (named || (appeared && sinceDoor < 8000)) go('drive');
+      else if (appeared && parked && now - parked.at < 20000) go(parked.layer);
+      else return;
+      parked = null;
+    } else if (map) {
+      // Being wanted, in a mission or on the way to a destination keeps the map up after getting out.
+      if (sinceDoor > 1500 && sinceDoor < 8000 && !card) go('foot');
+    } else if (sinceDoor < 5000 && usedDoor < sight.since) {
+      go('foot');
+    } else if (sinceDoor > 1500 && (usedDoor > sight.since || (since > 2500 && !sight.covered))) {
+      // Got out with the picture hidden, or thrown out, arrested, or in a scene.
+      parked = { layer, at: now };
+      go('foot');
+    }
+  }
+
   /** Change bindings mid-game; keys still held keep working under their new meaning. */
   function switchLayer(next) {
     const keep = [...held];
@@ -114,6 +180,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     for (const action of pressed) {
       const extra = extras.get(action);
       if (!extra) on.add(action);
+      else if (extra.stick) on.add('STICK');
       else for (const button of (pressed.has('LT') && extra.aim) || extra.hold || []) on.add(button);
     }
     if (macros.length) {
@@ -130,6 +197,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (now < step.start + STEP_MS) on.add(step.action);
       else if (now > step.start + STEP_MS * 2) steps.shift();
     }
+    // On foot the pedals would be a weapon, so walk away from a vehicle, don't accelerate.
+    if (leaving(now)) {
+      if (on.delete('RT')) on.add('LS_UP');
+      if (on.delete('LT')) on.add('LS_DOWN');
+    }
     return on;
   }
   function keyStick(on, prefix) {
@@ -138,7 +210,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const len = Math.hypot(x, y) || 1;
     return [x / len, y / len];
   }
-  /** With a weapon or radio wheel open, the mouse points at a slot, as it does on a PC. */
+  /** With a weapon or radio wheel open, the mouse points at a slot, as it does on a PC. Holding
+      the STICK key does the same anywhere, for locks and hotwiring, where the stick must stay put. */
   function radialStick() {
     const cm = profile.mouse.dpi / 2.54;
     radial.x += mouse.dx;
@@ -150,39 +223,88 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return [radial.x / Math.hypot(radial.x, radial.y), radial.y / Math.hypot(radial.x, radial.y)];
   }
 
+  /** Add a mouse movement to the path the camera should follow. */
+  function moveLook(dx, dy, at) {
+    const m = profile.mouse;
+    const perCount = (360 * 2.54) / (m.cm360 * m.dpi) * (look.aiming ? m.adsScale : 1);
+    const x = dx * perCount;
+    const y = dy * perCount * m.vertical * (m.invertY ? -1 : 1);
+    const since = at - look.at;
+    if (since < 1) { look.stepX += x; look.stepY += y; } else {     // <1 ms: one movement in parts
+      if (since < 25) look.gap += (since - look.gap) * 0.1;
+      Object.assign(look, { stepX: x, stepY: y, at });
+    }
+    look.askedX += x;
+    look.askedY += y;
+  }
+
   /**
    * Make the camera turn by the same angle per centimetre of mouse as on a PC.
    *
-   * The game turns at  maxTurn * ((stick - deadzone) / (1 - deadzone)) ^ curve  deg/s.
-   * We know how many degrees the mouse asked for, so we solve that for `stick`.
+   * A stick sets a speed, and the game reads it once per frame. So we always answer with the
+   * average speed of the mouse over the last game frame: whatever moment the game reads it,
+   * those speeds then add up to exactly the distance the mouse moved.
+   *
+   * The game turns at  top * ((stick - deadzone) / (1 - deadzone)) ^ curve  deg/s,
+   * which we solve for `stick`.
    */
   function mouseStick(now, aiming) {
     const m = profile.mouse;
-    const dt = now - mouse.last;
-    // The page may poll several times per frame; only consume movement every ~8 ms.
-    if (dt >= 8) {
-      const span = Math.min(dt, 100);
-      const degPerCount = (360 * 2.54) / (m.cm360 * m.dpi) * (aiming ? m.adsScale : 1);
-      const maxTurn = aiming ? m.adsTurn : m.maxTurn;
-      // How long the stick would have to be fully deflected to cover the pending movement.
-      const toMs = (degPerCount / maxTurn) * 1000;
-      const wantX = mouse.dx * toMs;
-      const wantY = mouse.dy * toMs * m.vertical * (m.invertY ? -1 : 1);
-      const want = Math.hypot(wantX, wantY);
-      const given = Math.min(want, span);
-      const share = want ? given / want : 0;
-      const k = m.smoothing;
-      mouse.x = mouse.x * k + (wantX * share / span) * (1 - k);
-      mouse.y = mouse.y * k + (wantY * share / span) * (1 - k);
-      const left = Math.min(want - given, CARRY_MS);
-      mouse.dx *= want ? left / want : 0;
-      mouse.dy *= want ? left / want : 0;
-      mouse.last = now;
+    const frame = 1000 / m.fps;
+    const topX = aiming ? m.adsTurn : m.maxTurn;
+    const topY = topX * m.verticalTurn;
+    const elapsed = now - look.polled;
+    if (elapsed > 0) {
+      look.polled = now;
+      look.aiming = aiming;
+      // The hand has moved on since the last event: assume it kept going until the next is due.
+      const since = now - look.at;
+      const ahead = since < look.gap * 1.5 ? Math.min(1, since / look.gap) : 0;
+      const x = look.askedX + look.stepX * ahead - look.givenX;
+      const y = look.askedY + look.stepY * ahead - look.givenY;
+      // Time the game needs for a turn at full stick. What does not fit now is finished later.
+      const timeFor = (dx, dy) => Math.hypot(dx / topX, dy / topY) * 1000;
+      const share = Math.min(1, Math.min(elapsed, frame) / (timeFor(x, y) || 1));
+      look.givenX += x * share;
+      look.givenY += y * share;
+      const left = [look.askedX - look.givenX, look.askedY - look.givenY];
+      const keep = Math.min(1, CARRY_MS / (timeFor(...left) || 1));
+      look.askedX = look.givenX + left[0] * keep;
+      look.askedY = look.givenY + left[1] * keep;
+
+      const { trail } = look;
+      trail.push([now, look.givenX, look.givenY]);
+      while (trail.length > 2 && trail[1][0] <= now - frame) trail.shift();
+      const [from, to] = [trail[0], trail[1] ?? trail[0]];
+      const k = to === from ? 0 : Math.min(1, Math.max(0, (now - frame - from[0]) / (to[0] - from[0])));
+      const speed = (given, axis, top) => ((given - from[axis] - (to[axis] - from[axis]) * k) / frame) * 1000 / top;
+      const old = m.smoothing ** (elapsed / 8);
+      look.outX = look.outX * old + speed(look.givenX, 1, topX) * (1 - old);
+      look.outY = look.outY * old + speed(look.givenY, 2, topY) * (1 - old);
     }
-    const speed = Math.hypot(mouse.x, mouse.y);     // fraction of maxTurn, 0..1
-    if (speed < 0.0005) return [0, 0];
+    const speed = Math.hypot(look.outX, look.outY);   // as a fraction of the top speed
+    if (speed < 0.0002) return [0, 0];
     const out = m.deadzone + (1 - m.deadzone) * Math.min(1, speed) ** (1 / m.curve);
-    return [(mouse.x / speed) * out, (mouse.y / speed) * out];
+    return [(look.outX / speed) * out, (look.outY / speed) * out];
+  }
+
+  /**
+   * Movement keys are all or nothing. On foot that is what we want, but a vehicle would jerk
+   * from lock to lock, so there the stick rolls over quickly instead of jumping.
+   */
+  function moveStick(now, on) {
+    const target = keyStick(on, 'LS');
+    const elapsed = Math.min(now - steering.at, 50);
+    steering.at = now;
+    const roll = (value, goal) => {
+      if (layer === 'foot') return goal;
+      if (goal && value / goal < STEER_START) return goal * STEER_START;     // react at once
+      const step = elapsed / (goal ? STEER_IN_MS : STEER_OUT_MS);
+      return value < goal ? Math.min(goal, value + step) : Math.max(goal, value - step);
+    };
+    steering.x = roll(steering.x, target[0]);
+    steering.y = roll(steering.y, target[1]);
+    return [steering.x, steering.y];
   }
 
   // ── Calibration: measure how the running game turns its camera ──
@@ -262,21 +384,27 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // A fresh snapshot each time, as Chrome does, so callers can diff old vs new.
   function snapshot(index) {
     const now = performance.now();
+    polls += 1;
     let on;
-    let look;
-    if (calibration) {
+    let stick;                    // right stick
+    if (measuring?.buttons) {
+      on = new Set(measuring.buttons);
+      stick = [measuring.x, measuring.y];
+    } else if (calibration) {
       const c = calibrationPad(now);
       on = c.on;
-      look = [c.x, 0];
+      stick = [c.x, 0];
     } else {
       on = activeActions(now);
       const byKeys = keyStick(on, 'RS');
       // LT means "aim" on foot but "brake" in a car.
-      const wheelOpen = !macros.length && (profile.radial[layer] ?? []).some((button) => on.has(button));
+      const wheelOpen = on.has('STICK') || (!macros.length && (profile.radial[layer] ?? []).some((button) => on.has(button)));
       if (!wheelOpen) radial.x = radial.y = 0;
+      if (wheelOpen || pointerMode) resetLook();
+      else mouse.dx = mouse.dy = 0;
       const byMouse = pointerMode ? [0, 0]
         : wheelOpen ? radialStick() : mouseStick(now, layer === 'foot' && on.has('LT'));
-      look = byKeys[0] || byKeys[1] ? byKeys : byMouse;
+      stick = byKeys[0] || byKeys[1] ? byKeys : byMouse;
     }
     const fields = {
       id: 'Xbox 360 Controller (XInput STANDARD GAMEPAD)',
@@ -284,7 +412,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       connected: true,
       mapping: 'standard',
       timestamp: now,
-      axes: [...keyStick(on, 'LS'), ...look],
+      axes: [...moveStick(now, on), ...stick],
       buttons: BUTTONS.map((name) => {
         const pressed = on.has(name);
         return { pressed, touched: pressed, value: pressed ? 1 : 0 };
@@ -343,7 +471,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!document.pointerLockElement) wantLock = false;
     if (active === wantLock) return;
     active = wantLock;
-    calibration = null;
+    calibration = measuring = null;
     pointerMode = false;
     setLayer(layer);
     releaseAll();
@@ -357,8 +485,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // because the browser would otherwise use it to release the mouse.
   onEscape(() => {
     if (!active) return;
-    if (calibration) { calibration = null; flash('ยกเลิกการวัดแล้ว ใช้ค่าเดิม'); return; }
+    if (calibration || measuring) { stopCalibration(); return; }
     macros.push({ steps: [[['MENU'], 100]] });
+    usedMenu = performance.now();
   });
 
   // ── Input ──
@@ -380,6 +509,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (profile[target]) {
         const back = action === 'FLY' ? layer === 'fly' : layer !== 'foot';
         switchLayer(back ? 'foot' : target);
+        parked = null;
+        usedDoor = -Infinity;
       }
       return true;
     }
@@ -391,22 +522,31 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return true;
     }
     if (action === 'OVERLAY') { toggleOverlay(); return true; }
-    if (action === 'STATS') { showStats = !showStats; renderStats(); return true; }
+    if (action === 'STATS') { showStats = (showStats + 1) % 3; renderStats(); return true; }
     if (action === 'CALIBRATE') {
       if (!isTester) {
         releaseAll();
-        calibration = { step: 0, startedAt: 0, result: {} };
+        measuring = {};
         if (showOverlay) toggleOverlay();
-        renderHud();
+        measure();
       }
       return true;
     }
     return false;
   }
+  function stopCalibration() {
+    calibration = measuring = null;
+    releaseAll();
+    flash('ยกเลิกการวัดแล้ว ใช้ค่าเดิม');
+  }
 
   /** A key, button or wheel notch bound to a control went down. */
   function press(code, tapMs = 0) {
-    const extra = extras.get(actionOf.get(code));
+    const action = actionOf.get(code);
+    const extra = extras.get(action);
+    // On foot Y alone does more than open doors.
+    if (action === 'VEHICLE' || (action === 'Y' && layer !== 'foot')) usedDoor = performance.now();
+    if (OPENS.test(action)) usedMenu = performance.now();
     const aiming = extra?.aim && activeActions(performance.now()).has('LT');
     if (extra?.steps && !aiming) {
       if (macros.length < 2) macros.push({ steps: extra.steps });
@@ -436,11 +576,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // The tester lights up keys even before capture starts, without blocking the page.
     if (isTester && !active && !e.metaKey && !isTyping(e.target) && action in profile[layer] && !e.repeat) press(e.code, e.code === 'CapsLock' ? CAPS_TAP_MS : 0);
     if (!active || e.metaKey) return;
-    if (calibration) {
+    if (calibration || measuring) {
       swallow(e);
       if (e.repeat) return;
-      if (e.code === 'Space') calibrationNext(performance.now());
-      else if (action === 'CALIBRATE') { calibration = null; flash('ยกเลิกการวัดแล้ว ใช้ค่าเดิม'); }
+      if (calibration && e.code === 'Space') calibrationNext(performance.now());
+      else if (action === 'CALIBRATE') stopCalibration();
       return;
     }
     if (!action && !isTester) return;
@@ -458,13 +598,21 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (active && isMac && e.code === 'CapsLock' && actionOf.has(e.code)) press(e.code, CAPS_TAP_MS);
     if (active && actionOf.has(e.code)) swallow(e);
   });
-  listen('mousemove', (e) => {
-    if (!active) return;
+  // Normal mouse events are bundled once per screen frame. Raw ones arrive as the mouse sends
+  // them, so use those where the browser has them.
+  let rawMouse = false;
+  function moved(e) {
+    if (!active || measuring || !(e.movementX || e.movementY)) return;
+    if (e.type === 'pointerrawupdate') rawMouse = true;
+    else if (rawMouse) return;
+    moves += 1;
     mouse.dx += e.movementX;
     mouse.dy += e.movementY;
     if (pointerMode) queueSteps();
-    swallow(e);
-  });
+    else moveLook(e.movementX, e.movementY, e.timeStamp);
+  }
+  listen('pointerrawupdate', (e) => { moved(e); if (active) swallow(e); });
+  listen('mousemove', (e) => { moved(e); if (active) swallow(e); });
   listen('mousedown', (e) => {
     if (!active) {
       // Tester: clicks on empty space light up too; clicks on controls stay normal clicks.
@@ -475,7 +623,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     swallow(e);
     const code = `Mouse${e.button}`;
-    if (calibration) return;
+    if (calibration || measuring) return;
     if (actionOf.get(code) === 'TOGGLE') { document.exitPointerLock(); return; }
     if (runAppAction(actionOf.get(code))) { report(code); return; }
     if (actionOf.has(code)) press(code);
@@ -490,7 +638,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     swallow(e);
     if (!e.deltaY) return;
     const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
-    if (calibration) return;
+    if (calibration || measuring) return;
     const action = actionOf.get(code);
     if (action && !APP_ACTIONS.includes(action)) press(code, WHEEL_TAP_MS);
     report(code);
@@ -536,17 +684,23 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     /* Two copies: surfaces at 50% so the game shows through, and lettering at full strength on top. */
     .surfaces { background: #101312; opacity: .5; }
     .surfaces :is(text, ul) { visibility: hidden; }
-    .lettering svg :is(path, circle):not(.line, .icon) { visibility: hidden; }
-    svg { flex: 0 1 auto; width: min(72vw, 118vh); max-height: 94vh; }
-    .body { fill: #222926; stroke: #7d8d86; stroke-width: 2; }
-    .dish { fill: #151a18; stroke: #7d8d86; stroke-width: 2; }
-    [data-a] :is(path, circle) { fill: #35403b; stroke: #9fb0a8; stroke-width: 2; }
-    .on :is(path, circle):not(.line, .icon) { fill: #45d483; stroke: #b9f5d2; }
-    .surfaces .on { opacity: 1; }
-    [data-a] .line { fill: none; stroke: #eceff1; stroke-width: 1.5; }
-    [data-a] .icon { fill: none; stroke: #eceff1; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-    text { fill: #fff; text-anchor: middle; paint-order: stroke; stroke: #101312; stroke-width: 3px; stroke-linejoin: round; }
-    .n { font-size: 18px; font-weight: 700; } .k { font-size: 15px; } .call { text-anchor: start; }
+    .lettering svg :is(path, circle, rect):not(.icon) { visibility: hidden; }
+    svg { flex: 0 1 auto; width: min(74vw, 165vh); max-height: 94vh; }
+    :is(.body, .dish) { stroke: #9fb0a8; stroke-width: 1.5; }
+    .seam { fill: none; stroke: #7d8d86; stroke-width: 1.5; }
+    .p { stroke: #c3d0ca; stroke-width: 1.5; }
+    path.p, circle.p:not([fill]) { fill: #4a5852; }
+    .ring { fill: none; stroke: #101312; stroke-width: 2; }
+    .box { fill: #29302d; stroke: #c3d0ca; stroke-width: 1.5; }
+    .line { fill: none; stroke: #fff; stroke-width: 2; }
+    .dot { fill: #fff; }
+    .on :is(.p, .box) { fill: #45d483; stroke: #b9f5d2; }
+    .on .line { stroke: #45d483; stroke-width: 3; }
+    .on .dot { fill: #45d483; }
+    .icon { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+    text { fill: #fff; font-size: 16px; paint-order: stroke; stroke: #101312; stroke-width: 3px; stroke-linejoin: round; }
+    .n { font-weight: 600; } .full { text-anchor: end; } .short, .letter { text-anchor: middle; }
+    .short { font-size: 15px; } .letter { font-weight: 700; }
     ul { flex: none; margin: 0; padding: 0; list-style: none; max-height: 94vh; text-shadow: 0 0 3px #101312, 0 0 3px #101312, 0 0 3px #101312; }
     li { display: flex; gap: 12px; } b { min-width: 96px; text-align: right; }`;
 
@@ -570,8 +724,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Write the keys of the current profile and layer onto the drawing. */
   function fillOverlay() {
     if (!overlay) return;
+    const extraRows = [];
+    for (const { id, label, set } of profile.extras[layer] ?? []) {
+      const codes = profile[layer][id];
+      const last = extraRows.at(-1);
+      if (set && last?.[1] === set && codes.length) last[0] = [last[0][0], codes[0]];
+      else extraRows.push([codes, set ?? label, !!set]);
+    }
     const rows = [
-      ...(profile.extras[layer] ?? []).map(({ id, label }) => [profile[layer][id], label]),
+      ...extraRows,
       ...assets.appActions
         .filter(({ id }) => (id !== 'LAYER' || profile.drive) && (id !== 'FLY' || profile.fly))
         .map(({ id, label }) => [profile.app[id], label]),
@@ -584,10 +745,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         if (full) full.textContent = code ? keyName(code) : 'ว่าง';
         if (short) short.textContent = code ? shortName(code) : '–';
       }
-      face.querySelector('ul').replaceChildren(...rows.map(([codes, label]) => {
+      face.querySelector('ul').replaceChildren(...rows.map(([codes, label, range]) => {
         const row = document.createElement('li');
         const key = document.createElement('b');
-        key.textContent = codes.map(keyName).join(' / ');
+        key.textContent = codes.map(keyName).join(range ? ' – ' : ' / ');
         row.append(key, label);
         return row;
       }));
@@ -644,6 +805,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // ── Connection stats: ping comes from the stream's own WebRTC connection ──
   const peers = new Set();
   let previous = null;
+  let polls = 0;                  // since the last update: how often the page read the pad
+  let moves = 0;                  // and how often the mouse reported a movement
 
   if (!isTester && window.RTCPeerConnection) {
     const Native = window.RTCPeerConnection;
@@ -675,11 +838,22 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           const lost = Math.max(0, video.packetsLost - previous.packetsLost);
           const received = video.packetsReceived - previous.packetsReceived;
           if (received + lost > 0) statsText += `   แพ็กเก็ตหาย ${((100 * lost) / (received + lost)).toFixed(1)}%`;
+          if (showStats === 2) statsText += details(video, previous);
         }
       }
     }
     previous = video;
     renderStats();
+  }
+  /** Where the time goes, for tracking down delay. */
+  function details(now, before) {
+    const seconds = (now.timestamp - before.timestamp) / 1000;
+    const perFrame = (total, count) => ((1000 * (now[total] - before[total])) / Math.max(1, now[count] - before[count])).toFixed(0);
+    const text = `\nรอในบัฟเฟอร์ ${perFrame('jitterBufferDelay', 'jitterBufferEmittedCount')} ms   ถอดรหัส ${perFrame('totalDecodeTime', 'framesDecoded')} ms` +
+      `   รับถึงแสดง ${perFrame('totalProcessingDelay', 'framesDecoded')} ms` +
+      `\nหน้าเว็บอ่านจอย ${(polls / seconds).toFixed(0)}/วินาที   เมาส์ ${(moves / seconds).toFixed(0)}/วินาที${rawMouse ? ' (ดิบ)' : ''}`;
+    polls = moves = 0;
+    return text;
   }
   function renderStats() {
     if (isTester || !document.body) return;
@@ -712,13 +886,408 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   });
 
   if (isTester) Object.assign(window, { startCapture, setPadLayer: setLayer });
+
+  // For the code that watches the picture, which runs outside the page.
+  return {
+    /** Whether to look for signs of a vehicle now, and what was seen. */
+    watching: () => active && !measuring && !calibration && !pointerMode && !!profile.watch,
+    saw,
+    measuring: () => !!measuring,
+    /** Hold the right stick and buttons; without arguments, the mouse path is in control. */
+    hold: (x, y = 0, buttons = []) => { if (measuring) measuring = x === undefined ? {} : { x, y, buttons }; },
+    /** Move the mouse path, as mouse counts. */
+    move: (dx, dy) => { if (measuring) moveLook(dx, dy, performance.now()); },
+    say: (text) => { if (measuring) showHud(text, { center: true }); },
+    finish: (text) => { measuring = null; releaseAll(); flash(text); },
+    byHand: () => { measuring = null; calibration = { step: 0, startedAt: 0, result: {} }; renderHud(); },
+  };
+}
+
+/**
+ * Reads from the picture how far the game's camera has turned. While the player stands still
+ * every direction has its own view, so one slow turn gives a map to look directions up in.
+ * Runs in the preload's own world; `pad` is what installVirtualPad() returned.
+ */
+function cameraEye(pad, video) {
+  const W = 64, H = 36;               // enough to tell directions apart, and quick to compare
+  const paint = new OffscreenCanvas(W, H).getContext('2d', { willReadFrequently: true });
+  paint.imageSmoothingQuality = 'medium';
+
+  // ── Pictures ──
+  /** The picture's brightness with exposure taken out: average 0, spread 1. */
+  function grab() {
+    paint.drawImage(video, 0, 0, W, H);
+    const { data } = paint.getImageData(0, 0, W, H);
+    const image = new Float32Array(W * H);
+    for (let i = 0; i < image.length; i++) image[i] = 0.3 * data[i * 4] + 0.6 * data[i * 4 + 1] + 0.1 * data[i * 4 + 2];
+    const mean = image.reduce((a, b) => a + b) / image.length;
+    const spread = Math.sqrt(image.reduce((a, b) => a + (b - mean) ** 2, 0) / image.length) || 1;
+    return image.map((v) => (v - mean) / spread);
+  }
+  const dot = (a, b) => { let sum = 0; for (let i = 0; i < a.length; i++) sum += a[i] * b[i]; return sum; };
+  const average = (images) => {
+    const sum = new Float32Array(W * H);
+    for (const image of images) for (let i = 0; i < sum.length; i++) sum[i] += image[i] / images.length;
+    return sum;
+  };
+  /** What sets this picture apart from the average one, so the HUD and the player don't count. */
+  const unlike = (image, base) => {
+    const view = image.map((v, i) => v - base[i]);
+    const size = Math.sqrt(dot(view, view)) || 1;
+    return view.map((v) => v / size);
+  };
+
+  const nextFrame = (start) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error('no picture')), 2000);
+    video.requestVideoFrameCallback((now, info) => {
+      clearTimeout(timer);
+      if (!pad.measuring()) reject(new Error('cancelled'));
+      else resolve({ at: now - start, time: info.rtpTimestamp === undefined ? info.mediaTime * 1000 : info.rtpTimestamp / 90, image: grab() });
+    });
+  });
+  /** Hold the stick and collect the frames shown meanwhile. `enough` can end it early. */
+  async function hold([x, y = 0, buttons = []], ms, enough = () => false) {
+    const frames = [];
+    const start = performance.now();
+    pad.hold(x, y, buttons);
+    while (performance.now() - start < ms && !enough(frames)) frames.push(await nextFrame(start));
+    return frames;
+  }
+  const after = (frames, ms) => frames.filter((f) => f.at > ms);
+
+  // ── Turns ──
+  /** Time for one full turn at a steady speed: when the first views come round again. */
+  function turnTime(frames, base = average(frames.map((f) => f.image))) {
+    if (frames.length < 40) return null;
+    const views = frames.map((f) => unlike(f.image, base));
+    const BIN = 1000 / 120;
+    const sum = [], count = [];
+    for (let a = 0; a < 20; a++) {
+      for (let i = a; i < frames.length; i++) {
+        const bin = Math.round((frames[i].time - frames[a].time) / BIN);
+        sum[bin] = (sum[bin] ?? 0) + dot(views[a], views[i]);
+        count[bin] = (count[bin] ?? 0) + 1;
+      }
+    }
+    const around = (list, i) => (list[i - 1] ?? 0) + (list[i] ?? 0) + (list[i + 1] ?? 0);
+    const score = Array.from(sum, (_, i) => (around(count, i) ? around(sum, i) / around(count, i) : 0));
+    const left = score.findIndex((v, i) => v < 0.35 && i * BIN > 300);   // the first views are out of sight
+    if (left < 0) return null;
+    // Every first view must have had the time to come back, or a passing car can look like a turn.
+    const last = Math.round((frames.at(-1).time - frames[19].time) / BIN) - 12;
+    const best = Math.max(0, ...score.slice(left, Math.max(left, last)));
+    if (best < 0.55) return null;
+    for (let i = left + 2; i < last; i++) {
+      if (score[i] < best * 0.85 || score[i] < score[i - 1] || score[i] < score[i + 1]) continue;
+      const [a, b, c] = [score[i - 2], score[i], score[i + 2]];
+      const shift = a + c - 2 * b < 0 ? (a - c) / (a + c - 2 * b) : 0;
+      return (i + Math.max(-2, Math.min(2, shift))) * BIN;
+    }
+    return null;
+  }
+  /** Drop repeats: a 60 fps stream shows each frame of a 30 fps game twice. */
+  function gameFrames(frames) {
+    const change = frames.map((f, i) => (i ? 1 - dot(f.image, frames[i - 1].image) / f.image.length : 1));
+    const typical = change.slice(1).sort((a, b) => b - a)[Math.floor(change.length / 4)];
+    return frames.filter((_, i) => change[i] > typical * 0.35);
+  }
+  /** Turn one steady full turn into a map from view to direction. */
+  function makeMap(frames, turn) {
+    const [first] = frames;
+    const used = frames.filter((f) => f.time - first.time < turn);
+    const base = average(used.map((f) => f.image));
+    return { base, views: used.map((f) => unlike(f.image, base)), angles: used.map((f) => ((f.time - first.time) / turn) * 360) };
+  }
+  /** Direction of a picture, in degrees, interpolated between the closest views on the map. */
+  function locate({ base, views, angles }, image) {
+    const view = unlike(image, base);
+    const n = views.length;
+    let near = 0, match = -1;
+    views.forEach((v, i) => { const m = dot(v, view); if (m > match) { match = m; near = i; } });
+    let best = { miss: Infinity, angle: angles[near] };
+    for (const i of [(near + n - 1) % n, near]) {
+      const [from, to] = [views[i], views[(i + 1) % n]];           // the last view leads back to the first
+      let along = 0, length = 0;
+      for (let k = 0; k < view.length; k++) {
+        const step = to[k] - from[k];
+        along += (view[k] - from[k]) * step;
+        length += step * step;
+      }
+      const k = Math.min(1, Math.max(0, along / length));
+      let miss = 0;
+      for (let j = 0; j < view.length; j++) miss += (view[j] - from[j] - k * (to[j] - from[j])) ** 2;
+      const step = i + 1 < n ? angles[i + 1] - angles[i] : 360 - angles[i] + angles[0];
+      if (miss < best.miss) best = { miss, angle: angles[i] + k * step };
+    }
+    return { angle: best.angle, match };
+  }
+  /** Follow the camera through a series of frames: [time, degrees], without jumps at 360. */
+  function track(map, frames) {
+    let previous = null;
+    return frames.map((f) => {
+      let { angle, match } = locate(map, f.image);
+      if (previous !== null) angle += 360 * Math.round((previous - angle) / 360);
+      previous = angle;
+      return { at: f.at, time: f.time, angle, match };
+    });
+  }
+  /** Slope of the best straight line, deg/s. */
+  function speedOf(points) {
+    const t = points.reduce((a, p) => a + p.time, 0) / points.length;
+    const g = points.reduce((a, p) => a + p.angle, 0) / points.length;
+    return (1000 * points.reduce((a, p) => a + (p.time - t) * (p.angle - g), 0)) / points.reduce((a, p) => a + (p.time - t) ** 2, 0);
+  }
+
+  /**
+   * How far the distant scenery slid between two pictures, in pixels, level or upright.
+   * Only the upper half counts: what is close moves more than the camera turns.
+   */
+  function slide(a, b, upright) {
+    const RANGE = upright ? 9 : 16;
+    const score = [];
+    for (let shift = -RANGE; shift <= RANGE; shift++) {
+      let ab = 0, aa = 0, bb = 0, ma = 0, mb = 0, n = 0;
+      const [dx, dy] = upright ? [0, shift] : [shift, 0];
+      for (let y = Math.max(0, -dy); y < Math.min(H, H - dy) && y < H * 0.55 + RANGE; y++) {
+        for (let x = Math.max(0, -dx); x < Math.min(W, W - dx); x++) {
+          const u = a[y * W + x], v = b[(y + dy) * W + x + dx];
+          ab += u * v; aa += u * u; bb += v * v; ma += u; mb += v; n += 1;
+        }
+      }
+      score.push((ab / n - (ma / n) * (mb / n)) / Math.sqrt((aa / n - (ma / n) ** 2) * (bb / n - (mb / n) ** 2) || 1));
+    }
+    const i = score.indexOf(Math.max(...score));
+    if (i === 0 || i === score.length - 1) return null;
+    const [l, m, r] = [score[i - 1], score[i], score[i + 1]];
+    return i - RANGE + (l - r) / (2 * (l + r - 2 * m) || 1);
+  }
+  /** Speed at which the scenery slides while the stick is held, in pixels per second. */
+  function slideSpeed(frames, upright) {
+    const points = frames.map((f) => ({ time: f.time, angle: slide(frames[0].image, f.image, upright) }));
+    const end = points.findIndex((p) => p.angle === null);
+    const used = end < 0 ? points : points.slice(0, end);
+    return used.length < 8 ? null : Math.abs(speedOf(used));
+  }
+
+  return { hold, after, average, turnTime, gameFrames, makeMap, track, speedOf, slideSpeed };
+}
+
+/**
+ * Fit  speed = top * ((stick - deadzone) / (1 - deadzone)) ^ curve  to measured [stick, speed]
+ * pairs. Errors count in proportion to the speed, and less where it was too slow to measure well.
+ */
+function fitStick(points) {
+  const sum = (list) => list.reduce((a, b) => a + b, 0);
+  const lowest = Math.min(...points.map(([stick]) => stick));
+  const weights = points.map(([, speed]) => 1 / (0.04 + 0.4 / speed) ** 2);
+  const total = sum(weights);
+  const ys = points.map(([, speed]) => Math.log(speed));
+  const my = sum(ys.map((y, i) => y * weights[i])) / total;
+  let best = null;
+  for (let deadzone = 0; deadzone < lowest; deadzone += 0.005) {
+    const xs = points.map(([stick]) => Math.log((stick - deadzone) / (1 - deadzone)));
+    const mx = sum(xs.map((x, i) => x * weights[i])) / total;
+    const curve = sum(xs.map((x, i) => weights[i] * (x - mx) * (ys[i] - my))) / sum(xs.map((x, i) => weights[i] * (x - mx) ** 2));
+    const error = Math.sqrt(sum(xs.map((x, i) => weights[i] * (my + curve * (x - mx) - ys[i]) ** 2)) / total);
+    if (!best || error < best.error) best = { deadzone, curve, maxTurn: Math.exp(my - curve * mx), error };
+  }
+  return best;
+}
+
+/** Works out how the running game answers the right stick. Takes about 45 seconds. */
+async function measureCamera(pad, video) {
+  const { hold, after, average, turnTime, gameFrames, makeMap, track, speedOf, slideSpeed } = cameraEye(pad, video);
+  const say = (step) => pad.say(`กำลังวัดความเร็วกล้อง อย่าเพิ่งแตะเมาส์ กด F7 เพื่อยกเลิก (${step}/4)`);
+  // From the stick moving to the picture following. Generous: 0.2 s is normal over a stream.
+  const SETTLE = 450;
+  const everyHalfSecond = (test) => (frames) => frames.length % 30 === 0 && test(frames);
+
+  // 1. Spin fast to see every direction once.
+  say(1);
+  await hold([0], 300);
+  const spin = after(await hold([1], 3200), 700);
+  const base = average(spin.map((f) => f.image));
+
+  // 2. Then one slower turn, sharp enough to find directions in.
+  say(2);
+  let map = null;
+  for (const stick of [0.65, 0.45, 0.85]) {
+    let turn = null;
+    const frames = await hold([stick], 14000, everyHalfSecond((f) => { turn = turnTime(after(f, 800), base); return turn; }));
+    if (!turn) continue;
+    map = makeMap(gameFrames(after(frames, 800)), turn);
+    if (turn > 3000) break;                          // slow enough for a good map
+  }
+  if (!map) throw new Error('no full turn');
+  const steady = after(await hold([-0.8], 1300), SETTLE);
+  const shown = gameFrames(steady);
+  const fps = ((shown.length - 1) * 1000) / (shown.at(-1).time - shown[0].time);
+
+  // 3. The speed at other stick positions, turning left and right in turn.
+  say(3);
+  const points = [];
+  let side = 1;
+  for (const stick of [0.15, 0.2, 0.25, 0.3, 0.35, 0.4, 0.5, 0.6, 0.7, 0.8, 0.9]) {
+    const frames = after(await hold([stick * side], stick < 0.33 ? 1700 : 1200), SETTLE);
+    const speed = speedOf(track(map, frames)) * side;
+    if (speed > 0.4) points.push([stick, speed]);
+    side = -side;
+  }
+  if (points.length < 5) throw new Error('camera does not follow the stick');
+  const { deadzone, curve, maxTurn, error } = fitStick(points);
+  const speedAt = (stick) => maxTurn * Math.max(0, (stick - deadzone) / (1 - deadzone)) ** curve;
+
+  // 4. Up and down against sideways, then a full turn while aiming.
+  say(4);
+  const gentle = deadzone + (1 - deadzone) * (18 / maxTurn) ** (1 / curve);     // about 18 deg/s
+  const speeds = [];
+  for (const [x, y] of [[gentle, 0], [0, -gentle], [0, gentle], [-gentle, 0]]) {
+    await hold([0], 350);
+    speeds.push(slideSpeed(after(await hold([x, y], 750), 280), !x));
+  }
+  const [right, up, down, left] = speeds;
+  const across = [right, left].filter(Boolean), upright = [up, down].filter(Boolean);
+  const verticalTurn = across.length && upright.length
+    ? (upright.reduce((a, b) => a + b) / upright.length) / (across.reduce((a, b) => a + b) / across.length) : null;
+
+  await hold([0, 0, ['LT']], 900);
+  let turn = null;
+  await hold([0.8, 0, ['LT']], 15000, everyHalfSecond((f) => { turn = turnTime(after(f, 600), base); return turn; }));
+  await hold([0], 300);
+  const adsTurn = turn ? (360000 / turn) * (maxTurn / speedAt(0.8)) : null;
+
+  return { deadzone, curve, maxTurn, adsTurn, verticalTurn, fps, error, points };
+}
+
+/**
+ * GTA VI shows its small map in vehicles, with a card naming the vehicle when you get in.
+ * Looks for both in the bottom-left corner: `grey` is 640 x 400 brightness values, at the
+ * size they have in a 1080p picture. The map is known by its frame, a thin bright line around
+ * a box. `known` is where the frame was before; the game's settings can move and resize it.
+ */
+function findHud(grey, known) {
+  const W = 640, H = 400, BESIDE = 5, OVER = 3;
+  /**
+   * How much of a straight line, give or take 2, is part of a frame. `bright`: brighter than what
+   * is on both sides of it. `step`: on top of a white floor the frame does not show, but there
+   * one side of it is darker than the other, all along.
+   */
+  const line = (at, from, to, upright) => {
+    const [along, across, limit] = upright ? [W, 1, W] : [1, W, H];
+    let bright = 0, step = 0;
+    for (let k = Math.max(BESIDE, at - 2); k <= Math.min(limit - BESIDE - 1, at + 2); k++) {
+      let on = 0, up = 0, down = 0;
+      for (let i = from; i < to; i++) {
+        const v = grey[k * across + i * along] - OVER;
+        const before = grey[(k - BESIDE) * across + i * along], after = grey[(k + BESIDE) * across + i * along];
+        if (v > before && v > after) on += 1;
+        if (after - before > OVER + 1) up += 1; else if (before - after > OVER + 1) down += 1;
+      }
+      bright = Math.max(bright, on / (to - from));
+      step = Math.max(step, up / (to - from), down / (to - from));
+    }
+    return { bright, step };
+  };
+  /** The four sides of a box. The corners are round, so leave them out. */
+  const sides = ({ x, y, w, h }) => {
+    const c = Math.round(h * 0.09);
+    if (x < 0 || y < 0 || x + w >= W || y + h >= H) return [];
+    return [line(y, x + c, x + w - c), line(y + h, x + c, x + w - c), line(x, y + c, y + h - c, true), line(x + w, y + c, y + h - c, true)];
+  };
+
+  // Icons sit on the frame and can hide most of one side, so three will do.
+  let map = known && sides(known).filter(({ bright, step }) => bright > 0.41 || step > 0.66).length >= 3 ? known : null;
+  if (!map) {
+    // Somewhere else: find level lines, and try the boxes that a pair of them could belong to.
+    const lines = [];
+    const hits = new Uint8Array(W);
+    for (let y = BESIDE; y < H - BESIDE; y++) {
+      const row = y * W, above = row - BESIDE * W, below = row + BESIDE * W;
+      let total = 0;
+      for (let x = 0; x < W; x += 2) total += hits[x] = grey[row + x] - OVER > grey[above + x] && grey[row + x] - OVER > grey[below + x] ? 1 : 0;
+      if (total < 60) continue;
+      let dense = 0, from = -1, last = -1;
+      const close = () => { if (from >= 0 && last - from > 120) lines.push({ y, from: from - 22, to: last }); from = -1; };
+      for (let x = 0; x < W; x += 2) {
+        dense += hits[x] - (x >= 24 ? hits[x - 24] : 0);        // hits among the last 12 samples
+        if (dense < 8) continue;
+        if (from >= 0 && x - last > 60) close();
+        if (from < 0) from = x;
+        last = x;
+      }
+      close();
+    }
+    let best = 0.5;
+    for (const top of lines) {
+      for (const bottom of lines) {
+        const h = bottom.y - top.y;
+        if (h < 80 || h > 300 || Math.abs(top.from - bottom.from) > 40 || Math.abs(top.to - bottom.to) > 40) continue;
+        const w = Math.round(h * 1.8);
+        const from = Math.min(top.from, bottom.from), to = Math.max(top.to, bottom.to);
+        if (to - from < w * 0.75 || to - from > w * 1.05) continue;
+        for (let x = from - Math.round(h * 0.09) - 8; x <= from + 8; x += 3) {
+          const box = { x, y: top.y, w, h };
+          const weakest = Math.min(...sides(box).map(({ bright }) => bright));
+          if (Number.isFinite(weakest) && weakest > best) { best = weakest; map = box; }
+        }
+      }
+    }
+  }
+  if (!map) return { map: false, clock: false, card: false };
+
+  // The rest is read at places given from the map's top-left corner, at its default size.
+  const unit = map.h / 167;
+  const area = (x, y, w, h) => {
+    const values = [];
+    for (let j = Math.max(0, Math.round(map.y + y * unit)); j < Math.min(H, map.y + (y + h) * unit); j++) {
+      for (let i = Math.max(0, Math.round(map.x + x * unit)); i < Math.min(W, map.x + (x + w) * unit); i++) values.push(grey[j * W + i]);
+    }
+    return values;
+  };
+  /** How much of an area is lettering: much brighter than most of the area. */
+  const lettering = (values) => {
+    const usual = [...values].sort((a, b) => a - b)[values.length >> 1];
+    return values.filter((v) => v > usual + 60).length / (values.length || 1);
+  };
+  /** Best share of a level line, give or take 2, below which it gets brighter, or just different. */
+  const edge = (at, brighter) => {
+    const from = Math.max(0, map.x + 6), to = Math.min(W, map.x + map.w - 6);
+    let best = 0;
+    for (let y = Math.max(3, Math.round(map.y + at * unit) - 2), end = y + 4; y <= Math.min(H - 4, end); y++) {
+      let on = 0;
+      for (let x = from; x < to; x++) {
+        const change = grey[(y + 3) * W + x] - grey[(y - 3) * W + x];
+        if ((brighter ? change : Math.abs(change)) > OVER) on += 1;
+      }
+      best = Math.max(best, on / (to - from));
+    }
+    return best;
+  };
+  /** Share of an area where neighbours are alike: a drawn surface, not the world. */
+  const smooth = (x, y, w, h) => {
+    let n = 0, on = 0;
+    for (let j = Math.max(0, Math.round(map.y + y * unit)); j < Math.min(H, map.y + (y + h) * unit); j++) {
+      for (let i = Math.max(0, Math.round(map.x + x * unit)); i < Math.min(W - 2, map.x + (x + w) * unit - 2); i++) {
+        n += 1; if (Math.abs(grey[j * W + i + 2] - grey[j * W + i]) < 4) on += 1;
+      }
+    }
+    return n ? on / n : 0;
+  };
+  // "9:08 am" is there when the player asked for the map on foot.
+  const clock = lettering(area(185, 10, 105, 26)) > 0.09;
+  // The card sits on top of the map: white lettering on a dark panel, and under it a lighter strip
+  // with two dim icons. The name of a district is only a strip; it goes between the two.
+  const card = [0, -48].some((up) => edge(up - 48, true) > 0.6 && edge(up - 9) > 0.9 && smooth(20, up - 44, 260, 32) > 0.75
+    && lettering(area(20, up - 140, 260, 90)) > 0.03 && lettering(area(20, up - 44, 260, 32)) < 0.07);
+  return { map: true, clock, card, at: map };
 }
 
 const isSettings = location.protocol === 'file:';
 const isXbox = location.protocol === 'https:' && /(^|\.)xbox\.com$/.test(location.hostname);
 
+let pad;                          // controls returned by installVirtualPad()
 if (isSettings || isXbox) {
-  contextBridge.executeInMainWorld({
+  pad = contextBridge.executeInMainWorld({
     func: installVirtualPad,
     args: [
       ipcRenderer.sendSync('profile:get'),
@@ -728,8 +1297,44 @@ if (isSettings || isXbox) {
       (on) => { ipcRenderer.send('escape:grab', !!on); },
       (callback) => { ipcRenderer.on('escape:pressed', () => callback()); },
       ipcRenderer.sendSync('overlay:get'),
+      () => { calibrate(); },
     ],
   });
+}
+
+const playingVideo = () => [...document.querySelectorAll('video')].find((v) => v.videoWidth && !v.paused);
+
+/** Tell the pad what the game shows, five times a second, in games where that means something. */
+function watchHud() {
+  const paint = new OffscreenCanvas(640, 400).getContext('2d', { willReadFrequently: true });
+  const grey = new Uint8Array(640 * 400);
+  let known = { x: 33, y: 204, w: 300, h: 167 };      // where the game puts the map by default
+  setInterval(() => {
+    const video = pad.watching() && playingVideo();
+    if (!video) return;
+    const unit = video.videoHeight / 1080;
+    paint.drawImage(video, 0, 680 * unit, 640 * unit, 400 * unit, 0, 0, 640, 400);
+    const { data } = paint.getImageData(0, 0, 640, 400);
+    for (let i = 0; i < grey.length; i++) grey[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2];
+    const { at, ...seen } = findHud(grey, known);
+    if (at) known = at;
+    pad.saw(seen);
+  }, 200);
+}
+if (isXbox) watchHud();
+
+async function calibrate() {
+  try {
+    const video = playingVideo();
+    if (!video) throw new Error('no video');
+    const result = await measureCamera(pad, video);
+    console.warn('[PadBridge] measured', JSON.stringify(result));
+    ipcRenderer.send('calibration:save', result);
+    pad.finish('วัดเสร็จแล้ว เล็งด้วยเมาส์ได้เลย');
+  } catch (err) {
+    console.warn('[PadBridge] measuring failed:', err.message);
+    if (err.message !== 'cancelled') pad.byHand();
+  }
 }
 
 // Only the app's own page may change settings; the main process checks this again.

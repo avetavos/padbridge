@@ -14,8 +14,15 @@ window.GAMES = {
     art: '<rect width="320" height="180" fill="#40264f"/><circle cx="160" cy="96" r="46" fill="#f2915c"/><rect y="104" width="320" height="76" fill="#1f1730"/><path d="M150 104h20l90 76H60z" fill="#332a47"/><path d="M158 112h4l3 14h-10zM154 134h12l6 24h-24z" fill="#f2d08c"/>',
   },
   gta6: {
-    about: 'ใช้ปุ่มแบบ GTA V บน PC กด F ขึ้นลงรถแล้วชุดปุ่มสลับให้เอง ถ้าสลับผิดกด Z ส่วนเครื่องบินกด B',
-    tips: ['ใช้ Control Scheme แบบ Default', 'ตั้ง Targeting เป็น Free Aim และ Aim Assist Strength เป็น 0', 'ตั้ง Look และ Aim Sensitivity เป็น 14 และ Acceleration เป็น 0', 'ตั้ง deadzone ต่ำสุดเท่าที่ภาพไม่ไหล', 'Esc เปิดเมนูของเกม ถ้าจะปล่อยเมาส์ให้กด F8 หรือ \\'],
+    about: 'ใช้ปุ่มแบบ GTA V บน PC แอปดูจากภาพเกมว่าอยู่ในยานพาหนะหรือไม่ แล้วสลับชุดปุ่มให้เอง ถ้าสลับผิดกด Z',
+    tips: [
+      'Control Scheme: Default',
+      'Controller: Look และ Aim Sensitivity 14, Look และ Aim Acceleration 14, Aim Response Curve เป็น Standard, Deadzone (Right Stick) 0, View Button เป็น Camera',
+      'Gameplay: Targeting เป็น Free Aim, Aim Assist Strength 0, ปิด Shooting Assist, Aiming เป็น Hold',
+      'Camera: Horizontal และ Vertical Follow Speed ตอนเดินเท้าเป็น 0, ปิด Weapon Sway และ Camera Shake',
+      'UI: Minimap เป็น Dynamic เพราะแอปใช้แผนที่ย่อดูว่าขึ้นหรือลงยานพาหนะ',
+      'Esc เปิดเมนูของเกม ถ้าจะปล่อยเมาส์ให้กด F8 หรือ \\',
+    ],
     art: '<rect width="320" height="180" fill="#f08a7b"/><rect width="320" height="70" fill="#d4608f"/><circle cx="214" cy="92" r="40" fill="#ffd9a0"/><rect y="112" width="320" height="68" fill="#2b6f86"/><g fill="#1d2b44"><path d="M84 180c4-50 2-80-6-112l8-2c10 34 14 66 10 114z"/><path d="M82 66c-18-14-38-12-50 4 18-6 34-6 50-4zM82 66c-4-20-20-30-38-26 16 6 28 14 38 26zM82 66c6-20 24-28 42-20-18 2-32 10-42 20zM82 66c20-10 40-4 48 14-16-10-32-14-48-14z"/></g>',
   },
   cod: {

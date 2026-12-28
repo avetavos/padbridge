@@ -58,3 +58,10 @@ test('an older GTA V preset is replaced but its calibration is kept', () => {
   assert.deepEqual(gta5.foot.VEHICLE, ['KeyF']);
   assert.equal(gta5.mouse.maxTurn, 321);
 });
+test('GTA VI numbers tuned by eye against the old engine are dropped, a calibration is kept', () => {
+  const mouse = { dpi: 1600, cm360: 30, vertical: 1.8, adsScale: 1.35, smoothing: 0.4, maxTurn: 240, curve: 1.5 };
+  const fresh = sanitize({ profiles: { gta6: { mouse } } }).profiles.gta6.mouse;
+  assert.equal(fresh.dpi, 1600);
+  assert.deepEqual([fresh.vertical, fresh.smoothing, fresh.maxTurn, fresh.curve, fresh.fps], [1, 0, 218, 3, 30]);
+  assert.equal(sanitize({ profiles: { gta6: { mouse: { ...mouse, calibrated: true } } } }).profiles.gta6.mouse.maxTurn, 240);
+});

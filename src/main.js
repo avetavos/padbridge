@@ -158,13 +158,17 @@ ipcMain.on('overlay:get', (e) => { e.returnValue = { drawing: DRAWING, keys: KEY
 ipcMain.on('escape:grab', (e, on) => {
   if (playWindow && e.sender === playWindow.webContents) setWantEscape(on === true);
 });
-// Comes from the Xbox page's window, so accept nothing but the four measured numbers.
+// Comes from the Xbox page's window, so accept nothing but the measured numbers.
 ipcMain.on('calibration:save', (e, result) => {
   if (!playWindow || e.sender !== playWindow.webContents) return;
-  const { deadzone, maxTurn, curve, adsTurn } = result ?? {};
-  if (![deadzone, maxTurn, curve, adsTurn].every(Number.isFinite)) return;
+  if (!['deadzone', 'maxTurn', 'curve'].every((key) => Number.isFinite(result?.[key]))) return;
   const next = structuredClone(config);
-  Object.assign(next.profiles[next.active].mouse, { deadzone, maxTurn, curve, adsTurn, calibrated: true });
+  const { mouse } = next.profiles[next.active];
+  // Aiming and up/down can be missing: without a gun in hand, or with nothing in sight to go by.
+  for (const key of ['deadzone', 'maxTurn', 'curve', 'adsTurn', 'verticalTurn', 'fps']) {
+    if (Number.isFinite(result[key])) mouse[key] = result[key];
+  }
+  mouse.calibrated = true;
   setConfig(next);
 });
 

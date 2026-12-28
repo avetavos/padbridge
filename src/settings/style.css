@@ -59,26 +59,34 @@ main[hidden] { display: none !important; }
 #status { flex: 1; }
 #progress { color: var(--muted); font-variant-numeric: tabular-nums; }
 
-/* Controller drawing */
-.pad svg { display: block; width: 100%; max-height: 62vh; margin: auto; }
-.pad .body { fill: #222926; stroke: var(--line); stroke-width: 2; }
-.pad .dish { fill: #151a18; stroke: var(--line); stroke-width: 2; }
+/* Controller drawing: callout boxes joined by lines to the parts they press */
+.pad svg { display: block; width: 100%; max-height: 64vh; margin: auto; }
+.pad :is(.body, .dish) { stroke: #56645e; stroke-width: 1.5; }
+.pad .seam { fill: none; stroke: #4a5751; stroke-width: 1.5; }
 .pad [data-a] { cursor: pointer; outline: none; }
-.pad [data-a] :is(path, circle) { fill: #35403b; stroke: #4d5b55; stroke-width: 2; }
-.pad [data-a]:hover :is(path, circle):not(.line, .icon), .pad [data-a]:focus-visible :is(path, circle):not(.line, .icon) { stroke: var(--text); }
-.pad .tested :is(path, circle):not(.line, .icon) { stroke: var(--on); }
-.pad .unbound :is(path, circle):not(.line, .icon) { stroke: var(--warn); stroke-dasharray: 5 4; }
-.pad .on :is(path, circle):not(.line, .icon) { fill: var(--on); stroke: #b9f5d2; }
-.pad .on { filter: drop-shadow(0 0 9px rgb(69 212 131 / .65)); }
-.pad [data-a] .line { fill: none; stroke: var(--muted); stroke-width: 1.5; }
-.pad [data-a] .icon { fill: none; stroke: var(--text); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
-.pad .on .icon { stroke: var(--on-ink); }
-.pad text { fill: var(--text); text-anchor: middle; pointer-events: none; }
-.pad .n { font-size: 18px; font-weight: 700; }
-.pad .k { font-size: 15px; }
-.pad .call { text-anchor: start; }
-.pad .on :is(.n, .short) { fill: var(--on-ink); }
-.pad :is([data-a=LT], [data-a=RT], [data-a=LB], [data-a=RB]).on text { fill: var(--on-ink); }
+.pad .p { stroke: #7a8a83; stroke-width: 1.5; }
+.pad path.p, .pad circle.p:not([fill]) { fill: #3b4742; }
+.pad .ring { fill: none; stroke: #1a201e; stroke-width: 2; }
+.pad .box { fill: var(--key); stroke: var(--line); stroke-width: 1.5; }
+.pad .line { fill: none; stroke: #6f8078; stroke-width: 1.5; }
+.pad .dot { fill: #6f8078; }
+.pad .icon { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
+.pad text { fill: var(--text); pointer-events: none; font-size: 16px; }
+.pad .n { fill: var(--muted); font-weight: 600; }
+.pad .full { text-anchor: end; }
+.pad :is(.short, .letter) { text-anchor: middle; }
+.pad .short { font-size: 15px; }
+.pad .letter { font-weight: 700; }
+.pad [data-a]:hover .box, .pad [data-a]:focus-visible .box { stroke: var(--text); }
+.pad [data-a]:hover .line { stroke: var(--text); }
+.pad .tested .box { stroke: var(--on); }
+.pad .unbound .box { stroke: var(--warn); stroke-dasharray: 5 4; }
+.pad .on :is(.p, .box) { fill: var(--on); stroke: #b9f5d2; }
+.pad .on .line { stroke: var(--on); stroke-width: 2.5; }
+.pad .on .dot { fill: var(--on); }
+.pad .on :is(text, .n) { fill: var(--on-ink); }
+.pad .on :is(.icon, .ring) { stroke: var(--on-ink); }
+.pad .on { filter: drop-shadow(0 0 7px rgb(69 212 131 / .55)); }
 
 #mouse { border-top: 1px solid var(--line); padding-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
 #mouse > h2, #mouse details { grid-column: 1 / -1; }

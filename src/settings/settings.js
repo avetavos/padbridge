@@ -227,7 +227,7 @@ window.addEventListener('padlayer', ({ detail }) => {
   layer = detail;
   tested.clear();
   if (config) render();
-  if (document.pointerLockElement) $('#status').textContent = `สลับเป็นโหมด${{ foot: 'เดินเท้า', drive: 'ขับรถ', fly: 'บิน' }[layer]}`;
+  if (document.pointerLockElement) $('#status').textContent = `สลับเป็นโหมด${{ foot: 'เดินเท้า', drive: 'ยานพาหนะ', fly: 'บิน' }[layer]}`;
 });
 
 function pressedActions(pad) {
@@ -242,7 +242,7 @@ function pressedActions(pad) {
   return on;
 }
 function moveStick(id, x, y) {
-  $(`.pad [data-a="${id}"] .cap`).setAttribute('transform', `translate(${x * 20} ${y * 20})`);
+  $(`.pad [data-a="${id}"] .cap`).setAttribute('transform', `translate(${x * 11} ${y * 11})`);
 }
 function tick() {
   requestAnimationFrame(tick);
