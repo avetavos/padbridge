@@ -2,12 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { makeWorld, load } = require('./world');
-
-const NOTHING = { map: false, clock: false, card: false };
-const MAP = { map: true, clock: false, card: false };
-/** Show the same picture for a while; the watcher looks five times a second. */
-const show = (world, seen, ms) => { for (let t = 0; t < ms; t += 200) { world.wait(200); world.api.saw(seen); } };
-const drives = (world) => { world.down('KeyW'); const on = world.using(); world.up('KeyW'); world.wait(200); return on.includes('RT'); };
+const { startGame } = require('./game');
 
 /** Play a game that reads the stick once per frame; returns how far the camera turned. */
 function turn(world, { fps, ms, speed, model: { deadzone, maxTurn, curve } }) {
@@ -48,109 +43,388 @@ test('movement the game cannot follow is finished, but not for long', async () =
   assert.ok(camera > 70 && camera < 95, `turned ${camera}`);
 });
 
-test('any vehicle that brings up its card switches the keys, and getting out switches back', async () => {
-  const world = await makeWorld();
-  assert.equal(drives(world), false);
-  world.tap('KeyF');
-  assert.equal(drives(world), false, 'the door may be locked');
-  show(world, NOTHING, 9000);
-  show(world, { ...MAP, card: true }, 400);
-  assert.equal(drives(world), true);
-  show(world, MAP, 5000);
-  world.tap('KeyF');
+// How the real game's camera follows the stick, as measured: degrees a second sideways, up and down being
+// 0.65 of that, or 0.39 while aiming. The smaller part of a direction gets lost near level and upright.
+const CAMERA = {
+  hip: [[0, 0], [0.15, 0.61], [0.2, 1.6], [0.3, 5.5], [0.4, 13.3], [0.5, 26.2], [0.6, 46.9], [0.7, 73.9], [0.8, 111.3], [0.9, 159], [1, 218]],
+  aim: [[0, 0], [0.12, 0.54], [0.2, 1.79], [0.25, 3.04], [0.3, 4.72], [0.35, 6.64], [0.4, 9.09], [0.5, 15.1], [0.6, 23], [0.75, 50.4], [0.8, 66.4], [0.9, 106.5], [1, 148.8]],
+  sideways: [[0, 0], [6, 0], [7.1, 0.04], [9.5, 0.16], [12, 0.29], [14, 0.43], [18, 0.72], [24, 0.93], [30, 0.95], [45, 1], [90, 1]],
+  upright: [[0, 0], [5, 0], [6, 0.1], [7.1, 0.2], [9.5, 0.56], [12, 0.8], [14, 0.9], [24, 0.92], [45, 1], [90, 1]],
+};
+const between = (table, x) => { const i = Math.max(1, table.findIndex(([at]) => at >= x)); const [[a, b], [c, d]] = [table[i - 1], table[i]]; return b + ((x - a) / (c - a)) * (d - b); };
+for (const aim of [false, true]) {
+  test(`the camera goes where the mouse goes ${aim ? 'while aiming' : 'from the hip'}`, async () => {
+    for (const speed of [3, 12, 30]) {
+      for (const angle of [0, 3, 8, 15, 30, 45, 60, 75, 82, 87, 90, 135, -170, -100, -20]) {
+        const world = await makeWorld({ dpi: 1600, cm360: 20, adsScale: 1 });
+        if (aim) world.fire('mousedown', { button: 2 });
+        const radians = (angle * Math.PI) / 180, perCount = (360 * 2.54) / (20 * 1600);
+        const path = [0, 0], sent = [0, 0], camera = [0, 0];
+        let frame = world.now + 7, event = world.now;
+        const end = world.now + 1500;
+        world.wait(1900, 4, (now) => {
+          while (event <= now && event < end) {
+            path[0] += (speed * Math.cos(radians) * 0.008) / perCount; path[1] += (speed * Math.sin(radians) * 0.008) / perCount;
+            const [x, y] = path.map((at, i) => Math.round(at) - sent[i]);
+            sent[0] += x; sent[1] += y;
+            if (x || y) world.fire('pointerrawupdate', { movementX: x, movementY: y, timeStamp: event });
+            event += 8;
+          }
+          if (now < frame) return;
+          frame += 1000 / 30;
+          const [x, y] = world.pad().axes.slice(2), size = Math.min(1, Math.hypot(x, y)), tilt = (Math.atan2(Math.abs(y), Math.abs(x)) * 180) / Math.PI;
+          if (!size) return;
+          const top = between(CAMERA[aim ? 'aim' : 'hip'], size) / 30;
+          camera[0] += top * (x / size) * between(CAMERA.sideways, 90 - tilt);
+          camera[1] += top * (y / size) * between(CAMERA.upright, tilt) * (aim ? 0.39 : 0.65);
+        });
+        const label = `${speed} deg/s at ${angle}: ${camera.map((v) => v.toFixed(1))}`;
+        const off = Math.abs(((Math.atan2(camera[1], camera[0]) * 180) / Math.PI - angle + 540) % 360 - 180);
+        assert.ok(off < 4, `${label}, off by ${off.toFixed(1)}`);
+        assert.ok(Math.abs(Math.hypot(...camera) / (speed * 1.5) - 1) < 0.15, label);
+      }
+    }
+  });
+}
+
+/** A world with a game in it, a moment after the player pressed F8. */
+async function play(options, mouse) {
+  const world = await makeWorld(mouse);
+  const game = startGame(world, options);
+  game.wait(2500);
+  return { world, game };
+}
+
+test('getting in and out of a vehicle switches the keys', async () => {
+  const { world, game } = await play();
+  assert.equal(game.keys(), 'foot');
+  game.tap('KeyF');
+  game.wait(2000);
+  assert.equal(game.keys(), 'foot', 'still on the way in');
+  assert.ok(game.until('vehicle') < 3600);
+  game.wait(15000);
+  assert.equal(game.keys(), 'vehicle');
+  game.tap('KeyF');
   world.down('KeyW');
+  game.wait(40);
   assert.deepEqual(world.using(), ['LY'], 'walks away, though the picture has not changed yet');
   world.up('KeyW');
-  show(world, NOTHING, 200);
-  assert.equal(drives(world), false);
+  game.wait(5000);
+  assert.equal(game.keys(), 'foot');
+  assert.deepEqual(game.done, ['in car', 'out'], 'without having to ask');
 });
-test('without a card, the map coming up just after F will do', async () => {
-  const world = await makeWorld();
-  world.tap('KeyF');
-  show(world, NOTHING, 3000);
-  show(world, MAP, 800);
-  assert.equal(drives(world), true);
+test('the same on the way to a destination, with the map always up', async () => {
+  const { game } = await play({ destination: true });
+  assert.deepEqual(game.done, ['ask'], 'the map alone does not tell');
+  game.wait(12000);
+  assert.equal(game.keys(), 'foot');
+  game.tap('KeyF');
+  assert.ok(game.until('vehicle') < 5600);
+  game.wait(12000);
+  game.tap('KeyF');
+  game.wait(3500);
+  assert.equal(game.keys(), 'foot');
+  game.wait(12000);
+  assert.equal(game.keys(), 'foot');
+  assert.deepEqual(game.done, ['ask', 'in car', 'out', 'ask']);
 });
-test('a map on foot is not a vehicle', async () => {
-  const world = await makeWorld();
-  show(world, NOTHING, 1000);
-  world.tap('ArrowDown');
-  show(world, { ...MAP, clock: true }, 5000);
-  show(world, NOTHING, 1000);
-  show(world, MAP, 5000);                       // a mission
-  assert.equal(drives(world), false);
-  show(world, NOTHING, 1000);
-  world.tap('KeyE');                            // robs a shop, and is wanted for it
-  show(world, MAP, 5000);
-  assert.equal(drives(world), false);
+test('getting out while the car is still rolling, or straight after getting in', async () => {
+  for (const destination of [false, true]) {
+    const { game } = await play({ place: 'car', destination });
+    game.wait(9000);
+    game.braking = 2500;
+    game.tap('KeyF');
+    assert.equal(game.keys(), 'foot', 'at once');
+    game.wait(9000);
+    assert.equal(game.keys(), 'foot');
+    game.braking = 0;
+    game.tap('KeyF');
+    assert.ok(game.until('vehicle') < 5600);
+    game.wait(300);
+    game.tap('KeyF');
+    for (let i = 0; i < 14; i++) { assert.equal(game.keys(), 'foot'); game.wait(1000); }
+  }
 });
-test('getting in and out on the way to a destination, with the map always up', async () => {
-  const world = await makeWorld();
-  show(world, MAP, 3000);
-  world.tap('KeyF');
-  show(world, MAP, 3000);
-  assert.equal(drives(world), false);
-  show(world, { ...MAP, card: true }, 1000);
-  assert.equal(drives(world), true);
-  world.tap('KeyF');                            // straight out again
-  show(world, { ...MAP, card: true }, 2000);
-  show(world, MAP, 200);
-  assert.equal(drives(world), false);
+test('a menu that stays open while its key is held hides the map, which means nothing', async () => {
+  const { world, game } = await play({ place: 'car' });
+  game.wait(9000);
+  world.down('KeyQ');
+  game.scene = true;
+  game.wait(300);
+  world.api.saw({ ui: null, map: false, clock: false, card: false, air: false, bars: false, blank: false });
+  game.wait(6000);
+  game.scene = false;
+  world.up('KeyQ');
+  game.wait(600);
+  assert.equal(game.keys(), 'vehicle');
 });
-test('the cinematic camera hides the map for minutes, and pausing meanwhile is fine', async () => {
-  const world = await makeWorld();
-  show(world, { ...MAP, card: true }, 1000);
-  show(world, MAP, 3000);
-  world.down('AltLeft');
-  world.wait(400);
-  world.tap('KeyP');
-  world.up('AltLeft');
-  show(world, NOTHING, 60000);
-  world.tap('KeyP');
-  show(world, NOTHING, 5000);
-  assert.equal(drives(world), true);
-  world.tap('KeyF');                            // gets out without seeing the map again
-  show(world, NOTHING, 2000);
-  assert.equal(drives(world), false);
+test('F with nothing to get into changes nothing', async () => {
+  for (const destination of [false, true]) {
+    const { game } = await play({ vehicle: null, destination });
+    game.tap('KeyF');
+    for (let i = 0; i < 12; i++) { game.wait(1000); assert.equal(game.keys(), 'foot'); }
+  }
 });
-test('one look without the map is not enough', async () => {
-  const world = await makeWorld();
-  show(world, { ...MAP, card: true }, 1000);
-  for (let i = 0; i < 20; i++) { show(world, MAP, 400); show(world, NOTHING, 200); }
-  assert.equal(drives(world), true);
+test('F pressed at the wheel when the door does not open', async () => {
+  const { game } = await play({ place: 'car' });
+  assert.equal(game.keys(), 'vehicle', 'was driving before F8');
+  game.wait(9000);
+  game.tap('KeyF');
+  game.arrive('car');                           // something in the way: stays in
+  game.wait(6000);
+  assert.equal(game.keys(), 'vehicle');
 });
-test('getting out during a mission, where the map stays', async () => {
-  const world = await makeWorld();
-  show(world, MAP, 2000);
-  show(world, { ...MAP, card: true }, 1000);
-  show(world, MAP, 3000);
-  assert.equal(drives(world), true);
-  world.tap('KeyF');
-  show(world, MAP, 2200);
-  assert.equal(drives(world), false);
+test('an aircraft has its own keys, and a parachute does not count as one', async () => {
+  const { world, game } = await play({ vehicle: 'heli' });
+  game.tap('KeyF');
+  game.until('vehicle');
+  world.down('KeyA');
+  game.wait(60);
+  assert.deepEqual(world.using(), ['X'], 'the tail, not the wheel');
+  world.up('KeyA');
+  game.tap('KeyF');                             // jumps
+  game.wait(1000);
+  assert.equal(game.keys(), 'foot');
+  game.wait(2000);
+  game.parachute = true;                        // brings up the map with the scale, but no card
+  for (let i = 0; i < 10; i++) { game.wait(1000); assert.equal(game.keys(), 'foot'); }
 });
-test('a menu over the map changes nothing, being thrown out does', async () => {
-  const world = await makeWorld();
-  show(world, { ...MAP, card: true }, 1000);
-  world.tap('KeyP');
-  show(world, NOTHING, 10000);
-  show(world, MAP, 1000);
-  assert.equal(drives(world), true);
-  show(world, MAP, 3000);
-  show(world, NOTHING, 3200);
-  assert.equal(drives(world), false);
-  show(world, MAP, 1000);                       // it was only a scene
-  assert.equal(drives(world), true);
+test('starting out with the camera that comes when nobody plays', async () => {
+  for (const [place, keys] of [['foot', 'foot'], ['car', 'vehicle']]) {
+    for (const destination of [false, true]) {
+      const { game } = await play({ place, destination, idle: true });
+      game.wait(4000);
+      game.keys();                                                // goes at the first button
+      game.wait(2500);
+      for (let i = 0; i < 12; i++) { game.wait(500); assert.equal(game.keys(), keys, `${place} ${destination}`); }
+    }
+  }
+});
+test('starting out with the cinematic camera on', async () => {
+  const { game } = await play({ place: 'car', scene: true });
+  game.keys();
+  game.wait(1600);
+  assert.equal(game.keys(), 'vehicle');
+  game.near = true;
+  game.wait(5000);
+  game.ask();
+  for (let i = 0; i < 12; i++) { game.wait(1000); assert.equal(game.keys(), 'vehicle', 'the time without the card'); }
+  game.scene = game.near = false;
+  game.wait(3000);
+  assert.equal(game.keys(), 'vehicle');
+});
+test('something that is not quite a card has to come with the time, and stay', async () => {
+  const { world, game } = await play({ destination: true });
+  const see = (ms, seen) => { for (let t = 0; t < ms; t += 50) { world.advance(50); world.api.saw({ ui: null, map: true, clock: false, card: false, panel: true, air: false, bars: false, blank: false, ...seen }); } };
+  see(5000);
+  assert.equal(game.keys(), 'foot', 'a lit window in the dark');
+  see(200, { clock: true });
+  assert.equal(game.keys(), 'foot');
+  see(400, { clock: true });
+  assert.equal(game.keys(), 'vehicle');
+});
+test('N lets the car drive itself, also when its engine is not running yet', async () => {
+  const { game } = await play({ place: 'car' });
+  const done = () => game.done.filter((what) => /auto|pause/.test(what)).join();
+  game.wait(3000);
+  game.tap('KeyN');
+  game.wait(5500);
+  assert.equal(done(), 'auto drive on');
+  game.wait(20000);
+  game.tap('KeyN');                                               // the prompt is long gone
+  game.wait(6500);
+  assert.equal(done(), 'auto drive on,auto drive off');
+});
+test('thrown out of the car, or in the cinematic camera', async () => {
+  const { game } = await play({ place: 'car' });
+  game.scene = true;
+  game.wait(60000);
+  assert.equal(game.keys(), 'vehicle', 'black bars');
+  game.scene = false;
+  game.wait(2000);
+  assert.equal(game.keys(), 'vehicle');
+  game.arrive('foot');
+  game.wait(3200);
+  assert.equal(game.keys(), 'foot');
 });
 
-test('arrested, and only then pausing the game', async () => {
-  const world = await makeWorld();
-  show(world, { ...MAP, card: true }, 1000);
-  show(world, MAP, 3000);
-  show(world, NOTHING, 1000);
-  world.tap('KeyP');
-  show(world, NOTHING, 2500);
-  assert.equal(drives(world), false);
+test('menus get menu keys the moment they show, and the game its own when they are gone', async () => {
+  const { world, game } = await play({ place: 'car' });
+  game.tap('KeyP');
+  assert.ok(game.until('menu') < 560);
+  game.done.length = 0;
+  world.fire('mousedown', { button: 0 }); game.wait(60); world.fire('mouseup', { button: 0 });
+  game.wait(700);
+  assert.deepEqual(game.done.slice(0, 1), ['map']);
+  world.escape();
+  game.wait(500);
+  assert.equal(game.screen, 'pause');
+  world.down('KeyW');                           // held while the menu closes: drives off
+  game.wait(100);
+  world.escape();
+  game.wait(300);
+  assert.deepEqual(world.using(), ['RT']);
+  world.up('KeyW');
+  assert.equal(game.keys(), 'vehicle');
+  world.escape();
+  game.wait(800);
+  assert.equal(game.screen, 'pause');
+});
+test('the map moves as far as the mouse, over short ways too', async () => {
+  for (const [speed, ms] of [[100, 800], [400, 800], [800, 500], [347, 300], [700, 300]]) {
+    const { world, game } = await play();
+    game.tap('KeyM');
+    game.wait(3000);
+    let moved = 0, going = 0, left = 0, event = world.now;
+    const end = world.now + ms;
+    game.wait(ms + 900, (now) => {
+      for (; event <= now && event < end; event += 8) {
+        left += (speed * 0.008 * 315) / 420;                      // 420 pixels per centimetre at 800 dpi
+        const count = Math.trunc(left);
+        left -= count;
+        if (count) world.fire('pointerrawupdate', { movementX: count, movementY: 0, timeStamp: event });
+      }
+      // As measured: nothing up to 0.2, and up to speed after 280 ms.
+      const push = Math.max(0, (world.pad().axes[0] - 0.2) / 0.8);
+      going = push ? Math.min(1, going + 4 / 280) : 0;
+      moved += push * 1085 * going * 0.004;
+    });
+    const want = (speed * ms) / 1000;
+    assert.ok(Math.abs(moved / want - 1) < 0.15, `${speed} px/s for ${ms} ms: ${moved.toFixed(0)} of ${want}`);
+  }
+});
+test('Escape twice in a row leaves the map and the pause menu', async () => {
+  const { world, game } = await play();
+  game.tap('KeyM');
+  game.wait(2500);
+  assert.equal(game.screen, 'map');
+  world.escape();
+  game.wait(300);                               // the keys may change just as the second one goes out
+  world.escape();
+  game.wait(800);
+  assert.equal(game.screen, null);
+  assert.equal(game.keys(), 'foot');
+});
+test('a shop opens by itself, and pages can follow one another with a gap', async () => {
+  const { game } = await play();
+  game.go('shop', 300);
+  assert.ok(game.until('menu') < 660);
+  game.go(null);
+  game.wait(150);
+  game.go('page', 60);
+  for (let i = 0; i < 10; i++) { game.wait(40); assert.equal(game.keys(), 'menu'); }
+  game.go(null);
+  assert.ok(game.until('foot') < 660);
+});
+test('M opens the map, however long the pause menu takes, and W moves it', async () => {
+  const { world, game } = await play();
+  game.tap('KeyM');
+  game.wait(1500);
+  assert.equal(game.screen, 'map');
+  assert.deepEqual(game.done, ['pause', 'map']);
+  world.fire('pointerrawupdate', { movementX: 60, movementY: 0 });
+  game.wait(24);
+  assert.ok(world.pad().axes[0] > 0.3 && world.pad().axes[2] === 0, 'the mouse drags the map');
+  game.wait(1200);
+  world.down('KeyW');
+  assert.deepEqual(world.using(), ['LY']);
+  world.up('KeyW');
+  game.tap('KeyM');
+  game.wait(400);
+  assert.equal(game.screen, null);
+  assert.equal(game.keys(), 'foot');
+});
+test('the phone leaves the player walking', async () => {
+  const { world, game } = await play();
+  game.tap('ArrowUp');
+  game.wait(1800);
+  assert.equal(game.screen, 'phone');
+  world.down('KeyW');
+  game.wait(60);
+  assert.deepEqual(world.using(), ['LY']);
+  world.up('KeyW');
+  game.tap('ArrowUp');
+  game.wait(100);
+  assert.equal(game.done.at(-1), 'UP', 'the arrows now work the phone');
+  world.escape();
+  game.wait(400);
+  game.tap('ArrowUp');
+  game.wait(200);
+  assert.deepEqual(game.done.slice(-2), ['back', 'phone']);
+});
+test('F3 is right when the picture is wrong', async () => {
+  const { game } = await play();
+  game.tap('F3');
+  game.wait(3000);
+  assert.equal(game.keys(), 'foot', 'W means the menu is gone');
+  game.go('shop', 0);
+  game.wait(500);
+  game.tap('F3');
+  game.wait(1000);
+  assert.equal(game.keys(), 'foot');
+  game.go(null);
+  game.wait(500);
+  game.go('shop', 0);
+  game.wait(500);
+  assert.equal(game.keys(), 'menu', 'the next one counts again');
+});
+
+test('number keys pick a weapon in one press, whatever was in hand', async () => {
+  const { game } = await play();
+  for (const [key, slot] of [['Digit6', 0], ['Digit2', 5], ['Digit5', 7], ['Digit1', 2], ['Digit0', 3]]) {
+    game.done.length = 0;
+    const from = game.now();
+    game.tap(key);
+    while (!game.done.length && game.now() - from < 3000) game.wait(20);
+    assert.deepEqual(game.done, [`weapon ${slot}`]);
+    assert.ok(game.now() - from < 900, `${game.now() - from} ms`);
+    game.wait(300);
+  }
+});
+test('the wheel of the mouse goes on by one from the weapon in hand, past empty places', async () => {
+  const { world, game } = await play();
+  const notch = (deltaY) => { world.fire('wheel', { deltaY }); game.wait(60); };
+  notch(-100);
+  game.wait(1500);
+  assert.equal(game.weapon, 3);
+  notch(-100); notch(-100);                     // 4 is empty, 5 and 6 are empty too
+  game.wait(1500);
+  assert.equal(game.weapon, 0);
+  notch(100);
+  game.wait(1500);
+  assert.equal(game.weapon, 7);
+});
+test('J takes painkillers through the wheel', async () => {
+  const { game } = await play();
+  game.tap('KeyJ');
+  game.wait(1500);
+  assert.deepEqual(game.done, ['wheel X', 'weapon 2']);
+});
+
+test('outside the game the keys are those for the Xbox itself', async () => {
+  const { world, game } = await play({ place: 'car' });
+  const front = (focused) => world.message({ focused, titleid: '1234' });
+  front(false);
+  assert.equal(world.api.watching(), null, 'no need to look at the picture');
+  for (const [code, button] of [['ArrowUp', 'UP'], ['Enter', 'A'], ['Backspace', 'B'], ['Space', 'X'], ['KeyF', 'Y'], ['KeyQ', 'LB'], ['KeyE', 'RB'],
+    ['PageUp', 'LT'], ['PageDown', 'RT'], ['KeyV', 'VIEW'], ['KeyM', 'MENU'], ['KeyG', 'GUIDE'], ['ShiftLeft', 'LS'], ['ControlLeft', 'RS'],
+    ['KeyW', 'LY'], ['KeyA', 'LX'], ['KeyI', 'RY'], ['KeyL', 'RX']]) {
+    world.down(code);
+    game.wait(60);
+    assert.deepEqual(world.using(), [button], code);
+    world.up(code);
+    game.wait(60);
+  }
+  world.fire('pointerrawupdate', { movementX: 0, movementY: 200 });
+  assert.deepEqual(world.using(), ['DOWN'], 'the mouse moves the choice');
+  game.wait(300);
+  world.escape();
+  assert.deepEqual(world.using(), ['B']);
+  game.wait(300);
+  front(true);
+  game.wait(1500);
+  assert.equal(game.keys(), 'vehicle');
+  assert.ok(game.done.includes('ask'), 'makes sure where the player is');
 });
 
 test('steering rolls over quickly on wheels, and at once on foot', async () => {
@@ -158,7 +432,7 @@ test('steering rolls over quickly on wheels, and at once on foot', async () => {
   world.down('KeyD');
   assert.equal(world.pad().axes[0], 1);
   world.up('KeyD');
-  world.tap('KeyZ');
+  world.tap('F1');
   world.wait(100);
   world.down('KeyD');
   world.wait(8);
@@ -178,71 +452,10 @@ test('holding T keeps the right stick where the mouse pushed it', async () => {
   world.wait(200);
   assert.equal(Math.hypot(...world.pad().axes.slice(2)), 0);
 });
-test('M opens the map through the pause menu', async () => {
-  const world = await makeWorld();
-  world.tap('KeyM');
-  const seen = [];
-  world.wait(1300, 4, () => { const on = world.using().join(); if (on !== seen.at(-1)) seen.push(on); });
-  assert.deepEqual(seen.filter(Boolean), ['MENU', 'A']);
-});
 
 test('the stick model is recovered from measured speeds', () => {
   const fitStick = new Function(`return (${load('fitStick')})`)();
   const speed = (stick) => 218 * ((stick - 0.08) / 0.92) ** 2.6;
   const fit = fitStick([0.15, 0.2, 0.3, 0.45, 0.6, 0.75, 0.9].map((stick) => [stick, speed(stick)]));
   assert.ok(Math.abs(fit.maxTurn - 218) < 2 && Math.abs(fit.curve - 2.6) < 0.05 && Math.abs(fit.deadzone - 0.08) < 0.01, JSON.stringify(fit));
-});
-
-/** A noisy corner of a picture, with the game's small map drawn on it if asked. */
-function corner({ map, clock, card, district, icons = 1, x = 32, y = 204, size = 1, noise = 30, night = false } = {}) {
-  const W = 640, grey = new Uint8Array(W * 400);
-  let seed = 3;
-  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
-  for (let i = 0; i < grey.length; i++) grey[i] = (night ? 25 : 90) + random() * noise;
-  const fill = (x0, y0, w, h, value) => {
-    for (let j = Math.round(y0); j < y0 + h; j++) for (let i = Math.round(x0); i < x0 + w; i++) if (i >= 0 && i < W && j >= 0 && j < 400) grey[j * W + i] = value(i, j);
-  };
-  const w = 301 * size, h = 167 * size, round = 14 * size;
-  if (map) {
-    const inside = night ? 55 : 185;
-    fill(x, y, w, h, () => inside);
-    fill(x + 100 * size, y, 60 * size, h, () => inside - 15);
-    for (const at of [y, y + h - 2]) fill(x + round, at, w - 2 * round, 2, () => inside + 20);
-    for (const at of [x, x + w - 2]) fill(at, y + round, 2, h - 2 * round, () => inside + 20);
-    for (let k = 0; k < icons; k++) fill(x + 20 + k * 30 * size, y + h - 12, 26, 24, () => 60);
-  }
-  const text = (x0, y0, w0, h0) => fill(x0, y0, w0, h0, (i, j) => (i % 6 < 2 ? 245 : grey[j * W + i]));
-  if (clock) {
-    fill(x + 182 * size, y + 8 * size, 112 * size, 30 * size, () => 80);
-    text(x + 194 * size, y + 14 * size, 88 * size, 18 * size);
-  }
-  if (card) {
-    const up = y - (district ? 48 : 0) * size;
-    fill(x, up - 121 * size, w, 73 * size, (i) => 45 - (i - x) * 0.06);
-    text(x + 60 * size, up - 100 * size, 180 * size, 20 * size);
-    fill(x, up - 48 * size, w, 39 * size, (i) => 68 - (i - x) * 0.06);
-  }
-  if (district) {
-    fill(x, y - 50 * size, w, 40 * size, () => 38);
-    text(x + 100 * size, y - 40 * size, 100 * size, 20 * size);
-  }
-  return grey;
-}
-test('the map, its clock and the vehicle card are found, and nothing else is', () => {
-  const findHud = new Function(`return (${load('findHud')})`)();
-  const usual = { x: 33, y: 204, w: 300, h: 167 };
-  const look = (options, known) => { const { at, ...seen } = findHud(corner(options), known); return seen; };
-  for (const night of [false, true]) {
-    for (const known of [usual, undefined]) {
-      assert.deepEqual(look({ night }, known), NOTHING);
-      assert.deepEqual(look({ night, map: true }, known), MAP);
-      assert.deepEqual(look({ night, map: true, clock: true }, known), { ...MAP, clock: true });
-      assert.deepEqual(look({ night, map: true, card: true }, known), { ...MAP, card: true });
-      assert.deepEqual(look({ night, map: true, district: true }, known), MAP, 'the name of a district');
-      assert.deepEqual(look({ night, map: true, card: true, district: true }, known), { ...MAP, card: true }, 'both');
-      assert.deepEqual(look({ night, map: true, card: true, x: 90, y: 170 }, known), { ...MAP, card: true }, 'moved');
-      assert.deepEqual(look({ night, map: true, size: 1.2, y: 180 }, known), MAP, 'larger');
-    }
-    assert.deepEqual(look({ night, map: true, icons: 9 }, usual), MAP, 'icons along one side');
-  }
 });

@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const matchPrompts = require('../src/prompts');
+const { matchPrompts } = require('../src/prompts');
 
 // Draw independent vector strokes at arbitrary scales, without storing game frames.
 const strokes = {

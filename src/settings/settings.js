@@ -2,28 +2,27 @@
 const $ = (sel) => document.querySelector(sel);
 const api = window.padbridge;
 
-const GROUPS = {
-  face: 'ปุ่มหลัก', shoulder: 'ไหล่และไก', left: 'ก้านซ้าย', right: 'ก้านขวา (เมาส์คุมก้านนี้อยู่แล้ว)',
-  dpad: 'D-pad', system: 'ปุ่มระบบ', game: 'คำสั่งแบบ PC', app: 'โปรแกรม',
-};
-const PREFIX = { left: 'ก้านซ้าย ', right: 'ก้านขวา ', dpad: 'D-pad ' };
-const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE'];
+// Order of the buttons in the Gamepad API.
+const PAD = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE'];
 
-const keyName = (code) => meta.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
-const shortName = (code) => meta.keys.short[code] ?? keyName(code).slice(0, 4);
-
-let meta;                 // actions, limits, reserved, maxPerAction
+let meta;                 // commands, buttons, limits, key names, ... from the main process
 let config;
-let layer = 'foot';       // which set of bindings is shown: 'foot', 'drive' or 'fly'
-let byId;                 // action id -> action
+let tab = 'foot';         // the situation whose keys are shown, or 'app' for PadBridge's own shortcuts
+let commands;             // those on this tab, by id
 let listening = null;     // { id, index } while waiting for a new key
-const tested = new Set();
-let padButtons, padById;   // populated after the controller drawing loads
+const tested = new Set(); // commands on this tab that were tried
+let rows = new Map();     // command id -> { node, state }
+let padButtons;           // parts of the controller drawing
 let mouseInputs;
 
 const profile = () => config.profiles[config.active];
-const isApp = (id) => byId[id].group === 'app';
-const codesOf = (id) => (isApp(id) ? profile().app : profile()[layer])[id];
+const groupsOf = (id) => (id === 'app' ? { ใช้ได้ทุกเวลา: meta.appActions } : meta.commands[id].groups);
+const keysOf = (p, id) => (id === 'app' ? p.app : p.keys[id]);
+const codesOf = (id) => keysOf(profile(), tab)[id];
+const keyName = (code) => meta.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+const shortName = (code) => meta.keys.short[code] ?? keyName(code).slice(0, 4);
+const appKey = (id) => (profile().app[id][0] ? keyName(profile().app[id][0]) : '(ยังไม่ได้ตั้งปุ่ม)');
+
 /** Edit a copy of the current profile, then save it. */
 async function edit(change) {
   const next = structuredClone(config);
@@ -38,7 +37,6 @@ async function edit(change) {
   render();
   return true;
 }
-const fullName = (id) => (PREFIX[byId[id].group] ?? '') + byId[id].label;
 
 function el(tag, props = {}, ...children) {
   const node = Object.assign(document.createElement(tag), props);
@@ -50,69 +48,53 @@ function notify(text, warn = false) {
   $('#notice').classList.toggle('warn', warn);
 }
 
-// ── Mapping list ──
-function allActions() {
-  const extras = (profile().extras[layer] ?? []).map((x) => ({ ...x, group: 'game' }));
-  return [...meta.actions, ...extras, ...meta.appActions];
-}
-function renderMappings() {
-  const actions = allActions();
-  byId = Object.fromEntries(actions.map((a) => [a.id, a]));
-  const groups = new Map();
-  for (const action of actions) {
-    if (!groups.has(action.group)) groups.set(action.group, [el('h3', { textContent: GROUPS[action.group] })]);
-    groups.get(action.group).push(renderRow(action));
-  }
-  $('#list').replaceChildren(...[...groups.values()].flat());
-  for (const button of padButtons) renderPadLabel(button);
-  for (const button of document.querySelectorAll('[data-layer]')) button.ariaPressed = String(button.dataset.layer === layer);
-}
-
-function renderPadLabel(button) {
-  const id = button.dataset.a;
-  const codes = codesOf(id);
-  const full = button.querySelector('.full');
-  const short = button.querySelector('.short');
-  if (full) full.textContent = codes.length ? keyName(codes[0]) : 'ว่าง';
-  if (short) short.textContent = codes.length ? shortName(codes[0]) : '–';
-  const label = `${fullName(id)}: ${codes.map(keyName).join(', ') || 'ยังไม่ได้ตั้งปุ่ม'}`;
-  button.querySelector('title').textContent = label;
-  button.setAttribute('aria-label', label);
-  button.classList.toggle('unbound', !codes.length);
+// ── Commands and their keys ──
+function showTab(id) {
+  tab = id;
+  tested.clear();
+  rows = new Map();
+  commands = new Map(Object.values(groupsOf(id)).flat().map((command) => [command.id, command]));
+  $('#list').replaceChildren(...Object.entries(groupsOf(id)).flatMap(([title, group]) => [
+    el('h3', { textContent: title }),
+    ...group.map((command) => {
+      const row = { node: el('div'), state: '' };
+      rows.set(command.id, row);
+      return row.node;
+    }),
+  ]));
+  $('#list').scrollTop = 0;
+  for (const button of $('#tabs').children) button.ariaPressed = String(button.dataset.tab === id);
+  const openers = [...new Set(Object.values(meta.commands).flatMap(({ groups }) => Object.values(groups).flat())
+    .filter(({ opens }) => opens === id && id !== 'phone').map((command) => command.id))];
+  const keys = openers.flatMap((opener) => profile().keys.drive[opener] ?? profile().keys.foot[opener] ?? []).slice(0, 1);
+  $('#when').textContent = id === 'app' ? 'ปุ่มของ PadBridge เอง ใช้ได้ทุกสถานการณ์'
+    : (keys.length ? `ใช้ตอนกด ${keyName(keys[0])} ค้าง ` : '') + meta.commands[id].when;
+  render();
 }
 
-// IPC returns new arrays even for unchanged bindings. Within the same layer,
-// replace only the rows that changed or entered or left rebinding mode.
-let rendered = {};
 function render() {
-  const { mouse, app } = profile();
-  const bindings = { ...profile()[layer], ...app };
-  if (layer !== rendered.layer) {
-    renderMappings();
-  } else {
-    for (const [id, action] of Object.entries(byId)) {
-      const before = rendered.bindings[id];
-      const codes = bindings[id];
-      const changed = codes.length !== before.length || codes.some((code, i) => code !== before[i]);
-      if (changed || id === listening?.id || id === rendered.listening?.id) {
-        $(`[data-row="${id}"]`).replaceWith(renderRow(action));
-      }
-      if (changed && padById.has(id)) renderPadLabel(padById.get(id));
-    }
+  for (const command of commands.values()) {
+    const row = rows.get(command.id);
+    const state = JSON.stringify([codesOf(command.id), listening?.id === command.id ? listening.index : null]);
+    if (row.state === state) continue;
+    const node = renderRow(command);
+    row.node.replaceWith(node);
+    rows.set(command.id, { node, state });
   }
-  rendered = { layer, bindings, listening };
+  for (const button of padButtons) renderPadLabel(button);
+
+  const { mouse } = profile();
   for (const input of mouseInputs) {
     const value = mouse[input.dataset.m];
     if (input.type === 'checkbox') input.checked = value;
     else if (input.valueAsNumber !== +value.toFixed(2)) input.value = +value.toFixed(2);
-    if (input.type === 'range' && input.nextElementSibling.value !== value.toFixed(2)) input.nextElementSibling.value = value.toFixed(2);
+    if (input.type === 'range') input.nextElementSibling.value = value.toFixed(2);
   }
-  const calKey = app.CALIBRATE.length ? keyName(app.CALIBRATE[0]) : 'ปุ่มวัดความเร็วกล้อง (ยังไม่ได้ตั้ง)';
-  $('#calKey').textContent = calKey;
+  for (const node of document.querySelectorAll('[data-key]')) node.textContent = appKey(node.dataset.key);
   $('#calSummary').textContent = mouse.calibrated ? 'ความเร็วกล้องของเกม: วัดแล้ว' : 'ความเร็วกล้องของเกม: ยังไม่ได้วัด ใช้ค่าประมาณ';
   $('#calState').textContent = mouse.calibrated
     ? `วัดความเร็วกล้องแล้ว เมาส์หมุนครบรอบที่ ${mouse.cm360} ซม.`
-    : `เมื่อเข้าเกมแล้ว กด ${calKey} เพื่อวัดความเร็วกล้อง เมาส์จะเล็งแม่นหลังวัดเสร็จ`;
+    : `เมื่อเข้าเกมแล้ว กด ${appKey('CALIBRATE')} เพื่อวัดความเร็วกล้อง เมาส์จะเล็งแม่นหลังวัดเสร็จ`;
   renderCapture();
   requestTick();
 }
@@ -127,28 +109,42 @@ function renderRow({ id, label }) {
     onclick: () => listen(id, index),
   });
   const chips = codes.map((code, i) => {
-    const chip = el('span', { className: 'chip' }, slot(i, keyName(code), '', `เปลี่ยน ${keyName(code)} ของ ${fullName(id)}`));
+    const chip = el('span', { className: 'chip' }, slot(i, keyName(code), '', `เปลี่ยน ${keyName(code)} ของ ${label}`));
     if (id !== 'TOGGLE' || codes.length > 1) {
       chip.append(el('button', {
-        className: 'x', textContent: '×', ariaLabel: `ลบ ${keyName(code)} จาก ${fullName(id)}`,
+        className: 'x', textContent: '×', ariaLabel: `ลบ ${keyName(code)} จาก ${label}`,
         onclick: () => removeKey(id, i),
       }));
     }
     return chip;
   });
-  if (codes.length < meta.maxPerAction) chips.push(slot(codes.length, '+ เพิ่ม', 'add', `เพิ่มปุ่มให้ ${fullName(id)}`));
-  const row = el('div', { className: 'row' }, el('b', { textContent: label }), el('div', { className: 'chips' }, ...chips));
-  row.dataset.row = id;
-  return row;
+  if (codes.length < meta.maxPerAction) chips.push(slot(codes.length, '+', 'add', `เพิ่มปุ่มให้ ${label}`));
+  return el('div', { className: codes.length ? 'row' : 'row unbound' }, el('b', { textContent: label }), el('div', { className: 'chips' }, ...chips));
+}
+
+/** The command on this tab that presses just this button of the controller. */
+const commandFor = (button) => [...commands.values()].find(({ hold, tap }) => (hold ?? tap)?.join() === button);
+function renderPadLabel(button) {
+  const id = button.dataset.a;
+  const command = commandFor(id);
+  const code = command && codesOf(command.id)[0];
+  const full = button.querySelector('.full');
+  const short = button.querySelector('.short');
+  if (full) full.textContent = code ? keyName(code) : '–';
+  if (short) short.textContent = code ? shortName(code) : '–';
+  const name = meta.buttons.find((b) => b.id === id).label;
+  const text = command ? `${name}: ${command.label}${code ? ` (${keyName(code)})` : ''}` : `${name}: ไม่มีปุ่มที่กดเดี่ยวๆ ในสถานการณ์นี้`;
+  button.querySelector('title').textContent = text;
+  button.setAttribute('aria-label', text);
+  button.classList.toggle('none', !code);
 }
 
 async function removeKey(id, index) {
   const code = codesOf(id)[index];
-  const saved = await edit((p) => { (isApp(id) ? p.app : p[layer])[id].splice(index, 1); });
-  if (!saved) return;
-  clearTests(id);
+  const { label } = commands.get(id);
+  if (!await edit((p) => { keysOf(p, tab)[id].splice(index, 1); })) return;
   const empty = !codesOf(id).length;
-  notify(empty ? `${fullName(id)} ยังไม่มีปุ่ม` : `ลบ ${keyName(code)} ออกจาก ${fullName(id)} แล้ว`, empty);
+  notify(empty ? `"${label}" ยังไม่มีปุ่ม` : `ลบ ${keyName(code)} ออกจาก "${label}" แล้ว`, empty);
 }
 
 // ── Rebinding: wait for the next key, mouse button or wheel notch ──
@@ -156,8 +152,8 @@ function listen(id, index) {
   listening = { id, index };
   document.documentElement.dataset.rebinding = '1';
   render();
-  notify(`กดปุ่มใหม่สำหรับ ${fullName(id)}`);
-  document.querySelector(`[data-row="${id}"]`).scrollIntoView({ block: 'nearest' });
+  notify(`กดปุ่มใหม่สำหรับ "${commands.get(id).label}"`);
+  rows.get(id).node.scrollIntoView({ block: 'nearest' });
 }
 function stopListening() {
   listening = null;
@@ -171,27 +167,30 @@ function cancelListening() {
 async function assign(code) {
   if (!code || meta.reserved.includes(code)) { notify('ปุ่มนี้ใช้ไม่ได้ ลองปุ่มอื่น', true); return; }
   const { id, index } = listening;
+  const { label } = commands.get(id);
   stopListening();
-  if (codesOf(id).includes(code)) { render(); notify(`${keyName(code)} เป็นปุ่มของ ${fullName(id)} อยู่แล้ว`); return; }
-  const owner = Object.keys(byId).find((a) => codesOf(a).includes(code));
-  if (owner === 'TOGGLE' && codesOf('TOGGLE').length === 1) {
+  if (codesOf(id).includes(code)) { render(); notify(`${keyName(code)} เป็นปุ่มของ "${label}" อยู่แล้ว`); return; }
+
+  // Shortcuts of the app must be free everywhere, and a command's key within its own situation.
+  const places = tab === 'app' ? ['app', ...Object.keys(meta.commands)] : ['app', tab];
+  const owners = places.flatMap((place) => Object.values(groupsOf(place)).flat()
+    .filter((command) => keysOf(profile(), place)[command.id].includes(code)).map((command) => ({ place, command })));
+  if (owners.some(({ command }) => command.id === 'TOGGLE') && profile().app.TOGGLE.length === 1) {
     render();
     notify(`${keyName(code)} เป็นปุ่มเริ่ม/หยุดปุ่มเดียวที่เหลือ เพิ่มปุ่มอื่นให้ก่อน`, true);
     return;
   }
   const saved = await edit((p) => {
-    // App shortcuts must be free in every layer.
-    const maps = isApp(id) ? [p.app, p.foot, p.drive, p.fly] : [p.app, p[layer]];
-    for (const map of maps) {
-      for (const a of Object.keys(map)) if (a !== id) map[a] = map[a].filter((c) => c !== code);
+    for (const { place, command } of owners) {
+      const keys = keysOf(p, place);
+      keys[command.id] = keys[command.id].filter((c) => c !== code);
     }
-    (isApp(id) ? p.app : p[layer])[id][index] = code;
+    keysOf(p, tab)[id][index] = code;
   });
   if (!saved) return;
-  clearTests(id, owner);
-  const emptied = owner && !codesOf(owner).length;
-  notify(`${fullName(id)} ใช้ ${keyName(code)} แล้ว` +
-    (owner ? ` (ย้ายมาจาก ${fullName(owner)}${emptied ? ' ซึ่งตอนนี้ยังไม่มีปุ่ม' : ''})` : ''), emptied);
+  const emptied = owners.some(({ place, command }) => !keysOf(profile(), place)[command.id].length);
+  notify(`"${label}" ใช้ ${keyName(code)} แล้ว` +
+    (owners.length ? ` ย้ายมาจาก "${owners[0].command.label}"${emptied ? ' ซึ่งตอนนี้ยังไม่มีปุ่ม' : ''}` : ''), emptied);
 }
 
 let swallowClicksUntil = 0;
@@ -221,67 +220,42 @@ for (const type of ['click', 'auxclick', 'contextmenu']) {
 window.addEventListener('blur', () => { if (listening) cancelListening(); });
 
 // ── Tester: reads the same patched navigator.getGamepads() that the Xbox page reads ──
-function idleStatus() {
-  const missing = meta.actions.filter((a) => !codesOf(a.id).length).length;
-  $('#status').textContent = missing ? `มี ${missing} ปุ่มที่ยังไม่ได้ตั้ง` : 'กดคีย์บอร์ดหรือคลิกที่ว่างดูได้เลย กดเริ่มเพื่อทดสอบการขยับเมาส์';
-}
 function renderCapture() {
   const on = !!document.pointerLockElement;
   $('#start').hidden = on;
-  if (on) $('#status').textContent = `กำลังทดสอบ กด ${keyName(codesOf('TOGGLE')[0])} หรือ Esc เพื่อหยุด`;
-  else idleStatus();
+  $('#status').textContent = on ? `กำลังทดสอบ กด ${appKey('TOGGLE')} หรือ Esc เพื่อหยุด`
+    : 'กดคีย์บอร์ดหรือคลิกที่ว่างดูได้เลย กดเริ่มเพื่อทดสอบการขยับเมาส์';
 }
 document.addEventListener('pointerlockchange', renderCapture);
 
-window.addEventListener('padinput', ({ detail: { code, action } }) => {
-  if (['LAYER', 'FLY', 'POINTER', 'VEHICLE'].includes(action)) return;      // they report themselves
-  if (action !== 'TOGGLE') {
-    $('#status').textContent = action ? `${keyName(code)} → ${fullName(action)}` : `${keyName(code)} ยังไม่ได้ผูกกับปุ่มใด`;
+window.addEventListener('padinput', ({ detail: { code, action, id, label } }) => {
+  if (action === 'TOGGLE') return;
+  const name = action ? meta.appActions.find((a) => a.id === action).label : label;
+  $('#status').textContent = name ? `${keyName(code)} → ${name}` : `${keyName(code)} ไม่ได้ใช้ในสถานการณ์นี้`;
+  if (id && rows.has(id)) {
+    tested.add(id);
+    rows.get(id).node.scrollIntoView({ block: 'nearest' });
   }
 });
+window.addEventListener('padlayer', ({ detail }) => { if (config && detail !== tab) showTab(detail); });
 
-window.addEventListener('padpointer', ({ detail: on }) => {
-  $('#status').textContent = on ? 'โหมดเมนู: ขยับเมาส์ = D-pad, คลิกซ้าย = A, คลิกขวา = B' : 'กลับสู่โหมดเล่นเกม';
-});
-window.addEventListener('padlayer', ({ detail }) => {
-  if (detail === layer) { requestTick(); return; }
-  layer = detail;
-  clearTests();
-  if (config) render();
-  if (document.pointerLockElement) $('#status').textContent = `สลับเป็นโหมด${{ foot: 'เดินเท้า', drive: 'ยานพาหนะ', fly: 'บิน' }[layer]}`;
-});
-
-function pressedActions(pad) {
-  const on = new Set(BUTTONS.filter((_, i) => pad.buttons[i].pressed));
+function pressedButtons(pad) {
+  const on = new Set(PAD.filter((_, i) => pad.buttons[i].pressed));
   const [lx, ly, rx, ry] = pad.axes;
-  for (const [p, x, y] of [['LS', lx, ly], ['RS', rx, ry]]) {
-    if (x < -0.35) on.add(`${p}_LEFT`);
-    if (x > 0.35) on.add(`${p}_RIGHT`);
-    if (y < -0.35) on.add(`${p}_UP`);
-    if (y > 0.35) on.add(`${p}_DOWN`);
+  for (const [stick, x, y] of [['LS', lx, ly], ['RS', rx, ry]]) {
+    if (x < -0.35) on.add(`${stick}_LEFT`);
+    if (x > 0.35) on.add(`${stick}_RIGHT`);
+    if (y < -0.35) on.add(`${stick}_UP`);
+    if (y > 0.35) on.add(`${stick}_DOWN`);
   }
   return on;
 }
 const setup = $('#setup');
-const progress = $('#progress');
-let leftStick, rightStick;
+let sticks;
 let frame = null;
-let lastPad = null;
 
 function requestTick() {
   if (!setup.hidden && frame === null) frame = requestAnimationFrame(tick);
-}
-function clearTests(...ids) {
-  if (ids.length) for (const id of ids) tested.delete(id);
-  else tested.clear();
-  lastPad = null;   // refresh highlights even if inputs have not changed
-  requestTick();
-}
-function moveStick(cap, axes, offset) {
-  const x = axes[offset];
-  const y = axes[offset + 1];
-  if (x === lastPad?.axes[offset] && y === lastPad?.axes[offset + 1]) return;
-  cap.setAttribute('transform', `translate(${x * 11} ${y * 11})`);
 }
 function tick() {
   frame = null;
@@ -289,21 +263,15 @@ function tick() {
   const pad = navigator.getGamepads().find(Boolean);
   // Mouse smoothing needs regular samples during capture. Otherwise wake on input.
   if (document.pointerLockElement || window.hasPendingPadInput()) requestTick();
-  if (lastPad && pad.axes.every((v, i) => v === lastPad.axes[i]) &&
-      pad.buttons.every((b, i) => b.pressed === lastPad.buttons[i].pressed)) return;
-
-  const on = pressedActions(pad);
-  for (const id of on) tested.add(id);
-  for (const button of padButtons) {
-    button.classList.toggle('on', on.has(button.dataset.a));
-    button.classList.toggle('tested', tested.has(button.dataset.a));
+  const on = pressedButtons(pad);
+  for (const button of padButtons) button.classList.toggle('on', on.has(button.dataset.a));
+  sticks.forEach((stick, i) => stick.setAttribute('transform', `translate(${pad.axes[i * 2] * 11} ${pad.axes[i * 2 + 1] * 11})`));
+  const active = new Set(window.activeCommands());
+  for (const [id, { node }] of rows) {
+    node.classList.toggle('on', active.has(id));
+    node.classList.toggle('tested', tested.has(id));
   }
-  moveStick(leftStick, pad.axes, 0);
-  moveStick(rightStick, pad.axes, 2);
-  const text = tested.size === padButtons.length
-    ? `ผ่านครบ ${padButtons.length} ปุ่ม` : `ผ่าน ${tested.size}/${padButtons.length}`;
-  if (progress.textContent !== text) progress.textContent = text;
-  lastPad = pad;
+  $('#progress').textContent = tab === 'app' ? '' : `ลองแล้ว ${tested.size}/${rows.size}`;
 }
 window.addEventListener('keydown', (e) => { if (!e.repeat) requestTick(); }, true);
 for (const type of ['keyup', 'mousedown', 'mouseup', 'blur']) {
@@ -329,25 +297,34 @@ async function main() {
 
   $('.pad').innerHTML = meta.drawing;
   padButtons = document.querySelectorAll('.pad [data-a]');
-  padById = new Map([...padButtons].map((button) => [button.dataset.a, button]));
-  leftStick = padById.get('LS').querySelector('.cap');
-  rightStick = padById.get('RS').querySelector('.cap');
+  sticks = ['LS', 'RS'].map((id) => $(`.pad [data-a="${id}"] .cap`));
+  for (const button of padButtons) {
+    const pick = () => {
+      const command = commandFor(button.dataset.a);
+      if (command) listen(command.id, 0);
+      else notify('ปุ่มนี้ไม่มีคำสั่งที่กดเดี่ยวๆ ในสถานการณ์นี้ เลือกคำสั่งจากรายการแทน');
+    };
+    button.onclick = pick;
+    button.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+  }
+  const tabs = [...Object.entries(meta.commands).map(([id, { name }]) => [id, name]), ['app', 'โปรแกรม']];
+  $('#tabs').append(...tabs.map(([id, name]) => {
+    const button = el('button', { textContent: name, onclick: () => {
+      if (listening) cancelListening();
+      if (id !== 'app') window.setPadLayer(id);
+      if (id !== tab) showTab(id);
+    } });
+    button.dataset.tab = id;
+    return button;
+  }));
+
   api.onChange((next) => { config = next; if (!listening) render(); });
   for (const button of document.querySelectorAll('nav [data-view]')) button.onclick = () => show(button.dataset.view);
-  for (const button of document.querySelectorAll('[data-layer]')) button.onclick = () => window.setPadLayer(button.dataset.layer);
   $('#goSetup').onclick = () => show('setup');
   $('#play').onclick = () => api.play();
   $('#showLog').onclick = () => api.showLog();
   $('#start').onclick = () => { $('#start').blur(); window.startCapture(); };
-  $('#clear').onclick = () => clearTests();
-  for (const button of padButtons) {
-    button.onclick = () => listen(button.dataset.a, 0);
-    button.onkeydown = (e) => {
-      if (e.key !== 'Enter' && e.key !== ' ') return;
-      e.preventDefault();
-      listen(button.dataset.a, 0);
-    };
-  }
+  $('#clear').onclick = () => { tested.clear(); requestTick(); };
 
   for (const input of mouseInputs) {
     const key = input.dataset.m;
@@ -365,7 +342,6 @@ async function main() {
     if (!result) return;
     if (result.error) { notify('ไฟล์นี้ไม่ใช่ไฟล์ตั้งปุ่มของ PadBridge', true); return; }
     config = result.config;
-    clearTests();
     render();
     notify('นำเข้าการตั้งปุ่มแล้ว');
   };
@@ -382,12 +358,11 @@ async function main() {
     delete button.dataset.confirm;
     button.textContent = 'คืนค่าเริ่มต้น';
     config = await api.reset(config.active);
-    clearTests();
     render();
     notify('คืนค่าปุ่มและเมาส์แล้ว');
   };
 
-  render();
+  showTab('foot');
   show('home');
 }
 main();

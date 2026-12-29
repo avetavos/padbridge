@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, session, shel
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { ACTIONS, APP_ACTIONS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize } = require('./config');
+const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize } = require('./config');
 
 const KEY_NAMES = require('./keynames');
 
@@ -135,9 +135,8 @@ function openPlay() {
       e.preventDefault();
       playWindow.setFullScreen(!playWindow.isFullScreen());
     }
-    // While GTA VI owns input F5 returns to on-foot controls. Outside capture it reloads the page.
-    if (input.type === 'keyDown' && input.key === 'F5' && !input.isAutoRepeat &&
-        !(captured && activeProfile().app.FOOT?.includes('F5'))) {
+    // While playing, F5 is a key of the game. Otherwise it reloads the page.
+    if (input.type === 'keyDown' && input.key === 'F5' && !input.isAutoRepeat && !captured) {
       e.preventDefault();
       playWindow.loadURL(PLAY_URL);
     }
@@ -160,7 +159,7 @@ function openPlay() {
 // ── IPC ──
 ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
 ipcMain.on('overlay:get', (e) => {
-  e.returnValue = { drawing: DRAWING, keys: KEY_NAMES, appActions: APP_ACTIONS, nativeMouse: !!nativeMouse };
+  e.returnValue = { keys: KEY_NAMES, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse };
 });
 ipcMain.on('input:captured', (e, on) => {
   if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) setCaptured(on === true);
@@ -171,8 +170,8 @@ ipcMain.on('calibration:save', (e, result) => {
   if (!['deadzone', 'maxTurn', 'curve'].every((key) => Number.isFinite(result?.[key]))) return;
   const next = structuredClone(config);
   const { mouse } = next.profiles[next.active];
-  // Aiming and up/down can be missing: without a gun in hand, or with nothing in sight to go by.
-  for (const key of ['deadzone', 'maxTurn', 'curve', 'adsTurn', 'verticalTurn', 'fps']) {
+  // Aiming can be missing: without a gun in hand there is nothing to measure.
+  for (const key of ['deadzone', 'maxTurn', 'curve', 'adsTurn', 'fps']) {
     if (Number.isFinite(result[key])) mouse[key] = result[key];
   }
   mouse.calibrated = true;
@@ -188,7 +187,7 @@ function handle(channel, fn) {
   });
 }
 handle('settings:init', () => ({
-  config, actions: ACTIONS, appActions: APP_ACTIONS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
+  config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
   drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse,
 }));
 handle('settings:save', (next) => setConfig(next));
@@ -241,9 +240,12 @@ if (!app.requestSingleInstanceLock()) {
       : null);
 
     const granted = ['pointerLock', 'fullscreen', 'keyboardLock', 'storage-access', 'top-level-storage-access'];
-    session.fromPartition(PLAY_PARTITION).registerPreloadScript({
-      type: 'frame', matches: ['https://*.xbox.com/*'], filePath: path.join(__dirname, 'prompts.js'),
-    });
+    // These two run before preload.js and hand it their functions; see watchScreen().
+    for (const file of ['prompts.js', 'screen.js']) {
+      session.fromPartition(PLAY_PARTITION).registerPreloadScript({
+        type: 'frame', matches: ['https://*.xbox.com/*'], filePath: path.join(__dirname, file),
+      });
+    }
     for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION)]) {
       s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
     }

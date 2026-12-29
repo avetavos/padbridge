@@ -2,9 +2,10 @@
 /* Runs the page side of src/preload.js outside a browser, with a clock the test controls. */
 const fs = require('node:fs');
 const path = require('node:path');
-const { sanitize } = require('../src/config');
+const { APP_ACTIONS, COMMANDS, sanitize } = require('../src/config');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/preload.js'), 'utf8');
+const assets = { keys: require('../src/keynames'), appActions: APP_ACTIONS, commands: COMMANDS };
 /** A top-level function of preload.js, which cannot be required because it needs Electron. */
 function load(name) {
   const start = source.search(new RegExp(`^(async )?function ${name}\\(`, 'm'));
@@ -37,17 +38,28 @@ async function makeWorld(mouse = {}) {
   class HTMLElement {}
   class Gamepad {}
   class Event { constructor(type) { this.type = type; } }
-  const window = { addEventListener: on, dispatchEvent() {} };
+  // The page's connection to the console. Only what comes in on its "message" channel matters here.
+  let hear;
+  class RTCPeerConnection {
+    addEventListener() {}
+    createDataChannel() { return { addEventListener(type, fn) { if (type === 'message') hear = fn; } }; }
+  }
+  const window = { addEventListener: on, dispatchEvent() {}, RTCPeerConnection };
   const globals = {
     window, document, navigator, Navigator, HTMLElement, Gamepad, Event, performance: { now: () => now }, location: { hostname: '' },
     requestAnimationFrame() {}, setTimeout() {}, clearTimeout() {}, setInterval() {},
   };
   const install = new Function(...Object.keys(globals), `return (${load('installVirtualPad')})`)(...Object.values(globals));
   const nothing = () => {};
-  const api = install(profile, nothing, false, nothing, nothing, nothing, { drawing: '', keys: { full: {}, short: {} }, appActions: [] }, nothing);
+  let escape;
+  const api = install(profile, nothing, false, nothing, nothing, (fn) => { escape = fn; }, assets, nothing);
+  new window.RTCPeerConnection().createDataChannel('message');
 
   const world = {
     api, fire,
+    escape: () => escape(),
+    /** The console says which title is in front. */
+    message: (title) => hear({ data: JSON.stringify({ target: '/streaming/properties/titleinfo', content: JSON.stringify(title) }) }),
     get now() { return now; },
     advance(ms) { now += ms; }, // advance the clock without reading the pad
     pad: () => navigator.getGamepads().find(Boolean),
