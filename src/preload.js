@@ -180,7 +180,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -218,6 +218,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     sight.bars = seen.bars ?? sight.bars;                         // null: too dark to tell
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
     if (seen.zoom) sight.zoomAt = now;
+    if (seen.water) sight.waterAt = now;
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
@@ -363,6 +364,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     cinema: () => sight.bars,
     autodrive: () => sight.bars && prompts(now).includes('B'),
     weapons: () => now - sight.slotAt < 150,
+    water: () => now - sight.waterAt < 1000,
   }[scene]?.() ?? (open === scene && !pinned));
 
   // ── State -> gamepad ──
@@ -592,7 +594,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function movePath(role, dx, dy, at) {
     if (role === 'pan') panning.move(dx / mouse.countsPerCm * PAN_PER_CM, dy / mouse.countsPerCm * PAN_PER_CM * PAN_TILT, at);
     else if (role === 'yoke') flying.move(dx / mouse.countsPerCm, dy / mouse.countsPerCm, at);
-    else if (role === 'look' && !(profile.mouse.lowLatency && !measuring)) {
+    else if (role === 'look' && !addsUp()) {
       const m = profile.mouse;
       const perCount = mouse.degreesPerCount * lookScale(aimingNow);
       turning.move(dx * perCount, dy * perCount * m.vertical * (m.invertY ? -1 : 1), at);
@@ -679,9 +681,35 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return [Math.sign(x) * Math.cos(radians) * out, Math.sign(y) * Math.sin(radians) * out];
   }
 
+  // The other way to do it, after VODKA's mouse for a controller's stick: how fast the mouse goes is how far
+  // the stick is pushed, past the slow start of the stick. Quick, but the camera does not go as far as the hand.
+  const FULL_SPEED = 926 * 2.54 / 800;           // cm a second for all of the stick, at 20 cm a turn
+  const plain = { x: 0, y: 0, at: 0, moved: -Infinity, out: [0, 0] };
+  function plainLook(now, aim) {
+    const m = profile.mouse, elapsed = now - plain.at;
+    if (elapsed < 8) return plain.out;
+    plain.at = now;
+    if (mouse.dx || mouse.dy) plain.moved = now;
+    if (now - plain.moved >= 40) plain.x = plain.y = 0;
+    else {
+      const seconds = Math.min(elapsed, 40) / 1000, weight = 1 - Math.exp(-seconds / 0.02);
+      const scale = (20 / m.cm360) * lookScale(aim) / (aim ? MOUSE_AIM : 1) / mouse.countsPerCm / FULL_SPEED / seconds;
+      plain.x += weight * (mouse.dx * scale - plain.x);
+      plain.y += weight * (mouse.dy * scale * m.vertical * (m.invertY ? -1 : 1) - plain.y);
+    }
+    mouse.dx = mouse.dy = 0;
+    const size = Math.hypot(plain.x, plain.y), gain = size > 0.001 ? (0.24 + 0.76 * Math.min(1, size)) / size : 0;
+    plain.out = [plain.x * gain, plain.y * gain];
+    return plain.out;
+  }
+  const MOUSE_AIM = 0.8;          // the usual `adsScale`: VODKA has no setting of its own for aiming
+  /** Movement is added up in `mouse` until the pad is read, instead of followed by `turning`. */
+  const addsUp = () => (profile.mouse.lowLatency || profile.mouse.vodka) && !measuring;
+
   /** Make the camera turn by the same angle per centimetre of mouse as on a PC. */
   function mouseStick(now, aim) {
     const m = profile.mouse;
+    if (m.vodka && !measuring) { aimingNow = aim; return plainLook(now, aim); }
     const frame = 1000 / m.fps;
     const topX = aim ? m.adsTurn : m.maxTurn;
     const topY = topX * m.verticalTurn * (aim ? AIM_VERTICAL : 1);
@@ -694,6 +722,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return stickFor(x, y, aim);
   }
   function resetLook() {
+    Object.assign(plain, { x: 0, y: 0, moved: -Infinity, out: [0, 0] });
     Object.assign(look, {
       trail: [], polled: performance.now(), firstMove: null, lastMove: 0, lastEvent: 0, pendingAt: null,
       outX: 0, outY: 0, aiming: false,
@@ -816,13 +845,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     if (role === 'lock' || role === 'weapons') return radialStick(role === 'lock', now);
     if (role === 'radio') return [0, Math.round(radialStick(false, now)[1])];      // up and down through the rows
-    if (role !== 'steps' && !(role === 'look' && profile.mouse.lowLatency && !measuring)) mouse.dx = mouse.dy = 0;
+    if (role !== 'steps' && !(role === 'look' && addsUp())) mouse.dx = mouse.dy = 0;
     return role === 'look' ? mouseStick(now, aiming()) : [0, 0];
   }
 
   // Some tasks want a trigger pressed part of the way, and a mouse button is all or nothing. While the
   // stick key is held, a trigger goes down slowly and comes back slowly, so that clicks can keep it in between.
-  const squeeze = { LT: 0, RT: 0, at: 0 };
+  const squeeze = { LT: 0, RT: 0, at: 0, half: new Set() };
+  const TRIM = { Digit7: ['LT', -1], Digit8: ['LT', 1], Digit9: ['RT', -1], Digit0: ['RT', 1] };
+  const TRIM_MS = 800;            // from nothing to all the way
   const SQUEEZE_MS = 1250, EASE_MS = 1700;      // all the way down, and back up. Not measured in the game yet
   function squeezeTriggers(on, now) {
     const slow = holding(({ stick }) => stick);
@@ -830,6 +861,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     squeeze.at = now;
     for (const id of ['LT', 'RT']) {
       const value = squeeze[id];
+      const half = holding((command) => command.half === id), going = squeeze.half.has(id);
+      squeeze.half[half ? 'add' : 'delete'](id);
+      if (half && !on.has(id)) {
+        const way = Object.entries(TRIM).reduce((sum, [code, [of, by]]) => sum + (of === id && down.has(code) ? by : 0), 0);
+        squeeze[id] = going ? Math.min(1, Math.max(0, value + way * elapsed / TRIM_MS)) : 0.5;
+        continue;
+      }
       // Part of the way down it goes on slowly even without the stick key: no sudden shot at the end of a task.
       if (on.has(id)) squeeze[id] = slow || value ? Math.min(1, value + elapsed / SQUEEZE_MS) : 1;
       else squeeze[id] = slow ? Math.max(0, value - elapsed / EASE_MS) : 0;
@@ -1007,6 +1045,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       syncPrompts();
       flash(promptMode === 'auto' ? 'แสดงปุ่ม PC ทับไอคอน' : promptMode ? 'แสดงแถบเทียบปุ่ม' : 'ซ่อนป้ายปุ่ม PC');
     }
+    if (action === 'LOOK_MODE') {
+      profile.mouse.vodka = !profile.mouse.vodka;
+      mouse.dx = mouse.dy = 0;
+      turning.reset();
+      resetLook();
+      flash(profile.mouse.vodka ? 'เมาส์แบบ VODKA' : 'เมาส์แบบ PadBridge');
+    }
     if (action === 'OVERLAY') toggleOverlay();
     if (action === 'STATS') { showStats = (showStats + 1) % 3; syncStats(); }
     if (action === 'CALIBRATE' && !isTester) {
@@ -1034,6 +1079,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       radial.rotation = ROTATE[code];
       return;
     }
+    if (TRIM[code] && holding(({ half }) => half === TRIM[code][0])) return;       // read in squeezeTriggers()
     const command = commandFor(code);
     if (!command) return;
     sight.touched ??= now;
@@ -1052,13 +1098,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (open || command.opens || command.steps || command.id === 'PAUSE' || command.id === 'VEHICLE') used.key = now;
     if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
 
-    const does = command.aim && aiming() ? command.aim : command.undo && sight.bars ? command.undo : command;
+    const does = command.offer && onScreen(command.offer.seen, now) ? command.offer : command.aim && aiming() ? command.aim : command.undo && sight.bars ? command.undo : command;
     const [first] = does.first ? prompts(now) : [];
     const hold = first ? [first] : does.hold;
     if (does.steps) { if (macros.length < 2) macros.push({ steps: does.steps, command }); }
     else if (does.slot !== undefined || does.turn) useWheel(does);
     else if (does.tap) taps.push({ command, buttons: does.tap, until: now + TAP_MS });
-    else if (!ms) setHeld(code, hold === does.hold ? command : { ...command, hold }, now);
+    else if (!ms) setHeld(code, hold === command.hold ? command : { ...command, hold }, now);
     else if (hold) {
       // Notches of the wheel come faster than the game can tell presses apart: one step each in a
       // list, and a longer press for anything that runs while it is pressed. No more than three wait.

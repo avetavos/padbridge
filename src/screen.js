@@ -438,6 +438,8 @@ function createScan(parts, matcher) {
       seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
       if (seen.hits[0]) seen.hits[0].first = true;
       if (corner.some(({ button }) => button === 'UD')) seen.zoom = true;
+      // Swimming, the game offers RESET (View) and DIVE (RB) together.
+      if (['VIEW', 'RB'].every((id) => corner.some(({ button }) => button === id))) seen.water = true;
       seen.marks = [...corner];
       const fresh = (hit, among) => among.every((other) => apart(hit, other) > 10);
       // The help text is one line in the middle, and can name a button that is down already too. What looks like

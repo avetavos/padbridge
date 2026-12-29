@@ -488,7 +488,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.equal(drive.tap.B, 'H', 'a short press of X would not be one: it ducks');
   assert.deepEqual([foot.A, foot.DOWN, foot.R, foot.L], ['Space', 'Z', 'เมาส์', 'WASD'], 'for the pages that tell how to play');
   assert.deepEqual([drive.RT, drive.LT, drive.RB, drive.L, fly.X, fly.L], ['W', 'S', 'M1', 'AD', 'A', '↑←↓→']);
-  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', 'Q', '←', 'Alt', 'G'], 'holding and pressing are two commands');
+  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', '←', undefined, '→', undefined], 'holding and pressing are two commands, or one key does both');
   p.down('F3');
   p.down('F1');
   assert.deepEqual([p.prompts.labels.B, p.prompts.labels.tap.B], ['X', 'H']);
@@ -507,10 +507,10 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.equal(p.prompts.mode, null);
   p.down('F4');
   const profile = sanitize().profiles.gta6;
-  profile.keys.foot.RELOAD = ['KeyU'];
+  profile.keys.foot.RELOAD = ['KeyL'];
   profile.keys.foot.CROUCH = profile.keys.foot.CANCEL = [];
   p.setProfile(profile);
-  assert.equal(p.prompts.labels.X, 'U');
+  assert.equal(p.prompts.labels.X, 'L');
   assert.equal(p.prompts.labels.B, undefined);
   p.down('F8');
   assert.equal(p.prompts.mode, null);

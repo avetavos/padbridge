@@ -24,7 +24,7 @@ test('every command does something PadBridge knows', () => {
     for (const command of commandsOf(layer)) {
       const all = [command, command.aim ?? {}, command.undo ?? {}].flatMap(pressed);
       assert.ok(all.every((id) => buttons.includes(id)), command.id);
-      assert.ok(all.length || ['slot', 'turn', 'stick', 'yoke'].some((what) => what in command), command.id);
+      assert.ok(all.length || ['slot', 'turn', 'stick', 'yoke', 'half'].some((what) => what in command), command.id);
       if (command.opens) assert.ok(command.opens in COMMANDS, command.id);
     }
   }

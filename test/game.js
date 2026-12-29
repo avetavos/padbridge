@@ -109,7 +109,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     const map = (!behind || game.near) && (hud.map || now < hud.clock || !!game.parachute);
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
-      bars: game.scene, blank: false, zoom: !!game.scope, hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
     };
   }
 

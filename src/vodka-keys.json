@@ -1,0 +1,17 @@
+{
+  "foot": {
+    "LOOK_BACK": ["KeyC", "Mouse1"], "PHONE": ["ArrowUp"], "STICK": ["AltLeft", "AltRight"],
+    "DPAD_RIGHT": ["KeyE", "ArrowRight"], "INTERACT": [], "PARTNER": []
+  },
+  "drive": {
+    "LOOK_BACK": ["KeyC", "Mouse1"], "PHONE": ["ArrowUp"], "STICK": ["AltLeft", "AltRight"],
+    "HORN": ["KeyN"], "AUTO_DRIVE": [], "PARTNER": [],
+    "SIGNAL_LEFT": ["ArrowLeft"], "SIGNAL_RIGHT": ["KeyE", "ArrowRight"], "RADIO": [], "FIRE": ["Mouse0", "KeyQ"]
+  },
+  "fly": {
+    "LOOK_BACK": ["KeyC", "Mouse1"], "PHONE": ["ArrowUp"], "HUD": ["KeyZ", "ArrowDown"], "STICK": ["AltLeft", "AltRight"],
+    "LEFT": ["KeyQ"], "RIGHT": ["KeyE"], "ROLL_LEFT": ["KeyA", "Numpad4"], "ROLL_RIGHT": ["KeyD", "Numpad6"],
+    "PITCH_DOWN": ["ShiftLeft", "ShiftRight", "Numpad8"], "PITCH_UP": ["ControlLeft", "ControlRight", "Numpad5"],
+    "RADIO": ["ArrowLeft"], "PARTNER": ["ArrowRight"]
+  }
+}

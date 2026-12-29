@@ -607,7 +607,7 @@ test('holding T keeps the right stick where the mouse pushed it', async () => {
   world.wait(200);
   assert.equal(Math.hypot(...world.pad().axes.slice(2)), 0);
 });
-test('the arrows turn a held stick on foot too, where they do nothing else', async () => {
+test('the arrows turn a held stick on foot too', async () => {
   const world = await makeWorld();
   world.down('KeyT');
   for (const [key, side] of [['ArrowRight', 1], ['ArrowLeft', -1]]) {
@@ -616,7 +616,7 @@ test('the arrows turn a held stick on foot too, where they do nothing else', asy
   }
   world.up('KeyT');
   world.down('ArrowRight');
-  assert.deepEqual(world.using(), []);
+  assert.deepEqual(world.using(), ['RIGHT'], 'and are the D-pad again');
 });
 
 test('the stick model is recovered from measured speeds', () => {
