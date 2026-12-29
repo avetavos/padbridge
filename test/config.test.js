@@ -91,3 +91,26 @@ test('custom keys and mouse options survive export and import', () => {
   assert.deepEqual(read(p), p);
   assert.equal(read({ mouse: { uncoalesced: 'true' } }).mouse.uncoalesced, false);
 });
+
+test('what GTA V has too is on the key it has there', () => {
+  // The keys of GTA V on a PC: github.com/citizenfx/fivem-docs, content/docs/game-references/controls.md
+  const V = {
+    foot: {
+      FORWARD: 'KeyW', BACK: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', SPRINT: 'ShiftLeft', JUMP: 'Space', CROUCH: 'ControlLeft', COVER: 'KeyQ',
+      VEHICLE: 'KeyF', INTERACT: 'KeyE', AIM: 'Mouse2', FIRE: 'Mouse0', RELOAD: 'KeyR', THROW: 'KeyG', WEAPONS: 'Tab', NEXT: 'WheelDown', PREV: 'WheelUp',
+      SLOT2: 'Digit1', SLOT5: 'Digit2', SLOT0: 'Digit6', FOCUS: 'CapsLock', LOOK_BACK: 'KeyC', CAMERA: 'KeyV', PHONE: 'ArrowUp', HUD: 'KeyZ', PARTNER: 'AltLeft', SWITCH: 'F5', PAUSE: 'KeyP',
+    },
+    drive: {
+      GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', LEAN_FORWARD: 'ShiftLeft', LEAN_BACK: 'ControlLeft', HANDBRAKE: 'Space', VEHICLE: 'KeyF', HORN: 'KeyE',
+      LIGHTS: 'KeyH', CINEMATIC: 'KeyR', FIRE: 'Mouse0', DRAW: 'Mouse2', DUCK: 'KeyX', RADIO: 'KeyQ', RADIO_NEXT: 'Period', RADIO_PREV: 'Comma', LOOK_BACK: 'KeyC', CAMERA: 'KeyV',
+    },
+    fly: { GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', PITCH_DOWN: 'Numpad8', PITCH_UP: 'Numpad5', ROLL_LEFT: 'Numpad4', ROLL_RIGHT: 'Numpad6', MOUSE_FLY: 'Mouse0', GEAR: 'KeyG', VEHICLE: 'KeyF' },
+    menu: {
+      UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space', OPTION2: 'Tab',
+      PREV_TAB: 'KeyQ', NEXT_TAB: 'KeyE', RT: 'PageUp', LT: 'PageDown', PAUSE: 'KeyP',
+    },
+    phone: { UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space', OPTION2: 'Delete' },
+  };
+  const { keys } = sanitize().profiles.gta6;
+  for (const [layer, wanted] of Object.entries(V)) assert.deepEqual(Object.fromEntries(Object.keys(wanted).map((id) => [id, keys[layer][id]?.[0]])), wanted, layer);
+});

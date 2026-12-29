@@ -103,8 +103,8 @@ const COMMANDS = {
       ],
       อาวุธและไอเทม: [
         ...ITEMS,
-        cmd('NEXT', 'อาวุธถัดไป / ซูมเข้าตอนเล็ง', ['WheelUp'], { turn: 1, aim: { tap: ['UP'] } }),
-        cmd('PREV', 'อาวุธก่อนหน้า / ซูมออกตอนเล็ง', ['WheelDown'], { turn: -1, aim: { tap: ['DOWN'] } }),
+        cmd('NEXT', 'อาวุธถัดไป / ซูมออกตอนเล็ง', ['WheelDown'], { turn: 1, aim: { tap: ['DOWN'] } }),
+        cmd('PREV', 'อาวุธก่อนหน้า / ซูมเข้าตอนเล็ง', ['WheelUp'], { turn: -1, aim: { tap: ['UP'] } }),
         // The numbers of GTA V's weapon types. The four kinds of long gun share the two places there are.
         slot(2, 'มือเปล่า', 'Digit1'), slot(5, 'อาวุธประชิด', 'Digit2'), slot(6, 'ปืนยาว 1', 'Digit3', 'Digit8'), slot(4, 'ปืนยาว 2', 'Digit4', 'Digit9'),
         slot(7, 'ระเบิด', 'Digit5'), slot(0, 'ปืนพก 1', 'Digit6'), slot(1, 'ปืนพก 2', 'Digit7'), slot(3, 'กล้องส่องทางไกล', 'Digit0'),
@@ -178,13 +178,13 @@ const COMMANDS = {
     when: 'สลับให้เองเมื่อเกมเปิดเมนู ร้านค้า หรือรายการให้เลือก ขยับเมาส์เพื่อเลื่อนได้',
     groups: {
       เมนูและรายการ: [
-        cmd('UP', 'ขึ้น', [W, 'ArrowUp', 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', [S, 'ArrowDown', 'WheelDown'], { hold: ['DOWN'] }),
-        cmd('LEFT', 'ซ้าย / ลดค่า', [A, 'ArrowLeft'], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา / เพิ่มค่า', [D, 'ArrowRight'], { hold: ['RIGHT'] }),
+        cmd('UP', 'ขึ้น', ['ArrowUp', W, 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', S, 'WheelDown'], { hold: ['DOWN'] }),
+        cmd('LEFT', 'ซ้าย / ลดค่า', ['ArrowLeft', A], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา / เพิ่มค่า', ['ArrowRight', D], { hold: ['RIGHT'] }),
         cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }),
         cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
         cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['Tab', 'KeyF'], { hold: ['Y'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
-        cmd('PAGE_UP', 'LT', ['PageUp'], { hold: ['LT'] }), cmd('PAGE_DOWN', 'RT', ['PageDown'], { hold: ['RT'] }),
+        cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
         // As on the map, which has lists over it with the same two commands.
         cmd('LS', 'กดก้านซ้าย', ['KeyC', ...SHIFT], { hold: ['LS'] }), cmd('RS', 'กดก้านขวา', ['KeyV', ...CTRL], { hold: ['RS'] }),
         cmd('STICK', 'เลื่อนด้วยก้านขวา', ['KeyT'], { stick: true }),
@@ -246,7 +246,7 @@ const COMMANDS = {
         cmd('UP', 'ขึ้น', ['ArrowUp', 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', 'WheelDown'], { hold: ['DOWN'] }),
         cmd('LEFT', 'ซ้าย', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }), cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
-        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['KeyF'], { hold: ['Y'] }),
+        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['Delete', 'KeyF'], { hold: ['Y'] }),
       ],
     },
   },

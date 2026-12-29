@@ -494,13 +494,13 @@ test('number keys pick a weapon in one press, whatever was in hand', async () =>
 test('the wheel of the mouse goes on by one from the weapon in hand, past empty places', async () => {
   const { world, game } = await play();
   const notch = (deltaY) => { world.fire('wheel', { deltaY }); game.wait(60); };
-  notch(-100);
+  notch(100);                                   // down is the next one, as in GTA V
   game.wait(1500);
   assert.equal(game.weapon, 3);
-  notch(-100); notch(-100);                     // 4 is empty, 5 and 6 are empty too
+  notch(100); notch(100);                       // 4 is empty, 5 and 6 are empty too
   game.wait(1500);
   assert.equal(game.weapon, 0);
-  notch(100);
+  notch(-100);
   game.wait(1500);
   assert.equal(game.weapon, 7);
 });
