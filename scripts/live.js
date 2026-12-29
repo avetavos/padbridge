@@ -105,10 +105,13 @@ function after() {
         if (movementX || movementY) window.dispatchEvent(new PointerEvent('pointerrawupdate', { movementX, movementY, bubbles: true }));
       }
     },
-    /** A picture of the video, for `npm run look`; of the window with the labels; and `n` of the video on one sheet, while the next steps go on. */
+    /**
+     * A picture of the video, for `npm run look`; of the window with the labels; and `n` of the video on one
+     * sheet, while the next steps go on. With `left` and `top` only the 480 x 270 there, in full size.
+     */
     async shot(name) { const video = playing(), canvas = new OffscreenCanvas(video.videoWidth, video.videoHeight); canvas.getContext('2d').drawImage(video, 0, 0); await save(`${name}.jpg`, canvas); },
     win: (name) => ipcRenderer.invoke('live:window', `${name}.jpg`),
-    sheet(name, n, every) {
+    sheet(name, n, every, left, top) {
       working.push((async () => {
         const sheet = new OffscreenCanvas(1920, 270 * Math.ceil(n / 4)), paint = sheet.getContext('2d'), start = performance.now();
         paint.font = 'bold 20px sans-serif';
@@ -116,7 +119,7 @@ function after() {
           await wait(start + i * every - performance.now());
           const x = 480 * (i % 4), y = 270 * (i >> 2);
           paint.fillStyle = '#ff0';
-          paint.drawImage(playing(), x, y, 480, 270);
+          paint.drawImage(playing(), ...(left === undefined ? [] : [left, top, 480, 270]), x, y, 480, 270);
           paint.fillText(((performance.now() - start) / 1000).toFixed(2), x + 6, y + 20);
         }
         await save(`${name}.jpg`, sheet);

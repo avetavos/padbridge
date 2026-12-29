@@ -170,7 +170,7 @@ npm start -- --play  # เปิด Remote Play เมื่อเริ่ม�
 npm test           # ทดสอบกับเกมจำลองใน test/game.js: เมาส์ การสลับชุดปุ่ม การอ่านภาพ และส่วนตั้งค่า
 npm run bench:look # จำลองเมาส์ 125 Hz กับเกม 30 fps ที่จังหวะอ่านจอยต่างกัน 48 แบบต่อรอบ
 npm run bench:read # วัดความเร็วอ่านภาพ ใส่ commit ต่อท้าย -- เพื่อเทียบก่อนกับหลังแก้
-npm run look -- foot ภาพ.jpg # แอปเห็นอะไรในภาพนี้ และวาดป้ายลงใน dist/look
+npm run look -- foot ภาพ.jpg # แอปเห็นอะไรในภาพนี้ และวาดป้ายลงใน dist/look ไม่ใส่ภาพก็ได้ จะวาดฉากให้เอง
 npm run live       # สำเนาของแอปที่สั่งเล่นเกมจริงด้วยสคริปต์ได้
 npm run dist:win   # ตัวติดตั้ง Windows
 npm run dist:mac   # .dmg (ต้องรันบน Mac)

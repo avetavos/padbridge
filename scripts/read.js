@@ -1,6 +1,7 @@
 'use strict';
 // What the app reads from a picture of the game, with its own code, in a hidden window.
 //   npm run look -- drive a.jpg b.png      what it sees; the pictures with the labels on them go to dist/look
+//   npm run look                           the same with a scene drawn here, for when there is no picture of the game
 //   npm run bench:read                     how long that takes in a video, in scenes drawn here
 //   npm run bench:read -- d07344f a.jpg    the same next to the code of a commit, in your own pictures
 const { app, BrowserWindow } = require('electron');
@@ -15,12 +16,45 @@ const files = given.filter((name) => fs.existsSync(name)), words = given.filter(
 /** A file of the app: the one of now, or of a commit. */
 const code = (name, commit) => (commit ? execFileSync('git', ['show', `${commit}:src/${name}`], { cwd: root, encoding: 'utf8' }) : fs.readFileSync(path.join(root, 'src', name), 'utf8'));
 
-/** In the window: gives the two functions below what they share. */
+/** In the window: gives the functions below what they share. */
 function setUp() {
   const { readFileSync } = require('node:fs');
   globalThis.use = (text) => new Function('module', 'process', `${text}\nreturn module.exports;`)({ exports: {} }, {});
   globalThis.open = (file) => createImageBitmap(new Blob([readFileSync(file)]));
   globalThis.job = { width: 1920, height: 1080, known: { x: 33, y: 284, w: 300, h: 167 }, prompts: true };
+  // A street: shapes of every size and brightness, always the same ones.
+  globalThis.street = new OffscreenCanvas(3840, 1080);
+  const brush = street.getContext('2d');
+  let seed = 1;
+  const random = (n) => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * n; };
+  for (let i = 0; i < 3000; i++) {
+    brush.fillStyle = `hsl(${random(360)} 30% ${random(70)}%)`;
+    brush.fillRect(random(3840), random(1080), random(160), random(90));
+  }
+  globalThis.button = (paint, name, x, y, light = '#f5f5f5') => {
+    paint.fillStyle = light;
+    paint.beginPath();
+    paint.arc(x, y, 13.5, 0, 7);
+    paint.fill();
+    Object.assign(paint, { fillStyle: '#080808', font: '700 17px Arial', textAlign: 'center' });
+    paint.fillText(name, x, y + 6);
+  };
+  /** One button of each kind: to press, that cannot be used, and to hold, for the part `held`. */
+  globalThis.drawn = (paint, held = 0.4) => {
+    paint.drawImage(street, 0, 0);
+    paint.fillStyle = '#1c1c24';
+    paint.fillRect(1500, 860, 420, 220);
+    button(paint, 'A', 1866, 917);
+    button(paint, 'X', 1866, 968, '#676767');
+    for (const [part, color] of [[1, '#737373'], [held, '#fff']]) {
+      Object.assign(paint, { strokeStyle: color, lineWidth: 4.5 });
+      paint.beginPath();
+      paint.arc(1866, 1036, 19, -Math.PI / 2, (2 * part - 0.5) * Math.PI);
+      paint.stroke();
+    }
+    button(paint, 'B', 1866, 1036);
+    button(paint, 'Y', 700, 400);
+  };
 }
 
 /** In the window: reads a picture as if the video stood still, and puts the labels on it. */
@@ -28,7 +62,8 @@ async function look(screen, prompts, keys, file, labels) {
   const canvas = document.querySelector('canvas') ?? document.body.appendChild(document.createElement('canvas'));
   document.body.style.margin = 0;
   Object.assign(canvas, { width: 1920, height: 1080, videoWidth: 1920, videoHeight: 1080 });
-  canvas.getContext('2d').drawImage(await open(file), 0, 0, 1920, 1080);
+  const paint = canvas.getContext('2d');
+  if (file) paint.drawImage(await open(file), 0, 0, 1920, 1080); else drawn(paint);
   const { createScan, PARTS } = use(screen), { createMatcher, createLabels } = use(prompts);
   const scan = createScan(PARTS, createMatcher);
   let seen;
@@ -42,31 +77,15 @@ async function look(screen, prompts, keys, file, labels) {
 /** In the window: sends moving scenes through a real video connection, and reads the frames that come out. */
 async function bench(versions, files) {
   const canvas = Object.assign(document.createElement('canvas'), { width: 1920, height: 1080 }), paint = canvas.getContext('2d');
-  // A street: shapes of every size and brightness, always the same ones.
-  const street = new OffscreenCanvas(3840, 1080), brush = street.getContext('2d');
-  let seed = 1;
-  const random = (n) => { seed = (seed * 16807) % 2147483647; return (seed / 2147483647) * n; };
-  for (let i = 0; i < 3000; i++) {
-    brush.fillStyle = `hsl(${random(360)} 30% ${random(70)}%)`;
-    brush.fillRect(random(3840), random(1080), random(160), random(90));
-  }
-  const button = (name, x, y) => {
-    paint.fillStyle = '#f5f5f5';
-    paint.beginPath();
-    paint.arc(x, y, 13.5, 0, 7);
-    paint.fill();
-    Object.assign(paint, { fillStyle: '#080808', font: '700 17px Arial', textAlign: 'center' });
-    paint.fillText(name, x, y + 6);
-  };
   const scenes = files.length
     ? Object.fromEntries(await Promise.all(files.map(async (file) => { const picture = await open(file); return [file.split('/').at(-1), () => paint.drawImage(picture, 0, 0, 1920, 1080)]; })))
     : {
-      'a street': (n) => { paint.drawImage(street, -960 - 900 * Math.sin(n / 40), 0); ['X', 'A', 'B'].forEach((name, i) => button(name, 1500 + 150 * i, 1036)); },
-      '24 buttons': () => { paint.fillStyle = '#6b4a78'; paint.fillRect(0, 0, 1920, 1080); for (let i = 0; i < 24; i++) button('ABXA'[i % 4], 990 + 600 * (i % 2), 260 + 68 * (i >> 1)); },
+      'a street': (n) => { paint.drawImage(street, -960 - 900 * Math.sin(n / 40), 0); ['X', 'A', 'B'].forEach((name, i) => button(paint, name, 1500 + 150 * i, 1036)); },
+      '24 buttons': () => { paint.fillStyle = '#6b4a78'; paint.fillRect(0, 0, 1920, 1080); for (let i = 0; i < 24; i++) button(paint, 'ABXA'[i % 4], 990 + 600 * (i % 2), 260 + 68 * (i >> 1)); },
     };
   let scene, n = 0;
   // One button moves through every scene, as fast as something does when the player turns quickly.
-  setInterval(() => { n += 1; scene?.(n); button('Y', 500 + 400 * Math.sin(n / 25), 400 + 100 * Math.cos(n / 14)); }, 1000 / 30);
+  setInterval(() => { n += 1; scene?.(n); button(paint, 'Y', 500 + 400 * Math.sin(n / 25), 400 + 100 * Math.cos(n / 14)); }, 1000 / 30);
 
   const from = new RTCPeerConnection(), to = new RTCPeerConnection();
   from.onicecandidate = ({ candidate }) => candidate && to.addIceCandidate(candidate);
@@ -96,12 +115,13 @@ async function bench(versions, files) {
       const { createScan, PARTS } = use(screen);
       return { title, scan: createScan(PARTS, use(prompts).createMatcher), placed: [], read: [], found: 0, followed: 0 };
     });
-    // The versions take turns with the same part of the scene, and with whatever else the computer does.
-    for (let round = 0; round < 3; round++) {
-      for (const run of runs) {
+    // The versions take turns with the same part of the scene. Every second time in the other order: whatever
+    // else the computer does, and how warm it is, should not count for one of them only.
+    for (let round = 0; round < 4; round++) {
+      for (const run of round % 2 ? [...runs].reverse() : runs) {
         n = 60 * round;
         await wait(200);
-        for (const end = performance.now() + 2000; performance.now() < end;) {
+        for (const end = performance.now() + 1500; performance.now() < end;) {
           await wait(5);
           const frame = new VideoFrame(video), start = performance.now();
           let placed;
@@ -136,12 +156,12 @@ app.whenReady().then(async () => {
     world.tap({ foot: 'F8', drive: 'F1', fly: 'F2', menu: 'F3' }[place]);
     if (place === 'foot') world.tap('F8');
     fs.mkdirSync(path.join(root, 'dist/look'), { recursive: true });
-    for (const file of files) {
-      const { marks, hits, ...seen } = await run(look, code('screen.js'), code('prompts.js'), code('keys.svg'), path.resolve(file), world.labels);
-      console.log(`\n${file}: ${JSON.stringify(seen)}`);
-      console.table(marks.map(({ button, x, y, size, ring, held, said }) => ({ button, x: Math.round(x), y: Math.round(y), size: +size.toFixed(1), ring, held, said })));
+    for (const file of files.length ? files : [null]) {
+      const { marks, hits, ...seen } = await run(look, code('screen.js'), code('prompts.js'), code('keys.svg'), file && path.resolve(file), world.labels);
+      console.log(`\n${file ?? 'drawn here'}: ${JSON.stringify(seen)}`);
+      console.table(marks.map(({ button, x, y, size, dim, ring, held, said }) => ({ button, x: Math.round(x), y: Math.round(y), size: +size.toFixed(1), dim, ring, held, said })));
       await new Promise((done) => { setTimeout(done, 300); });               // drawn by then
-      fs.writeFileSync(path.join(root, 'dist/look', `${path.parse(file).name}-${place}.png`), (await window.webContents.capturePage()).toPNG());
+      fs.writeFileSync(path.join(root, 'dist/look', `${path.parse(file ?? 'drawn').name}-${place}.png`), (await window.webContents.capturePage()).toPNG());
     }
   } else {
     const versions = [...words, undefined].map((commit) => ({ title: commit ?? 'now', screen: code('screen.js', commit), prompts: code('prompts.js', commit) }));
