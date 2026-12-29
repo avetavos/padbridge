@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, session, shel
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize } = require('./config');
+const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize, changes } = require('./config');
 
 const KEY_NAMES = require('./keynames');
 
@@ -36,7 +36,7 @@ function setConfig(input) {
   const next = sanitize(input);
   // Write then rename, so a crash can't leave a half-written file.
   const tmp = `${configPath()}.tmp`;
-  fs.writeFileSync(tmp, JSON.stringify(next, null, 2));
+  fs.writeFileSync(tmp, JSON.stringify(changes(next), null, 2));
   fs.renameSync(tmp, configPath());
   config = next;
   for (const win of [settingsWindow, playWindow]) win?.webContents.send('profile:changed', activeProfile());

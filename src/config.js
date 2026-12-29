@@ -375,4 +375,12 @@ function sanitize(input) {
   return { version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) } };
 }
 
-module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, RESERVED, MAX_PER_ACTION, sanitize };
+/** What goes into the file: only what the player changed, so that better defaults of a later version reach everybody. */
+function changes(config) {
+  const { app, keys, mouse, ...rest } = config.profiles.gta6, plain = sanitize().profiles.gta6;
+  const own = (mine, its) => Object.fromEntries(Object.entries(mine).filter(([id, value]) => String(value) !== String(its[id])));
+  const gta6 = { ...rest, app: own(app, plain.app), keys: Object.fromEntries(LAYERS.map((id) => [id, own(keys[id], plain.keys[id])])), mouse: own(mouse, plain.mouse) };
+  return { ...config, profiles: { gta6 } };
+}
+
+module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, RESERVED, MAX_PER_ACTION, sanitize, changes };

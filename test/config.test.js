@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { COMMANDS, LAYERS, commandsOf, sanitize } = require('../src/config');
+const { COMMANDS, LAYERS, changes, commandsOf, sanitize } = require('../src/config');
 
 /** What the app makes of a saved GTA VI profile. */
 const read = (profile) => sanitize({ profiles: { gta6: { rev: 4, ...profile } } }).profiles.gta6;
@@ -32,6 +32,18 @@ test('every command does something PadBridge knows', () => {
 });
 test('the preset survives sanitizing unchanged', () => {
   assert.deepEqual(sanitize(JSON.parse(JSON.stringify(sanitize()))), sanitize());
+});
+test('only what the player changed is saved, so that better defaults of a later version reach everybody', () => {
+  const plain = changes(sanitize()).profiles.gta6;
+  assert.deepEqual([...Object.values(plain.keys), plain.app, plain.mouse].flatMap(Object.keys), []);
+  const mine = sanitize(), { gta6 } = mine.profiles;
+  gta6.mouse.dpi = 1600;
+  gta6.app.STATS = ['F11'];
+  gta6.keys.foot.JUMP = [...gta6.keys.foot.RELOAD];                 // takes the key of another command
+  gta6.keys.foot.RELOAD = [];
+  const saved = JSON.parse(JSON.stringify(changes(sanitize(mine)))), { keys, app, mouse } = saved.profiles.gta6;
+  assert.deepEqual({ keys: keys.foot, app, mouse }, { keys: { JUMP: ['KeyR'], RELOAD: [] }, app: { STATS: ['F11'] }, mouse: { dpi: 1600 } });
+  assert.deepEqual(sanitize(saved), sanitize(mine), 'and it is read back as it was');
 });
 test('garbage falls back to defaults', () => {
   for (const bad of [null, 5, 'x', [], { profiles: 3 }, { profiles: { gta6: { rev: 4, keys: 1, mouse: 'no', app: [] } }, active: 'toString' }]) {
