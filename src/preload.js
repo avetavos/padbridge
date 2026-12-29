@@ -820,6 +820,22 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return role === 'look' ? mouseStick(now, aiming()) : [0, 0];
   }
 
+  // Some tasks want a trigger pressed part of the way, and a mouse button is all or nothing. While the
+  // stick key is held, a trigger goes down slowly and comes back slowly, so that clicks can keep it in between.
+  const squeeze = { LT: 0, RT: 0, at: 0 };
+  const SQUEEZE_MS = 1250, EASE_MS = 1700;      // all the way down, and back up. Not measured in the game yet
+  function squeezeTriggers(on, now) {
+    const slow = holding(({ stick }) => stick);
+    const elapsed = Math.min(now - squeeze.at, 100);
+    squeeze.at = now;
+    for (const id of ['LT', 'RT']) {
+      const value = squeeze[id];
+      // Part of the way down it goes on slowly even without the stick key: no sudden shot at the end of a task.
+      if (on.has(id)) squeeze[id] = slow || value ? Math.min(1, value + elapsed / SQUEEZE_MS) : 1;
+      else squeeze[id] = slow ? Math.max(0, value - elapsed / EASE_MS) : 0;
+    }
+  }
+
   let pressed = new Set();         // the buttons of the last snapshot
   // A fresh snapshot each time, as Chrome does, so callers can diff old vs new.
   function snapshot(index) {
@@ -850,6 +866,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (keys[0] || keys[1]) right = keys;
     }
     pressed = on;
+    squeezeTriggers(on, now);
     const pad = Object.create(Gamepad.prototype);
     function field(key, value) {
       Object.defineProperty(pad, key, { value, enumerable: true });
@@ -861,8 +878,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     field('timestamp', now);
     field('axes', [...moveStick(now, on, role), ...right]);
     field('buttons', BUTTONS.map((id) => {
-      const pressed = on.has(id);
-      return { pressed, touched: pressed, value: pressed ? 1 : 0 };
+      const value = squeeze[id] ?? +on.has(id);
+      return { pressed: value > 0, touched: value > 0, value };
     }));
     field('vibrationActuator', vibrationActuator);
     return pad;
@@ -1025,7 +1042,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     else if (closing(now)) { waiting.push(code); return; }
     if (command.stick && !holdingStick()) {
       radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
-      flash('ค้างปุ่มนี้ไว้ ใช้เมาส์ชี้มุม หรือกด ← → หมุน แล้วใช้ล้อเมาส์ปรับละเอียด');
+      flash('ค้างปุ่มนี้ไว้ ใช้เมาส์ชี้มุม หรือกด ← → หมุน แล้วใช้ล้อเมาส์ปรับละเอียด คลิกค้างเพื่อเพิ่มแรงไกทีละนิด');
     }
     // Things the picture will answer; see saw().
     if (command.id === 'HUD') byHand = false;
