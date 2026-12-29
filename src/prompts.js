@@ -377,8 +377,9 @@ function createLabels(file) {
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
     for (const { x, y, size, wide, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
       const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
-      // One key does whatever the game offers first; see `first` in config.js.
-      const name = (first && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
+      // One key does whatever the game offers first; see `first` in config.js. But to skip a scene, which is to hold A,
+      // is only offered once A is down: that takes the key of A itself.
+      const name = (first && !(ring && button === 'A' && set.A) && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
       if (!name) continue;
       // The edge goes over the ring, which is 28 wide whatever the button.
       const edge = ring ? Math.round(3.5 * unit) : 0;
