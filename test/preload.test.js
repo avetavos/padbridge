@@ -49,11 +49,12 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
   };
   let prompts, eyes, pressed = [];
   runInNewContext(preload, {
-    watchScreen: (pad) => { eyes = pad; return Object.assign((mode, labels) => { prompts = { mode, labels }; }, { press: (names) => { pressed = names; } }); },
+    watchScreen: (pad) => { eyes = pad; return Object.assign((mode, labels) => { prompts = { mode, labels }; }, { press: (names) => { pressed = names; }, key: (name) => `[${name}]` }); },
     require: () => ({ contextBridge, ipcRenderer }),
     location: tester ? { protocol: 'file:' } : { protocol: 'https:', hostname: 'www.xbox.com' },
     window, document, navigator, Navigator, Gamepad: class {}, HTMLElement: class {},
     Event, CustomEvent, performance: { now: () => now }, setTimeout, clearTimeout,
+    CSSStyleSheet: class { replaceSync() {} }, requestAnimationFrame() {},
   });
   const input = (type, props) => {
     const event = new Event(type);
@@ -333,6 +334,26 @@ test('in front of the game the buttons of the app are faint, until the mouse is 
   assert.deepEqual(clear(), [0.3, 0.3], 'waiting again');
   peer.turn('closed');
   assert.deepEqual(clear(), [1, 1], 'back at the list of consoles');
+});
+
+test('the key map shows the keys as the labels over the game do', () => {
+  const p = page(), { createElement } = p.document, rows = {};
+  p.document.createElement = (tag) => {
+    const node = Object.assign(createElement(tag), { children: [], append(...more) { node.children.push(...more); } });
+    Object.defineProperty(node, 'childElementCount', { get: () => node.children.length });
+    node.attachShadow = () => ({ replaceChildren({ children }) {
+      for (const { tag: kind, children: list } of children) if (kind === 'ul') for (const { children: [keys, text] } of list) rows[text] = keys.children.join(' ');
+    } });
+    return node;
+  };
+  p.down('Backquote');
+  assert.equal(rows['เดินหน้า'], '[W]');
+  assert.equal(rows['เข้าที่กำบัง / ดำน้ำ'], '[Q] [M5]');
+  assert.equal(rows['วิ่ง'], '[Shift]', 'the left and the right one do the same');
+  const profile = sanitize().profiles.gta6;
+  profile.keys.foot.SPRINT = ['ShiftLeft'];
+  p.setProfile(profile);
+  assert.equal(rows['วิ่ง'], '[Shift ซ้าย]');
 });
 
 for (const [how, end] of [

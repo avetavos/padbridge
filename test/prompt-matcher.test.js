@@ -173,6 +173,8 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   assert.equal(texts().length, 5);
   label(null);
   assert.equal(box.children.length, 0);
+  assert.equal(label.key('Shift ซ้าย').textContent, 'Shift ซ้าย', 'a key for the key map');
+  assert.equal(box.children.length, 0, 'is not a label');
 });
 
 test('there is a picture for every key that a command has', () => {

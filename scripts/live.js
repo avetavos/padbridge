@@ -46,7 +46,7 @@ function before() {
       if (live.marks.length > 40000) live.marks.splice(0, 10000);
       label(labels, video, hits, about);
     };
-    return Object.assign(heard, { press: (names) => { live.note('keys', names.join(' ') || '-'); label.press(names); } });
+    return Object.assign(heard, label, { press: (names) => { live.note('keys', names.join(' ') || '-'); label.press(names); } });
   };
   let last = '';
   globalThis.watchScreen = (pad, ...rest) => watchScreen({ ...pad, saw(seen) {

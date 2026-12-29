@@ -528,7 +528,7 @@ function watchScreen(pad, playingVideo, keys) {
     labels = nextLabels;
     if (!goesOn) label(mode === 'legend' ? labels : null);      // the next picture gets the new labels
   };
-  return Object.assign(show, { press: label.press });
+  return Object.assign(show, { press: label.press, key: label.key });
 }
 
 if (typeof process !== 'undefined' && process.type === 'renderer') globalThis.watchScreen = watchScreen;

@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}, drawKey = (name) => name) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
@@ -1000,6 +1000,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (active) { report(e.code); document.exitPointerLock(); } else startCapture();
       return;
     }
+    // The button for the key map names its key, and is only there while the mouse is free.
+    if (action === 'OVERLAY' && !active && !isTester && !isTyping(e.target)) { swallow(e); if (!e.repeat) toggleOverlay(); return; }
     // Release explicitly: Electron does not always do it for Escape as Chrome does.
     if (active && e.code === 'Escape') { swallow(e); document.exitPointerLock(); return; }
     const caps = e.code === 'CapsLock' ? CAPS_TAP_MS : 0;
@@ -1170,14 +1172,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // ── Key map drawn over the game ──
   const OVERLAY_CSS = `
     :host { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; }
-    div { position: absolute; inset: 0; padding: 3.5vh 3vw; overflow: hidden; background: rgb(16 19 18 / .5); color: #eceff1;
-      font: 15px/1.55 system-ui, "Leelawadee UI", Thonburi, sans-serif; columns: 4 270px; column-gap: 2vw; column-fill: auto;
+    :host > div { position: absolute; inset: 0; padding: 3.5vh 3vw 76px; overflow: hidden; background: rgb(16 19 18 / .5); color: #eceff1;
+      font: min(15px, 2.1vh)/1.55 system-ui, "Leelawadee UI", Thonburi, sans-serif; columns: 4 18em; column-gap: 2vw; column-fill: auto;
       text-shadow: 0 0 3px #101312, 0 0 3px #101312, 0 0 2px #101312; }
-    h2 { margin: 0 0 4px; font-size: 16px; color: #7be3a4; break-after: avoid; }
-    ul { margin: 0 0 16px; padding: 0; list-style: none; }
-    li { display: flex; gap: 10px; break-inside: avoid; }
-    b { flex: none; width: 104px; text-align: right; font-weight: 600; }
-    .on { color: #45d483; }`;
+    h2 { margin: 0 0 .3em; font-size: 1.07em; color: #7be3a4; break-after: avoid; }
+    ul { margin: 0 0 1em; padding: 0; list-style: none; }
+    li { display: flex; gap: .7em; margin-bottom: .25em; break-inside: avoid; }
+    b { flex: none; width: 5em; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25em; text-shadow: none; }
+    .on { color: #45d483; }
+    .on b > * { scale: .84; }`;
 
   function buildOverlay() {
     const host = document.createElement('div');
@@ -1187,13 +1190,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     root.adoptedStyleSheets = [sheet];
     overlay = { host, root, rows: [] };
   }
-  /** Write down what the keys do now. */
-  /** What to call the keys of a command. "Shift" will do where the left and the right one do the same. */
-  function namesOf(codes) {
-    const both = (code) => /^(Shift|Control|Alt)/.test(code) && ['Left', 'Right'].every((side) => codes.includes(code.replace(/Left$|Right$/, side)));
-    const names = codes.map((code) => (both(code) ? keyName(code).split(' ')[0] : codes.length > 2 ? assets.keys.short[code] ?? keyName(code) : keyName(code)));
-    return [...new Set(names)].join(' ');
+  /** The keys of a command, as the labels over the game have them. Only where the left and the right Shift differ, it tells which. */
+  function keysOf(codes) {
+    const one = (code) => /^(Shift|Control|Alt)/.test(code) && !['Left', 'Right'].every((side) => codes.includes(code.replace(/Left$|Right$/, side)));
+    return [...new Set(codes.map((code) => (one(code) ? keyName(code) : pictureOf(code))))].map((name) => drawKey(name));
   }
+  /** Write down what the keys do now. */
   function fillOverlay() {
     if (!overlay) return;
     const page = document.createElement('div');
@@ -1206,7 +1208,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         if (!codes.length) continue;
         const row = document.createElement('li');
         const key = document.createElement('b');
-        key.textContent = namesOf(codes);
+        key.append(...keysOf(codes));
         row.append(key, label);
         ul.append(row);
         if (command) overlay.rows.push({ row, command });
@@ -1785,6 +1787,7 @@ if (isSettings || isXbox) {
       () => { calibrate(); },
       (mode, labels) => updatePrompts(mode, labels),
       (names) => updatePrompts.press?.(names),
+      (name) => updatePrompts.key?.(name) ?? name,
     ],
   });
 }

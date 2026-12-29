@@ -315,16 +315,20 @@ function createLabels(file) {
     pictures.set(name, made);
     return made;
   }
-  /** A white key, as in the prompts of GTA V on PC. What is behind it shows as an edge around one to be held. */
-  function make(name) {
-    const node = document.createElement('kbd'), cap = document.createElement('div');
-    node.style.cssText = 'position:absolute;left:0;top:0;box-sizing:border-box;border-radius:8%;will-change:translate';
+  /** A white key, as in the prompts of GTA V on PC. */
+  function capOf(name) {
+    const cap = document.createElement('div'), drawn = picture(name);
     cap.style.cssText = 'height:100%;border-radius:8%;background:#f7f7f7;color:#111;white-space:nowrap;' +
       'font:700 1em system-ui,sans-serif;transition:scale 60ms';
-    node.ariaLabel = name;
-    const drawn = picture(name);
     if (drawn) cap.append(drawn.svg.cloneNode(true));
     else cap.textContent = name;
+    return cap;
+  }
+  /** The label for one. What is behind it shows as an edge around one to be held. */
+  function make(name) {
+    const node = document.createElement('kbd'), cap = capOf(name);
+    node.style.cssText = 'position:absolute;left:0;top:0;box-sizing:border-box;border-radius:8%;will-change:translate';
+    node.ariaLabel = name;
     node.append(cap);
     box.append(node);
     return { name, node, cap };
@@ -425,6 +429,13 @@ function createLabels(file) {
     down = new Set(names);
     for (const key of before) if (!down.has(key)) lifted.set(key, now);
     shown.forEach(sink);
+  };
+  /** One key for the key map, as high as a line of its text and as wide as its picture. */
+  label.key = (name) => {
+    const cap = capOf(name), shape = picture(name)?.shape;
+    Object.assign(cap.style, { height: '1.5em', lineHeight: 1.5, boxShadow: '0 0 0 1px #0008' }, shape ? { width: `${Math.max(1, shape) * 1.5}em` } : { padding: '0 .3em' });
+    cap.ariaLabel = name;
+    return cap;
   };
   return label;
 }
