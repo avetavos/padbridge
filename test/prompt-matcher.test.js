@@ -56,17 +56,23 @@ test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
 test('tells a button to hold from one to press', () => {
   const W = 120, H = 60, d = Math.hypot;
   /** An A at 80, 30, with what `ink(x, y)` gives around it. */
-  const see = (ink) => {
+  const look = (ink) => {
     const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const u = x - 80, v = y - 30;
       rgba.fill(d(u, v) < 9 ? (strokes.A(u, v) && Math.abs(v) < 4 ? 5 : 250) : ink(u, v) ?? 90, 4 * (y * W + x), 4 * (y * W + x) + 3);
     }
-    const [{ button, ring, said }] = matchPrompts(rgba, W, H);
-    return [button, ring, said];
+    return matchPrompts(rgba, W, H)[0];
   };
+  const see = (ink) => { const { button, ring, said } = look(ink); return [button, ring, said]; };
   assert.deepEqual(see(() => undefined), ['A', false, false]);
-  assert.deepEqual(see((u, v) => (d(u, v) < 15 ? (Math.abs(d(u, v) - 12.6) < 1.3 ? 140 : 20) : undefined)), ['A', true, false], 'a ring');
+  /** A ring that is white up to `part` of a turn from the top. */
+  const ring = (part) => (u, v) => (d(u, v) < 15 ? (Math.abs(d(u, v) - 12.6) < 1.3 ? ((Math.atan2(u, -v) / 2 / Math.PI + 1) % 1 < part ? 250 : 115) : 20) : undefined);
+  assert.deepEqual(see(ring(0)), ['A', true, false], 'a ring');
+  for (const part of [0, 0.2, 0.5, 0.9, 1]) {
+    const { ring: still, held } = look(ring(part));
+    assert.ok(still && Math.abs(held - part) < 0.03, `${part} full, read as ${held}`);
+  }
   // The end of a word: how tall its last two letters are.
   const word = (...tall) => (u, v) => ([[-18, -16], [-29, -27]].some(([from, to], i) => u >= from && u < to && v >= (tall[i] ? -7 : -3) && v < 6) ? 240 : undefined);
   assert.deepEqual(see(word(true, true)), ['A', false, true], 'hold');
@@ -100,13 +106,18 @@ test('finds the arrow that is meant, and the triggers', () => {
 });
 
 test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
-  // Only what the labels need of a page: which nodes are in the box, and where.
-  const nodes = new Set();
-  let made = 0;
-  const createElement = (tag) => { made += tag === 'kbd'; const node = { style: {}, append: (child) => nodes.add(child), remove: () => nodes.delete(node), replaceChildren: () => nodes.clear() }; return node; };
-  const document = { createElement, body: { appendChild() {} } };
-  const place = ({ style }) => style.transform.match(/\d+/g).map(Number);
-  const texts = () => [...nodes].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]).map(({ textContent }) => textContent);
+  // Only what the labels need of a page: what is in the box, and where.
+  let made = 0, box;
+  const createElement = (tag) => {
+    made += tag === 'kbd';
+    const node = { style: {}, children: [], append(child) { node.children.push(child); child.parent = node; }, replaceChildren() { node.children = []; } };
+    node.remove = () => { if (node.parent) node.parent.children = node.parent.children.filter((child) => child !== node); };
+    return node;
+  };
+  const document = { createElement, body: { appendChild(node) { box = node; } } };
+  const place = ({ style }) => style.translate.match(/\d+/g).map(Number);
+  const inOrder = () => [...box.children].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]);
+  const texts = () => inOrder().map(({ children: [cap] }) => cap.textContent);
   const page = { document, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: 1280 };
   Object.assign(globalThis, page);
   t.after(() => { for (const name of Object.keys(page)) delete globalThis[name]; });
@@ -117,8 +128,13 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   const hits = [at('LB', 32, 62), at('RB', 680, 62), at('A', 900, 300), at('LB', 900, 340), at('RB', 900, 380), at('A', 1150, 691), at('B', 1244, 691)];
   label(labels, video, hits);
   assert.deepEqual(texts(), ['Q', 'E', 'Space', 'Tab', '↵', '⌫'], 'and nothing where the game has no key for it');
-  label(labels, video, [...hits, at('LB', 900, 420, { ring: true }), at('LB', 900, 460, { said: true })], 'drive');
+  label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');
   assert.deepEqual(texts(), ['Q', 'E', 'Space', 'R', 'N', 'Tab', 'Tab', '↵', '⌫'], 'the keys of a car, and another one to hold than to press');
+  assert.deepEqual(inOrder().map(({ style }) => /[\d.]+turn/.exec(style.background)?.[0]).filter(Boolean), ['0.25turn'], 'as full as the ring of the game');
+  label.press(['Tab', 'E']);
+  assert.deepEqual(inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent), ['E', 'Tab', 'Tab'], 'the keys that are down');
+  label.press([]);
+  assert.ok(inOrder().every(({ children: [cap] }) => cap.style.scale === 1));
   label(labels, video, hits.slice(2));
   assert.deepEqual(texts(), ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
   const before = made;
@@ -126,7 +142,7 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   assert.equal(made, before, 'a label that moves is the same one');
   assert.equal(texts().length, 5);
   label(null);
-  assert.equal(nodes.size, 0);
+  assert.equal(box.children.length, 0);
 });
 
 test('there is a picture for every key that a command has', () => {

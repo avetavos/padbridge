@@ -47,9 +47,9 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
     send() {},
     on(type, fn) { if (type === 'profile:changed') onProfile = fn; },
   };
-  let prompts, eyes;
+  let prompts, eyes, pressed = [];
   runInNewContext(preload, {
-    watchScreen: (pad) => { eyes = pad; return (mode, labels) => { prompts = { mode, labels }; }; },
+    watchScreen: (pad) => { eyes = pad; return Object.assign((mode, labels) => { prompts = { mode, labels }; }, { press: (names) => { pressed = names; } }); },
     require: () => ({ contextBridge, ipcRenderer }),
     location: tester ? { protocol: 'file:' } : { protocol: 'https:', hostname: 'www.xbox.com' },
     window, document, navigator, Navigator, Gamepad: class {}, HTMLElement: class {},
@@ -67,6 +67,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
     up: (code) => input('keyup', { code }),
     poll(ms = 0) { now += ms; return navigator.getGamepads(); },
     get prompts() { return prompts; },
+    get pressed() { return [...pressed]; },
     look() { eyes.saw({ ui: null, map: true, clock: false, card: false, panel: false, air: false, bars: false, blank: false }); },
     capture() { input('keydown', { code: 'F8' }); },
   };
@@ -586,4 +587,21 @@ test('low latency tunes only paired audio and video and reports separate input a
   assert.equal(chat.jitterBufferTarget, 40);
   peer.close();
   assert.equal(frame, null);
+});
+
+test('the labels hear which keys are down, by the names that they have', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  p.down('KeyW'); p.down('ShiftLeft');
+  assert.deepEqual(p.pressed, ['W', 'Shift']);
+  p.input('mousedown', { button: 0 });
+  p.up('KeyW');
+  assert.deepEqual(p.pressed, ['Shift', 'M1']);
+  p.input('wheel', { deltaY: 100 });
+  assert.deepEqual(p.pressed, ['Shift', 'M1', 'ล้อ↓']);
+  t.mock.timers.tick(80);
+  assert.deepEqual(p.pressed, ['Shift', 'M1'], 'a notch of the wheel is soon over');
+  p.window.dispatchEvent(new Event('blur'));
+  assert.deepEqual(p.pressed, []);
 });

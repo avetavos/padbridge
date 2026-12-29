@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
@@ -127,6 +127,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
   function releaseAll() {
     down.clear();
+    showPresses();
     macros = [];
     wheel = null;
     releaseKeys();
@@ -872,9 +873,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   // While the settings page waits for a new key, keep our hands off.
   const paused = () => isTester && document.documentElement.dataset.rebinding === '1';
+  /** The labels over the game move with the keys. `notch`: one that does not tell when it is let go. */
+  function showPresses(notch) {
+    pressLabels([...down.keys(), notch].filter(Boolean).map(pictureOf));
+    if (notch) setTimeout(showPresses, TAP_MS);
+  }
   // Lets the tester show which physical key arrived, bound or not.
   const report = (code) => {
-    if (!isTester) return;
+    if (!isTester) { showPresses(down.has(code) ? undefined : code); return; }
     const { id, label } = commandFor(code) ?? {};
     window.dispatchEvent(new CustomEvent('padinput', { detail: { code, action: shortcuts.get(code), id, label } }));
   };
@@ -965,7 +971,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     cached = null;
   }
   function release(code) {
-    down.delete(code);
+    if (down.delete(code)) showPresses();
     if (radial.rotation && radial.rotation === ROTATE[code]) {
       rotateStick(performance.now());
       radial.rotation = 0;
@@ -1022,7 +1028,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (e.key === 'Meta') releaseAll();
     release(e.code);
     // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off.
-    if (active && isMac && e.code === 'CapsLock') press(e.code, CAPS_TAP_MS);
+    if (active && isMac && e.code === 'CapsLock') { press(e.code, CAPS_TAP_MS); report(e.code); }
     if (active && (shortcuts.has(e.code) || commandFor(e.code))) swallow(e);
   });
   // Normal mouse events are bundled once per screen frame. Raw ones arrive as the mouse sends
@@ -1092,6 +1098,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let hud;
   let hudTimer;
   const keyName = (code) => assets.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+  const pictureOf = (code) => assets.keys.pictures[code] ?? keyName(code);
   const keyLabel = (action) => (profile.app[action][0] ? keyName(profile.app[action][0]) : '');
 
   function showHud(text, { background = '#33383f', hideAfter = 0, center = false } = {}) {
@@ -1128,7 +1135,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       const keys = new Map(), owner = {}, hold = {}, tap = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       for (const [code, [layer, command]] of keys) {
-        const name = assets.keys.pictures[code] ?? keyName(code);
+        const name = pictureOf(code);
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[command.hold ?? [], hold], [command.tap ?? [], tap]]) {
           // The keys of the whole stick, L, go together on one label.
@@ -1766,6 +1773,7 @@ if (isSettings || isXbox) {
       ipcRenderer.sendSync('overlay:get'),
       () => { calibrate(); },
       (mode, labels) => updatePrompts(mode, labels),
+      (names) => updatePrompts.press?.(names),
     ],
   });
 }

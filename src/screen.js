@@ -320,7 +320,7 @@ function createScan(parts, matcher) {
         const from = (at, size) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
         const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach)
           .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
-        if (hit) return { ...steady(hit, mark), ring: hit.ring ?? mark.ring, said: hit.said ?? mark.said, times: mark.times + 1, missed: 0 };
+        if (hit) return { ...mark, ...steady(hit, mark), times: mark.times + 1, missed: 0 };
       }
       return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
     }).filter(({ missed }) => missed < 3);
@@ -450,7 +450,7 @@ function createReader(matcher) {
 /**
  * Looks at frames as they arrive: every one while something is changing, fewer otherwise, as told by
  * `pad.watching()`. `keys` is the text of keys.svg. Returns the function that sets which labels go over the
- * game's prompts.
+ * game's prompts; its `press` tells which keys are down.
  */
 function watchScreen(pad, playingVideo, keys) {
   const { createMatcher, createLabels } = globalThis.padPrompts;
@@ -476,7 +476,7 @@ function watchScreen(pad, playingVideo, keys) {
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
       follow(seen);
-      loose = mode === 'auto' && seen.loose;
+      loose = mode === 'auto' && (seen.loose || seen.marks.some(({ ring }) => ring));       // a ring can start to fill up
       delete seen.at;
       delete seen.marks;
       delete seen.loose;
@@ -501,12 +501,13 @@ function watchScreen(pad, playingVideo, keys) {
     frame();
   }, 500);
 
-  return (nextMode, nextLabels) => {
+  const show = (nextMode, nextLabels) => {
     const goesOn = mode === 'auto' && nextMode === 'auto';
     mode = nextMode;
     labels = nextLabels;
     if (!goesOn) label(mode === 'legend' ? labels : null);      // the next picture gets the new labels
   };
+  return Object.assign(show, { press: label.press });
 }
 
 if (typeof process !== 'undefined' && process.type === 'renderer') globalThis.watchScreen = watchScreen;

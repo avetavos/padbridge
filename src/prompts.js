@@ -2,9 +2,9 @@
 
 /**
  * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
- * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held, or
- * writes "hold" in front of it: `ring` and `said`, undefined where that is outside the picture. For pictures
- * at 720p. Self-contained: it also runs in a worker.
+ * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held,
+ * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
+ * where that is outside the picture. For pictures at 720p. Self-contained: it also runs in a worker.
  */
 function createMatcher() {
   // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
@@ -198,12 +198,21 @@ function createMatcher() {
       const around = ring.map(([dx, dy]) => [x + dx * 12.6, y + dy * 12.6, x + dx * 15, y + dy * 15])
         .filter(([, , u, v]) => u >= 0 && v >= 0 && u < width - 1 && v < height - 1);
       const brighter = around.filter(([a, b, u, v]) => sample(a, b) > sample(u, v) + 15).length;
+      const filled = () => {
+        let lit = 0;                                          // grey, 105 to 125, turns white
+        for (let i = 0; i < 64; i++) lit += sample(x + 12.6 * Math.cos(i * Math.PI / 32), y + 12.6 * Math.sin(i * Math.PI / 32)) > 180;
+        return lit / 64;
+      };
       // The l and the d of "hold" are the only tall letters this far apart.
       const row = Math.round(y) - 5, end = Math.round(x - wide / 2) - 4;
       const lit = (i) => gray(i, row) > gray(i, row - 4) + 40;
       const run = (from, on) => { let i = from; while (from - i < 12 && lit(i) === on) i--; return from - i; };
       const said = () => { const space = run(end, false), stem = run(end - space, true), gap = run(end - space - stem, false); return space < 7 && stem < 4 && gap > 7 && gap < 10; };
-      return { ring: around.length > 9 ? brighter > around.length * 0.85 : undefined, said: end >= 36 && row >= 4 ? said() : undefined };
+      const told = {};
+      if (around.length > 9) told.ring = brighter > around.length * 0.85;
+      if (around.length === ring.length) told.held = filled();
+      if (end >= 36 && row >= 4) told.said = said();
+      return told;
     }
     /** Of several matches in one place, keep the best. Buttons do not overlap. */
     function add(match) {
@@ -249,7 +258,7 @@ function createLabels(file) {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;color:white;' +
     'font:600 14px/1.3 system-ui,sans-serif;text-align:center;overflow:hidden';
-  let previous = '', shown = [];
+  let previous = '', shown = [], down = new Set();
 
   // Read once. From then on every label is a copy, sharp at any size, and one that moves is not made again.
   const sheet = file && new DOMParser().parseFromString(file, 'image/svg+xml').documentElement;
@@ -277,17 +286,23 @@ function createLabels(file) {
     pictures.set(name, made);
     return made;
   }
-  /** A white key, as in the prompts of GTA V on PC. */
+  /** A white key, as in the prompts of GTA V on PC. What is behind it shows as an edge around one to be held. */
   function make(name) {
-    const node = document.createElement('kbd');
-    node.style.cssText = 'position:absolute;left:0;top:0;will-change:transform;border-radius:8%;background:#f7f7f7;color:#111;' +
-      'box-shadow:0 0 0 1px #0008;white-space:nowrap;font:700 1em system-ui,sans-serif';
+    const node = document.createElement('kbd'), cap = document.createElement('div');
+    node.style.cssText = 'position:absolute;left:0;top:0;box-sizing:border-box;border-radius:8%;will-change:translate';
+    cap.style.cssText = 'height:100%;border-radius:8%;background:#f7f7f7;color:#111;white-space:nowrap;' +
+      'font:700 1em system-ui,sans-serif;transition:scale 60ms';
     node.ariaLabel = name;
     const drawn = picture(name);
-    if (drawn) node.append(drawn.svg.cloneNode(true));
-    else node.textContent = name;
+    if (drawn) cap.append(drawn.svg.cloneNode(true));
+    else cap.textContent = name;
+    node.append(cap);
     box.append(node);
-    return { name, node };
+    return { name, node, cap };
+  }
+  /** A key goes in while the player presses it. The label of the whole stick, L, has four. */
+  function sink({ name, button, cap }) {
+    cap.style.scale = (button === 'L' ? [...name] : [name]).some((key) => down.has(key)) ? 0.84 : 1;
   }
 
   function mount() {
@@ -303,7 +318,7 @@ function createLabels(file) {
       'white-space:pre;background:#10151ee6';
     line.textContent = text;
     box.replaceChildren(line);
-    shown = [{ node: line }];
+    shown = [];
     previous = text;
   }
 
@@ -316,38 +331,46 @@ function createLabels(file) {
     if (fit === 'contain' || fit === 'cover') sx = sy = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
     const x0 = rect.left + (rect.width - w * sx) / 2;
     const y0 = rect.top + (rect.height - h * sy) / 2;
+    const unit = sy * h / 720;
     const next = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
-    for (const { x, y, size, wide, button, first, ring, said } of hits) {
+    for (const { x, y, size, wide, button, first, ring, held = 0, said } of hits) {
       const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js.
       const name = (first && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
       if (!name) continue;
-      const height = Math.max(17, Math.round((size + 4) * sy * h / 720));
-      const least = Math.max(height, Math.round((wide + 4) * sx * w / 1280));
+      // The edge goes over the ring, which is 28 wide whatever the button.
+      const edge = ring ? Math.round(3.5 * unit) : 0;
+      const height = Math.max(17, Math.round((ring ? Math.max(22, size + 4) : size + 4) * unit));
+      const least = Math.max(height, ring ? 0 : Math.round((wide + 4) * sx * w / 1280));
       // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
       const width = Math.round(Math.max(least, Math.min(least * 1.2, (picture(name)?.shape ?? 9) * height)));
       const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
-      const top = Math.round(y0 + (y + 0.5) * sy * h / 720 - height / 2);
-      next.push({ name, transform: `translate(${left}px,${top}px)`, width, height });
+      const top = Math.round(y0 + (y + 0.5) * unit - height / 2);
+      next.push({ name, button, left, top, width, height, edge, held });
     }
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
     const free = shown;
-    shown = next.map(({ name, transform, width, height }) => {
+    shown = next.map(({ name, button, left, top, width, height, edge, held }) => {
       const at = free.findIndex((key) => key.name === name);
-      const key = at < 0 ? make(name) : free.splice(at, 1)[0];
-      Object.assign(key.node.style, { transform, width: `${width}px`, height: `${height}px` });
-      if (!picture(name)) Object.assign(key.node.style, { lineHeight: `${height}px`, fontSize: `${Math.min(0.58, 2 / name.length) * height}px` });
+      const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button };
+      Object.assign(key.node.style, {
+        translate: `${left - edge}px ${top - edge}px`, width: `${width + 2 * edge}px`, height: `${height + 2 * edge}px`, padding: `${edge}px`,
+        background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
+      });
+      key.cap.style.boxShadow = edge ? `0 0 0 ${edge * 0.35}px #111` : '0 0 0 1px #0008';
+      if (!picture(name)) Object.assign(key.cap.style, { lineHeight: `${height}px`, fontSize: `${Math.min(0.58, 2 / name.length) * height}px` });
+      sink(key);
       return key;
     });
     for (const { node } of free) node.remove();
   }
 
-  return (labels, video, hits, about) => {
+  function label(labels, video, hits, about) {
     if (!labels || hits?.length === 0) {
       if (!previous) return;
       previous = '';
@@ -359,7 +382,13 @@ function createLabels(file) {
     mount();
     if (hits) draw(video, hits, labels, about);
     else legend(labels);
+  }
+  /** `names`: the keys that are down now. */
+  label.press = (names) => {
+    down = new Set(names);
+    shown.forEach(sink);
   };
+  return label;
 }
 
 if (typeof process !== 'undefined' && process.type === 'renderer') globalThis.padPrompts = { createMatcher, createLabels };
