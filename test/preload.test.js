@@ -36,7 +36,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
   }
   const navigator = new Navigator();
   const contextBridge = {
-    executeInMainWorld({ func, args }) { func(...args); },
+    executeInMainWorld: ({ func, args }) => func(...args),
     exposeInMainWorld() {},
   };
   let onProfile;
@@ -47,9 +47,9 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
     send() {},
     on(type, fn) { if (type === 'profile:changed') onProfile = fn; },
   };
-  let prompts;
+  let prompts, eyes;
   runInNewContext(preload, {
-    watchScreen: () => (mode, labels) => { prompts = { mode, labels }; },
+    watchScreen: (pad) => { eyes = pad; return (mode, labels) => { prompts = { mode, labels }; }; },
     require: () => ({ contextBridge, ipcRenderer }),
     location: tester ? { protocol: 'file:' } : { protocol: 'https:', hostname: 'www.xbox.com' },
     window, document, navigator, Navigator, Gamepad: class {}, HTMLElement: class {},
@@ -67,6 +67,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
     up: (code) => input('keyup', { code }),
     poll(ms = 0) { now += ms; return navigator.getGamepads(); },
     get prompts() { return prompts; },
+    look() { eyes.saw({ ui: null, map: true, clock: false, card: false, panel: false, air: false, bars: false, blank: false }); },
     capture() { input('keydown', { code: 'F8' }); },
   };
 }
@@ -431,9 +432,22 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
   p.down('F3');
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgUp', L: undefined, R: undefined, first: undefined });
-  const { game } = p.prompts.labels;
-  assert.deepEqual([game.A, game.DOWN, game.R], ['Space', 'Z', 'เมาส์'], 'for the pages that tell how to play');
+  const { foot, drive, fly } = p.prompts.labels.game;
+  assert.deepEqual([foot.A, foot.DOWN, foot.R, foot.L], ['Space', 'Z', 'เมาส์', 'WASD'], 'for the pages that tell how to play');
+  assert.deepEqual([drive.RT, drive.LT, drive.RB, drive.L, fly.X, fly.L], ['W', 'S', 'M1', 'AD', 'A', '↑←↓→']);
+  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', 'Q', '←', 'Alt', 'G'], 'holding and pressing are two commands');
   p.down('F3');
+  p.down('F1');
+  assert.deepEqual([p.prompts.labels.B, p.prompts.labels.tap.B], ['X', 'H']);
+  p.down('AltLeft');
+  p.poll(300);
+  p.look();
+  assert.deepEqual([p.prompts.labels.Y, p.prompts.labels.B, p.prompts.labels.tap.B, p.prompts.labels.RT], ['E', 'X', undefined, 'W'], 'what is open decides first');
+  p.up('AltLeft');
+  p.poll(300);
+  p.look();
+  assert.equal(p.prompts.labels.tap.B, 'H');
+  p.down('F1');
   p.down('F4');
   assert.equal(p.prompts.mode, 'legend');
   p.down('F4');

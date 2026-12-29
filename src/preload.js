@@ -196,6 +196,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Called for every look at the picture; see readScreen() in screen.js for what is in it. */
   function saw(seen) {
     if (!active || outside || measuring || calibration) return;
+    if (layers().join() !== labelled) syncPrompts();              // a wheel is held open, and has its own keys
     const now = performance.now();
     sight.bars = seen.bars ?? sight.bars;                         // null: too dark to tell
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
@@ -1115,8 +1116,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const flash = (text) => showHud(text, { background: '#1c6b3c', hideAfter: 1800 });
 
   /** Keys to write over the pad's buttons that the game shows. */
+  let labelled = '';
   function syncPrompts() {
     if (isTester) return;
+    labelled = layers().join();
     if (!active || !promptMode || outside || calibration || measuring) {
       updatePrompts(null);
       return;
@@ -1128,22 +1131,26 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl',
     };
     const labelsOf = (from) => {
-      const labels = {};
-      for (const press of ['hold', 'tap']) {
-        for (const [code, command] of from.flatMap((layer) => [...tables[layer]])) {
-          const [button, ...more] = command[press] ?? [];
-          if (!button || more.length) continue;
-          labels[command.first ? 'first' : button] ??= names[code] ?? keyName(code);
+      const keys = new Map(), owner = {}, hold = {}, tap = {};
+      for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
+      for (const [code, [layer, command]] of keys) {
+        const name = names[code] ?? keyName(code);
+        // Pressing a button briefly can be another command than holding it, with a key of its own.
+        for (const [[button, ...more], into] of [[command.hold ?? [], hold], [command.tap ?? [], tap]]) {
+          // The keys of the whole stick, L, go together on one label.
+          if (!button || more.length || (button.startsWith('LS_') && name.length > 1)) continue;
+          const mark = command.first ? 'first' : button;
+          if ((owner[mark] ??= layer) === layer) into[mark] ??= name;
         }
       }
-      // L and R are the whole stick. The right one is the mouse, except where that moves something else.
-      const stick = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '');
-      if (stick.every((name) => name.length === 1)) labels.L = stick.join('');
+      const labels = { ...tap, ...hold, tap };
+      if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
+      // The right stick is the mouse, except where that moves something else.
       if (['foot', 'drive', 'fly'].includes(from.at(-1))) Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });
       return labels;
     };
     const labels = labelsOf(layers());
-    if (open === 'menu') labels.game = labelsOf(['foot']);
+    if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));
     updatePrompts(promptMode, labels);
   }
 

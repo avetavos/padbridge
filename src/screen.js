@@ -279,7 +279,8 @@ const PARTS = [
 
 /**
  * Makes the function that reads one frame. `job`: { width, height, known, wheel, prompts }. It calls
- * `follow` with the pad's buttons that were on screen before as soon as it knows where they are now.
+ * `follow` with the pad's buttons that were on screen before, `marks`, as soon as it knows where they are
+ * now. `about` is the kind of vehicle when the game shows its controls.
  */
 function createScan(parts, matcher) {
   const context = (width, height) => {
@@ -319,11 +320,20 @@ function createScan(parts, matcher) {
         const from = (at, size) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
         const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach)
           .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
-        if (hit) return { ...steady(hit, mark), times: mark.times + 1, missed: 0 };
+        if (hit) return { ...steady(hit, mark), ring: hit.ring ?? mark.ring, said: hit.said ?? mark.said, times: mark.times + 1, missed: 0 };
       }
       return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
     }).filter(({ missed }) => missed < 3);
-    if (found.length) follow([...corner, ...found.filter(({ times }) => times > 1)]);
+    // The page with the controls has View here, and over the controller what they are for: the width tells.
+    let about;
+    if (found.some(({ button, x, y }) => button === 'VIEW' && Math.hypot(x - 664, y - 176) < 4)) {
+      area.drawImage(frame, 1110 * u, 192 * v, 375 * u, 28.5 * v, 0, 0, 250, 19);
+      const { data } = area.getImageData(0, 0, 250, 19), lit = [];
+      for (let i = 0; i < 250 * 19; i++) if (data[4 * i + 1] > 190) lit.push(i % 250);
+      const wide = Math.max(...lit) - Math.min(...lit) + 1;
+      about = { 188: 'drive', 64: 'drive', 76: 'fly' }[[188, 64, 76].find((w) => Math.abs(wide - w) < 2)];    // land and water, bicycle, aircraft
+    }
+    if (found.length) follow({ marks: [...corner, ...found.filter(({ times }) => times > 1)], about });
 
     for (const { from: [x, y, w, h], to, exact } of parts) {
       paint.imageSmoothingEnabled = !exact;
@@ -376,6 +386,7 @@ function createScan(parts, matcher) {
         if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
       }
       seen.loose = marks.length > 0;
+      seen.about = about;
     }
     return seen;
   };
@@ -392,7 +403,7 @@ function createWorker(matcher) {
     ${findSlot}
     const scan = (${createScan})(${JSON.stringify(PARTS)}, ${matcher});
     self.onmessage = ({ data: { frame, job } }) => {
-      try { self.postMessage(scan(frame, job, (marks) => self.postMessage({ follow: marks }))); }
+      try { self.postMessage(scan(frame, job, (early) => self.postMessage({ early }))); }
       finally { frame.close(); }
     };
   `;
@@ -415,7 +426,7 @@ function createReader(matcher) {
       return await new Promise((resolve, reject) => {
         timer = setTimeout(() => { timedOut = true; reject(); }, 1000);
         worker.onerror = worker.onmessageerror = reject;
-        worker.onmessage = ({ data }) => (data.follow ? follow(data.follow) : resolve(data));
+        worker.onmessage = ({ data }) => (data.early ? follow(data.early) : resolve(data));
         worker.postMessage({ frame, job }, [frame]);
       });
     } catch {
@@ -459,15 +470,16 @@ function watchScreen(pad, playingVideo) {
     try {
       // The stream can change, or the player stop, during a read. An old picture is worse than none.
       const late = () => from !== video || from.videoWidth !== width || pad.watching() === null || performance.now() - now > 250;
-      const follow = (marks) => { if (mode === 'auto' && !late()) label(labels, from, marks); };
+      const follow = ({ marks, about }) => { if (mode === 'auto' && !late()) label(labels, from, marks, about); };
       const seen = await read(from, { width, height, known, wheel: pad.choosing(), prompts: true }, follow);
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
-      follow(seen.marks);
+      follow(seen);
       loose = mode === 'auto' && seen.loose;
       delete seen.at;
       delete seen.marks;
       delete seen.loose;
+      delete seen.about;
       pad.saw(seen);
     } catch {
       last = now + 1000;          // a protected stream can disallow reading
@@ -489,9 +501,10 @@ function watchScreen(pad, playingVideo) {
   }, 500);
 
   return (nextMode, nextLabels) => {
+    const goesOn = mode === 'auto' && nextMode === 'auto';
     mode = nextMode;
     labels = nextLabels;
-    label(mode === 'legend' ? labels : null);
+    if (!goesOn) label(mode === 'legend' ? labels : null);      // the next picture gets the new labels
   };
 }
 

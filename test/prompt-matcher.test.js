@@ -50,6 +50,26 @@ test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(matchPrompts(new Uint8ClampedArray(100 * 100 * 4).fill(90), 100, 100), []);
 });
 
+test('tells a button to hold from one to press', () => {
+  const W = 120, H = 60, d = Math.hypot;
+  /** An A at 80, 30, with what `ink(x, y)` gives around it. */
+  const see = (ink) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = x - 80, v = y - 30;
+      rgba.fill(d(u, v) < 9 ? (strokes.A(u, v) && Math.abs(v) < 4 ? 5 : 250) : ink(u, v) ?? 90, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    const [{ button, ring, said }] = matchPrompts(rgba, W, H);
+    return [button, ring, said];
+  };
+  assert.deepEqual(see(() => undefined), ['A', false, false]);
+  assert.deepEqual(see((u, v) => (d(u, v) < 15 ? (Math.abs(d(u, v) - 12.6) < 1.3 ? 140 : 20) : undefined)), ['A', true, false], 'a ring');
+  // The end of a word: how tall its last two letters are.
+  const word = (...tall) => (u, v) => ([[-18, -16], [-29, -27]].some(([from, to], i) => u >= from && u < to && v >= (tall[i] ? -7 : -3) && v < 6) ? 240 : undefined);
+  assert.deepEqual(see(word(true, true)), ['A', false, true], 'hold');
+  assert.deepEqual(see(word(false, false)), ['A', false, false], 'press');
+});
+
 test('finds the arrow that is meant, and the triggers', () => {
   const W = 100, H = 60;
   /** `ink(x, y)`: brightness around the middle, or undefined for what is behind. */
@@ -84,11 +104,13 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   t.after(() => { for (const name of Object.keys(page)) delete globalThis[name]; });
   const label = createLabels();
   const video = { videoWidth: 1920, videoHeight: 1080, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) };
-  const at = (button, x, y) => ({ button, x, y, size: 18, wide: 18 });
-  const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { A: 'Space', LB: 'Tab' } };
+  const at = (button, x, y, more) => ({ button, x, y, size: 18, wide: 18, ...more });
+  const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { foot: { A: 'Space', LB: 'Tab' }, drive: { A: 'Space', LB: 'Tab', RB: 'N', tap: { LB: 'R' } } } };
   const hits = [at('LB', 32, 62), at('RB', 680, 62), at('A', 900, 300), at('LB', 900, 340), at('RB', 900, 380), at('A', 1150, 691), at('B', 1244, 691)];
   label(labels, video, hits);
   assert.deepEqual(shown, ['Q', 'E', 'Space', 'Tab', '↵', '⌫'], 'and nothing where the game has no key for it');
+  label(labels, video, [...hits, at('LB', 900, 420, { ring: true }), at('LB', 900, 460, { said: true })], 'drive');
+  assert.deepEqual(shown, ['Q', 'E', 'Space', 'R', 'N', '↵', '⌫', 'Tab', 'Tab'], 'the keys of a car, and another one to hold than to press');
   label(labels, video, hits.slice(2));
   assert.deepEqual(shown, ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
 });

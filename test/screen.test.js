@@ -304,22 +304,22 @@ test('a stalled worker gets one fresh start before that', async (t) => {
 
 test('a button on something in the world is found and followed, and forgotten when it is gone', () => {
   // A canvas that only remembers which part of the picture it holds, and a matcher that looks there.
-  let source, target = null;
+  let source, target = null, heading = 0;
   const saved = globalThis.OffscreenCanvas;
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { Object.assign(this, { width, height }); }
     getContext() {
-      return { canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) };
+      return { canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
     }
   };
   const matcher = () => (data, w, h) => {
     const at = target && { x: target.x - source.x, y: target.y - source.y };
-    return at && at.x > 9 && at.y > 9 && at.x < w - 9 && at.y < h - 9 ? [{ button: 'Y', ...at, size: 18, wide: 18 }] : [];
+    return at && at.x > 9 && at.y > 9 && at.x < w - 9 && at.y < h - 9 ? [{ button: 'Y', size: 18, wide: 18, ...target, ...at }] : [];
   };
   try {
     const scan = createScan(PARTS, matcher);
     let followed;
-    const look = () => { followed = null; return scan({}, { width: 1920, height: 1080, prompts: true }, (marks) => { followed = marks; }); };
+    const look = () => { followed = null; return scan({}, { width: 1920, height: 1080, prompts: true }, ({ marks }) => { followed = marks; }); };
     const until = (times) => { let seen; for (let i = 0; i < times; i++) seen = look(); return seen; };
     target = { x: 500, y: 300 };
     assert.deepEqual(until(6).marks.map(({ x, y }) => [x, y]), [[500, 300]]);
@@ -340,5 +340,11 @@ test('a button on something in the world is found and followed, and forgotten wh
     assert.equal(seen.marks.length, 1);
     assert.equal(seen.marks[0].first, true);
     assert.equal(seen.hits[0].button, 'Y');
+    // The page with the controls always has View here. The heading over the controller says what they are for.
+    target = { x: 664, y: 176, button: 'VIEW' };
+    for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [80, undefined]]) {
+      heading = wide;
+      assert.equal(until(6).about, about, `a heading of ${wide}`);
+    }
   } finally { globalThis.OffscreenCanvas = saved; }
 });

@@ -2,8 +2,9 @@
 
 /**
  * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
- * its press, RY the right stick with arrows up and down. For pictures at 720p. Self-contained: it also runs
- * in a worker.
+ * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held, or
+ * writes "hold" in front of it: `ring` and `said`, undefined where that is outside the picture. For pictures
+ * at 720p. Self-contained: it also runs in a worker.
  */
 function createMatcher() {
   // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
@@ -193,6 +194,17 @@ function createMatcher() {
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
     }
+    function hold({ x, y, wide }) {
+      const around = ring.map(([dx, dy]) => [x + dx * 12.6, y + dy * 12.6, x + dx * 15, y + dy * 15])
+        .filter(([, , u, v]) => u >= 0 && v >= 0 && u < width - 1 && v < height - 1);
+      const brighter = around.filter(([a, b, u, v]) => sample(a, b) > sample(u, v) + 15).length;
+      // The l and the d of "hold" are the only tall letters this far apart.
+      const row = Math.round(y) - 5, end = Math.round(x - wide / 2) - 4;
+      const lit = (i) => gray(i, row) > gray(i, row - 4) + 40;
+      const run = (from, on) => { let i = from; while (from - i < 12 && lit(i) === on) i--; return from - i; };
+      const said = () => { const space = run(end, false), stem = run(end - space, true), gap = run(end - space - stem, false); return space < 7 && stem < 4 && gap > 7 && gap < 10; };
+      return { ring: around.length > 9 ? brighter > around.length * 0.85 : undefined, said: end >= 36 && row >= 4 ? said() : undefined };
+    }
     /** Of several matches in one place, keep the best. Buttons do not overlap. */
     function add(match) {
       const { x, y, size, wide, score } = match;
@@ -224,7 +236,7 @@ function createMatcher() {
         }
       }
     }
-    return matches.map(({ score, ...match }) => match);
+    return matches.map(({ score, ...match }) => ({ ...match, ...hold(match) }));
   }
   return matchPrompts;
 }
@@ -274,8 +286,8 @@ function createLabels() {
     previous = text;
   }
 
-  /** `hits` are places in a 720p picture. */
-  function draw(video, hits, labels) {
+  /** `hits` are places in a 720p picture. `about`: what the page of controls is about, see screen.js. */
+  function draw(video, hits, labels, about = 'foot') {
     const { videoWidth: w, videoHeight: h } = video;
     const rect = video.getBoundingClientRect();
     let sx = rect.width / w, sy = rect.height / h;
@@ -283,28 +295,28 @@ function createLabels() {
     if (fit === 'contain' || fit === 'cover') sx = sy = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
     const x0 = rect.left + (rect.width - w * sx) / 2;
     const y0 = rect.top + (rect.height - h * sy) / 2;
-    const keys = [];
+    const drawn = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
-    for (const { x, y, size, wide, button, first } of hits) {
-      const told = page && y > 90 && y < 660 && labels.game;
+    for (const { x, y, size, wide, button, first, ring, said } of hits) {
+      const keys = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js.
-      const name = told ? told[button] : (first && labels.first) || labels[button];
+      const name = (first && labels.first) || (!ring && !said && keys.tap?.[button]) || keys[button];
       if (!name) continue;
       const d = Math.max(17, Math.round((size + 4) * sy * h / 720));
       const least = Math.max(d, Math.round((wide + 4) * sx * w / 1280));
       const left = Math.round(x0 + (x + 0.5) * sx * w / 1280);
       const top = Math.round(y0 + (y + 0.5) * sy * h / 720 - d / 2);
-      keys.push({ left, top, d, least, name });
+      drawn.push({ left, top, d, least, name });
     }
-    const id = innerWidth + JSON.stringify(keys);
+    const id = innerWidth + JSON.stringify(drawn);
     if (previous === id) return;
     previous = id;
     // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
-    box.replaceChildren(...keys.map(({ left, top, d, least, name }) => {
+    box.replaceChildren(...drawn.map(({ left, top, d, least, name }) => {
       const key = document.createElement('kbd');
-      const font = Math.min(0.58, (/^[A-Z]{4}$/.test(name) ? 1.8 : name.length > 4 ? 2 : 2.3) / name.length) * d;
+      const font = Math.min(0.58, (/^[A-Z]{4}$/.test(name) ? 1.8 : /^[↑←↓→]{4}$/.test(name) ? 1.4 : name.length > 4 ? 2 : 2.3) / name.length) * d;
       key.style.cssText = `position:absolute;box-sizing:border-box;border-radius:${(d * 0.1).toFixed(1)}px;padding:0 ${name.length > 4 ? 1 : 2}px;white-space:nowrap;letter-spacing:${name.length > 4 ? -0.03 : 0}em;transform:translateX(-50%);` +
         'background:#f7f7f7;color:#111;box-shadow:0 0 0 1px #0008;' +
         `left:${left}px;top:${top}px;min-width:${least}px;height:${d}px;font:700 ${font.toFixed(1)}px/${d}px system-ui,sans-serif`;
@@ -316,7 +328,7 @@ function createLabels() {
     }));
   }
 
-  return (labels, video, hits) => {
+  return (labels, video, hits, about) => {
     if (!labels || hits?.length === 0) {
       if (!previous) return;
       previous = '';
@@ -325,7 +337,7 @@ function createLabels() {
       return;
     }
     mount();
-    if (hits) draw(video, hits, labels);
+    if (hits) draw(video, hits, labels, about);
     else legend(labels);
   };
 }
