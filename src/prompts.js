@@ -4,7 +4,8 @@
  * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
  * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held,
  * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
- * where that is outside the picture. For pictures at 720p. Self-contained: it also runs in a worker.
+ * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
+ * down, `down`, it can only be told by that. For pictures at 720p. Self-contained: it also runs in a worker.
  */
 function createMatcher() {
   // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
@@ -88,18 +89,22 @@ function createMatcher() {
     // Points that follow one another are far apart, so that a few of them are enough to rule a place out.
     const points = rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '.' ? [] : [{ x: x - from.x, y: y - from.y, want: level[c] }])))
       .map((p, i) => [(i * 0.618034) % 1, p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
-    const n = points.length, mean = points.reduce((sum, p) => sum + p.want, 0) / n;
+    const n = points.length;
+    const weigh = (levels) => {
+      const mean = levels.reduce((sum, level) => sum + level, 0) / n;
+      return { want: Float32Array.from(levels, (level) => level - mean), spread: Math.hypot(...levels.map((level) => level - mean)) };
+    };
     const reach = (side) => [Math.floor(1.12 * Math.min(...points.map((p) => p[side]))) - 2, Math.ceil(1.12 * Math.max(...points.map((p) => p[side]))) + 2];
     return {
-      button, n, across: reach('x'), down: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
+      button, n, across: reach('x'), along: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
       least: Float32Array.from(points, ({ want }) => 0.72 * want / base), most: Float32Array.from(points, ({ want }) => (want ? 1.35 * want : 0.45 * Math.max(base, 0.6)) / base),
-      want: Float32Array.from(points, ({ want }) => want - mean), spread: Math.sqrt(points.reduce((sum, p) => sum + (p.want - mean) ** 2, 0)),
+      up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
       x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
     };
   });
 
   // Green approximates luminance for gray buttons.
-  function matchPrompts(rgba, width, height) {
+  function matchPrompts(rgba, width, height, known = []) {
     const matches = [];
     const grey = new Uint8Array(width * height);
     for (let i = 0; i < grey.length; i++) grey[i] = rgba[4 * i + 1];
@@ -150,13 +155,34 @@ function createMatcher() {
       return true;
     }
 
+    /** How well a drawing fits from (left, top): the best of `best` and the places around it, `step` apart, in some sizes. */
+    function closer({ n, xs, ys }, { want, spread }, left, top, best, scales, step, reach = 1) {
+      const { dx: cx, dy: cy } = best;
+      for (const scale of scales) {
+        for (let dx = cx - reach * step; dx <= cx + reach * step; dx += step) {
+          for (let dy = cy - reach * step; dy <= cy + reach * step; dy += step) {
+            let sum = 0, squares = 0, dot = 0;
+            for (let j = 0; j < n; j++) {
+              const value = sample(left + dx + xs[j] * scale, top + dy + ys[j] * scale);
+              sum += value; squares += value * value; dot += value * want[j];
+            }
+            const score = dot / (spread * Math.sqrt(Math.max(1, squares - sum * sum / n)));     // 1: where it is all the same, rounding is not a fit
+            if (score > best.score) best = { score, scale, dx, dy };
+          }
+        }
+      }
+      return best;
+    }
+    const none = { score: 0, scale: 1, dx: 0, dy: 0 };
+
     /**
      * Whether one of the other buttons has its left edge here. Most places are ruled out by a few points,
      * give or take a pixel. For the rest, find the exact place and size.
      */
     function shape(left, top, light) {
-      for (const { button, n, across, down, xs, ys, least, most, want, spread, x, y, size, wide } of shapes) {
-        if (left + across[0] < 0 || left + across[1] >= width || top + down[0] < 0 || top + down[1] >= height) continue;
+      for (const drawing of shapes) {
+        const { button, n, across, along, xs, ys, least, most, up, x, y, size, wide } = drawing;
+        if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
         const at = top * width + left;
         let wrong = 0, i = 0;
         for (; i < n; i++) {
@@ -165,28 +191,10 @@ function createMatcher() {
           if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * 0.1) break;
         }
         if (i < n) continue;
-        let best = { score: 0, scale: 1, dx: 0, dy: 0 };
-        const near = (scales, step) => {
-          const { dx: cx, dy: cy } = best;
-          for (const scale of scales) {
-            for (const dx of [cx - step, cx, cx + step]) {
-              for (const dy of [cy - step, cy, cy + step]) {
-                let sum = 0, squares = 0, dot = 0;
-                for (let j = 0; j < n; j++) {
-                  const value = sample(left + dx + xs[j] * scale, top + dy + ys[j] * scale);
-                  sum += value; squares += value * value; dot += value * want[j];
-                }
-                const score = dot / (spread * Math.sqrt(squares - sum * sum / n));
-                if (score > best.score) best = { score, scale, dx, dy };
-              }
-            }
-          }
-        };
-        near([1.06], 1);
+        let best = closer(drawing, up, left, top, none, [1.06], 1);
         if (best.score < 0.6) continue;
-        near([0.96, 1, 1.12], 0.5);
-        near([best.scale], 0.5);
-        const { score, scale, dx, dy } = best;
+        best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5);
+        const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5);
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
         // The whole stick, R, is not unlike the one with arrows. And buttons have no colour, unlike a small square on a map.
         if (score < (button === 'RY' ? 0.9 : 0.77) || tint(middle) > 40) continue;
@@ -253,6 +261,18 @@ function createMatcher() {
         }
       }
     }
+    // While one of the others is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow
+    // is all white. That is too little to go by anywhere but where the button just was.
+    for (const { button, x, y, size, wide } of known) {
+      const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
+      if (!drawing || Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || Math.hypot(m.x - x, m.y - y) < 12)) continue;
+      const left = x - drawing.x * 0.86, top = y - drawing.y * 0.86;
+      let best = closer(drawing, drawing.down, left, top, none, [0.86], 2, 6);
+      best = closer(drawing, drawing.down, left, top, best, [0.84, 0.88, 0.92], 1);
+      best = closer(drawing, drawing.down, left, top, best, [best.scale], 0.5);
+      if (best.score < 0.65) continue;
+      matches.push({ button, x: left + best.dx + drawing.x * best.scale, y: top + best.dy + drawing.y * best.scale, size, wide, down: true });
+    }
     return matches.map(({ score, ...match }) => ({ ...match, dim: greyed(match), ...hold(match) }));
   }
   return matchPrompts;
@@ -267,6 +287,7 @@ function createLabels(file) {
   box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;color:white;' +
     'font:600 14px/1.3 system-ui,sans-serif;text-align:center;overflow:hidden';
   let previous = '', shown = [], down = new Set();
+  const lifted = new Map();                                   // when a key last came up
 
   // Read once. From then on every label is a copy, sharp at any size, and one that moves is not made again.
   const sheet = file && new DOMParser().parseFromString(file, 'image/svg+xml').documentElement;
@@ -308,9 +329,15 @@ function createLabels(file) {
     box.append(node);
     return { name, node, cap };
   }
-  /** A key goes in while the player presses it. The label of the whole stick, L, has four. */
-  function sink({ name, button, cap }) {
-    cap.style.scale = (button === 'L' ? [...name] : [name]).some((key) => down.has(key)) ? 0.84 : 1;
+  /**
+   * A key goes in while the player presses it, and when the game shows its button going in, `low`. But the
+   * picture of the player's own press comes late, and by then the key can be up again. The label of the
+   * whole stick, L, has four keys.
+   */
+  function sink({ name, button, cap, low }) {
+    const own = button === 'L' ? [...name] : [name], now = performance.now();
+    const echo = own.some((key) => now - lifted.get(key) < 400);
+    cap.style.scale = own.some((key) => down.has(key)) || (low && !echo) ? 0.84 : 1;
   }
 
   function mount() {
@@ -344,7 +371,7 @@ function createLabels(file) {
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
-    for (const { x, y, size, wide, button, first, ring, held = 0, said, dim = false } of hits) {
+    for (const { x, y, size, wide, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
       const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js.
       const name = (first && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
@@ -357,15 +384,15 @@ function createLabels(file) {
       const width = Math.round(Math.max(least, Math.min(least * 1.2, (picture(name)?.shape ?? 9) * height)));
       const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
       const top = Math.round(y0 + (y + 0.5) * unit - height / 2);
-      next.push({ name, button, left, top, width, height, edge, held, dim });
+      next.push({ name, button, left, top, width, height, edge, held, dim, low });
     }
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
     const free = shown;
-    shown = next.map(({ name, button, left, top, width, height, edge, held, dim }) => {
+    shown = next.map(({ name, button, left, top, width, height, edge, held, dim, low }) => {
       const at = free.findIndex((key) => key.name === name);
-      const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button };
+      const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button, low };
       Object.assign(key.node.style, {
         translate: `${left - edge}px ${top - edge}px`, width: `${width + 2 * edge}px`, height: `${height + 2 * edge}px`, padding: `${edge}px`,
         background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
@@ -394,7 +421,9 @@ function createLabels(file) {
   }
   /** `names`: the keys that are down now. */
   label.press = (names) => {
+    const now = performance.now(), before = down;
     down = new Set(names);
+    for (const key of before) if (!down.has(key)) lifted.set(key, now);
     shown.forEach(sink);
   };
   return label;

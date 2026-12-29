@@ -42,7 +42,7 @@ function before() {
   padPrompts.createLabels = (file) => {
     const label = createLabels(file);
     const heard = (labels, video, hits, about) => {
-      if (hits) live.marks.push([Math.round(performance.now()), hits.map(({ button, x, y, size, ring, held, said }) => ({ button, x, y, size, ring, held, said }))]);
+      if (hits) live.marks.push([Math.round(performance.now()), hits.map(({ button, x, y, size, dim, down, ring, held, said }) => ({ button, x, y, size, dim, down, ring, held, said }))]);
       if (live.marks.length > 40000) live.marks.splice(0, 10000);
       label(labels, video, hits, about);
     };

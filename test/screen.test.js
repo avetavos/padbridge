@@ -209,7 +209,7 @@ function watcher(t, blocked = false) {
   let closed = 0, now = 0;
   const video = { videoWidth: 1920, videoHeight: 1080, requestVideoFrameCallback: (fn) => { frames.push(fn); } };
   const s = { video, work, seen, reads, wait: 0, get closed() { return closed; } };
-  const pad = { watching: () => s.wait, choosing: () => false, saw: (result) => seen.push(result) };
+  const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], saw: (result) => seen.push(result) };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
     getContext() {
@@ -316,15 +316,16 @@ test('a button on something in the world is found and followed, and forgotten wh
       return { canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
     }
   };
-  const matcher = () => (data, w, h) => {
+  const matcher = () => (data, w, h, known = []) => {
     const at = target && { x: target.x - source.x, y: target.y - source.y };
     const room = at && Math.min(at.x, at.y, w - at.x, h - at.y);
+    if (target?.pale && !known.some(({ button, x, y }) => button === (target.button ?? 'Y') && Math.hypot(x - at.x, y - at.y) < 5)) return [];
     return room > 9 ? [{ button: 'Y', size: 18, wide: 18, ...target, ...at, ring: room > 15 }] : [];
   };
   try {
     const scan = createScan(PARTS, matcher);
     let followed;
-    const look = () => { followed = null; return scan({}, { width: 1920, height: 1080, prompts: true }, ({ marks }) => { followed = marks; }); };
+    const look = (down) => { followed = null; return scan({}, { width: 1920, height: 1080, prompts: true, down }, ({ marks }) => { followed = marks; }); };
     const until = (times) => { let seen; for (let i = 0; i < times; i++) seen = look(); return seen; };
     target = { x: 500, y: 300 };
     assert.deepEqual(until(6).marks.map(({ x, y }) => [x, y]), [[500, 300]]);
@@ -338,11 +339,27 @@ test('a button on something in the world is found and followed, and forgotten wh
     const { x } = target;
     target = { x: x + 0.6, y: target.y };
     assert.equal(look().marks[0].x, x, 'a label does not tremble');
+    target = { x, y: target.y, pale: true };
+    assert.equal(until(9).marks.length, 1, 'one that is down and only known to be there');
     target = null;
     assert.deepEqual(until(3).marks, []);
     target = { x: 1244, y: 691 };
     const seen = look();
     assert.equal(seen.marks.length, 1);
+    target = { x: 1244.4, y: 691, pale: true };
+    assert.equal(until(9).marks.length, 1, 'in the corner too');
+    for (const [size, down] of [[14.8, true], [14.8, true], [16.4, false], [18, false], [17, false]]) {
+      target = { x: 1244, y: 691, size };
+      const [mark] = look().marks;
+      assert.deepEqual([!!mark.down, mark.size], [down, down ? 18 : size], `a disc of ${size}, after one of 18, is down or not`);
+    }
+    target = { x: 1244, y: 691, size: 18 };
+    look();
+    // The name of who the player looks at comes with an LT that is down from the start.
+    target = { x: 1244, y: 690, button: 'LT', pale: true };
+    assert.deepEqual(look(['RT']).marks, []);
+    assert.equal(look(['LT']).marks.length, 1);
+    assert.equal(look([]).marks.length, 1, 'the picture is later than the key');
     assert.equal(seen.marks[0].first, true);
     assert.equal(seen.hits[0].button, 'Y');
     for (const [x, y] of [[1030, 600], [1036, 600], [1044, 600], [1050, 600], [1100, 470], [1100, 484], [1100, 490]]) {

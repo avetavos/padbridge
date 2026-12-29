@@ -88,10 +88,10 @@ test('tells a button to hold from one to press', () => {
 test('finds the arrow that is meant, and the triggers', () => {
   const W = 100, H = 60;
   /** `ink(x, y)`: brightness around the middle, or undefined for what is behind. */
-  const picture = (ink, behind) => {
+  const picture = (ink, behind, known) => {
     const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) rgba.fill(ink(x - 50, y - 30) ?? behind, 4 * (y * W + x), 4 * (y * W + x) + 3);
-    return matchPrompts(rgba, W, H);
+    return matchPrompts(rgba, W, H, known);
   };
   const inside = (x, y, r) => (Math.abs(x) <= 2 + r && Math.abs(y) <= 8 + r) || (Math.abs(y) <= 2 + r && Math.abs(x) <= 8 + r);
   const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2 };
@@ -108,6 +108,17 @@ test('finds the arrow that is meant, and the triggers', () => {
     const hits = picture((x, y) => (block(x, y, 0) ? (letters(x, y) ? 5 : 250) : block(x, y, 1) ? 5 : undefined), behind);
     assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
     assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
+    // While it is down the game draws it at 86%, without the outline, with pale letters, and an arrow all white.
+    const small = (ink) => (x, y) => ink(Math.round(x / 0.86), Math.round(y / 0.86));
+    for (const [button, ink] of [['LT', (x, y) => (block(x, y, 0) ? (letters(x, y) ? 165 : 250) : undefined)], ['UP', (x, y) => (inside(x, y, 0) ? 250 : undefined)]]) {
+      const known = [{ button, x: 47, y: 34, size: 17, wide: 17 }];
+      assert.deepEqual(picture(small(ink), behind), [], 'too little to go by');
+      const [hit, ...more] = picture(small(ink), behind, known);
+      assert.deepEqual([hit?.button, hit?.down, hit?.size, more.length], [button, true, 17, 0], `${button} was here, on ${behind}`);
+      assert.ok(Math.hypot(hit.x - 50, hit.y - 30) <= 1.5, `${button} at ${hit.x}, ${hit.y}`);
+      assert.deepEqual(picture(() => undefined, behind, known), [], 'gone');
+      assert.deepEqual(picture((x) => (x > 0 ? 250 : undefined), behind, known), [], 'something else that is bright');
+    }
   }
 });
 
@@ -141,6 +152,12 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   assert.deepEqual(inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent), ['E', 'Tab', 'Tab'], 'the keys that are down');
   label.press([]);
   assert.ok(inOrder().every(({ children: [cap] }) => cap.style.scale === 1));
+  const low = () => inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent);
+  label(labels, video, hits.map((hit) => ({ ...hit, down: hit.y > 600 })));
+  assert.deepEqual(low(), ['↵', '⌫'], 'the game shows how to press them');
+  label.press(['⌫']);
+  label.press([]);
+  assert.deepEqual(low(), ['↵'], 'the picture of a press comes late, when the key is already up');
   label(labels, video, hits);
   const dimmed = () => inOrder().filter(({ style }) => style.filter?.startsWith('brightness')).map(({ children: [cap] }) => cap.textContent);
   assert.deepEqual(dimmed(), []);

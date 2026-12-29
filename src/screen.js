@@ -291,7 +291,8 @@ const PARTS = [
 ];
 
 /**
- * Makes the function that reads one frame. `job`: { width, height, known, wheel, prompts }. It calls
+ * Makes the function that reads one frame. `job`: { width, height, known, wheel, down, prompts }, where `down`
+ * are the pad's buttons that are pressed. It calls
  * `follow` with the pad's buttons that were on screen before, `marks`, as soon as it knows where they are
  * now. `about` is the kind of vehicle when the game shows its controls.
  */
@@ -308,12 +309,14 @@ function createScan(parts, matcher) {
   const matchPrompts = matcher();
   let whole, wheel, area, corner = [], marks = [], band = 0;
   const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-  /** What has not really moved stays exactly where it was. */
-  const steady = (hit, old) => (old && apart(hit, old) < 1 ? { ...hit, x: old.x, y: old.y } : hit);
+  /** What has not really moved stays exactly where it was. A disc that is down is smaller, all at once: its label is not. */
+  const steady = (hit, old) => (old ? {
+    ...hit, ...(apart(hit, old) < 1 && { x: old.x, y: old.y }), ...(hit.size < old.size * 0.9 && { size: old.size, wide: old.wide, down: true }),
+  } : hit);
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
-  return (video, { width, height, known, wheel: wantWheel, prompts }, follow) => {
+  return (video, { width, height, known, wheel: wantWheel, down = [], prompts }, follow) => {
     const u = width / 1920, v = height / 1080;
     // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
     if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
@@ -321,19 +324,20 @@ function createScan(parts, matcher) {
     const frame = whole.canvas;
 
     /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
-    const search = (x, y, w, h) => {
+    const search = (x, y, w, h, known = []) => {
       area ??= context(1280, 256);
       area.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
-      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h).map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
+      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y })))
+        .map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
     };
     // Some move with what they belong to, and their labels have to keep up. So they come before everything
     // else: close to where they were, then further around.
     const found = marks.map((mark) => {
       for (const reach of [24, 72]) {
         const from = (at, size) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
-        const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach)
+        const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach, [mark])
           .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
-        if (hit) return { ...mark, ...steady(hit, mark), times: mark.times + 1, missed: 0 };
+        if (hit) return { ...steady(hit, mark), times: mark.times + 1, missed: 0 };
       }
       return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
     }).filter(({ missed }) => missed < 3);
@@ -382,8 +386,10 @@ function createScan(parts, matcher) {
     }
     if (prompts) {
       // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
-      corner = search(988, 464, 292, 256).filter(({ x, y }) => x >= 1040 && y >= 480)
-        .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 1)))
+      // The last line can name what a button is held for, and shows it held from the start.
+      const held = down.map((button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 }));
+      corner = search(988, 464, 292, 256, [...corner, ...held]).filter(({ x, y }) => x >= 1040 && y >= 480)
+        .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 3)))
         .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
       seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
       if (seen.hits[0]) seen.hits[0].first = true;
@@ -487,7 +493,7 @@ function watchScreen(pad, playingVideo, keys) {
       // The stream can change, or the player stop, during a read. An old picture is worse than none.
       const late = () => from !== video || from.videoWidth !== width || pad.watching() === null || performance.now() - now > 250;
       const follow = ({ marks, about }) => { if (mode === 'auto' && !late()) label(labels, from, marks, about); };
-      const seen = await read(from, { width, height, known, wheel: pad.choosing(), prompts: true }, follow);
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true }, follow);
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
       follow(seen);

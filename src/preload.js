@@ -749,6 +749,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return role === 'look' ? mouseStick(now, aiming()) : [0, 0];
   }
 
+  let pressed = new Set();         // the buttons of the last snapshot
   // A fresh snapshot each time, as Chrome does, so callers can diff old vs new.
   function snapshot(index) {
     const now = performance.now();
@@ -777,6 +778,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       const keys = keyStick(on, 'RS');
       if (keys[0] || keys[1]) right = keys;
     }
+    pressed = on;
     const pad = Object.create(Gamepad.prototype);
     function field(key, value) {
       Object.defineProperty(pad, key, { value, enumerable: true });
@@ -1536,6 +1538,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     saw,
     /** Whether the weapon wheel is, or should be, open. */
     choosing: () => !!wheel || holding(({ opens }) => opens === 'weapons') || macros[0]?.steps.some(([, , scene]) => scene === 'weapons'),
+    pressing: () => [...pressed],
     measuring: () => !!measuring,
     /** Hold the right stick and buttons; without arguments, the mouse path is in control. */
     hold: (x, y = 0, buttons = []) => { if (measuring) measuring = x === undefined ? {} : { x, y, buttons }; },
