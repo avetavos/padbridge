@@ -482,6 +482,9 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   p.down('F3');
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
   const { foot, drive, fly } = p.prompts.labels.game;
+  assert.equal(drive.LB, 'Tab', 'opens the weapon wheel in a vehicle too');
+  assert.equal(drive.tap.LB, undefined, 'the text "Hold LB" cannot be told from "Press LB", and Tab does both');
+  assert.equal(drive.tap.B, 'H', 'a short press of X would not be one: it ducks');
   assert.deepEqual([foot.A, foot.DOWN, foot.R, foot.L], ['Space', 'Z', 'เมาส์', 'WASD'], 'for the pages that tell how to play');
   assert.deepEqual([drive.RT, drive.LT, drive.RB, drive.L, fly.X, fly.L], ['W', 'S', 'M1', 'AD', 'A', '↑←↓→']);
   assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', 'Q', '←', 'Alt', 'G'], 'holding and pressing are two commands');
