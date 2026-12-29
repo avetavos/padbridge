@@ -615,6 +615,22 @@ test('steering rolls over quickly on wheels, and at once on foot', async () => {
   world.wait(160);
   assert.equal(world.pad().axes[0], 1);
 });
+test('steering can go to full lock at once instead, and ] changes that while driving', async () => {
+  const world = await makeWorld({ steerAtOnce: true });
+  world.tap('F1');
+  world.wait(100);
+  world.down('KeyD');
+  assert.equal(world.pad().axes[0], 1, 'full lock at the first read');
+  world.wait(100);
+  world.up('KeyD');
+  assert.equal(world.pad().axes[0], 0, 'and straight again as soon as the key is up');
+  world.tap('BracketRight');
+  world.wait(100);
+  world.down('KeyD');
+  world.wait(8);
+  const first = world.pad().axes[0];
+  assert.ok(first >= 0.25 && first < 0.4, `rolls over again: ${first}`);
+});
 test('holding T keeps the right stick where the mouse pushed it', async () => {
   const world = await makeWorld();
   world.down('KeyT');

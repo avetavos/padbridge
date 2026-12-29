@@ -741,7 +741,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
 
   /**
    * Movement keys are all or nothing. On foot that is what we want, but a vehicle would jerk
-   * from lock to lock, so there the stick rolls over quickly instead of jumping.
+   * from lock to lock, so there the stick rolls over quickly instead of jumping. Other programs for
+   * this game jump: `steerAtOnce` does the same, to compare the two while driving.
    */
   function moveStick(now, on, role) {
     const target = keyStick(on, 'LS');
@@ -757,7 +758,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const elapsed = Math.min(now - steering.at, 50);
     steering.at = now;
     const roll = (value, goal) => {
-      if (place === 'foot' || outside || (open && open !== 'phone')) return goal;
+      if (place === 'foot' || outside || (open && open !== 'phone') || profile.mouse.steerAtOnce) return goal;
       if (goal && value / goal < STEER_START) return goal * STEER_START;     // react at once
       const step = elapsed / (goal ? STEER_IN_MS : STEER_OUT_MS);
       return value < goal ? Math.min(goal, value + step) : Math.max(goal, value - step);
@@ -1064,6 +1065,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       turning.reset();
       resetLook();
       flash(profile.mouse.vodka ? 'เมาส์แบบ VODKA' : 'เมาส์แบบ PadBridge');
+    }
+    if (action === 'STEER_MODE') {
+      profile.mouse.steerAtOnce = !profile.mouse.steerAtOnce;
+      flash(profile.mouse.steerAtOnce ? 'พวงมาลัยหักสุดทันที' : 'พวงมาลัยค่อยๆ หัก');
     }
     if (action === 'OVERLAY') toggleOverlay();
     if (action === 'STATS') { showStats = (showStats + 1) % 3; syncStats(); }

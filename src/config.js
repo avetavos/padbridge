@@ -23,6 +23,7 @@ const APP_ACTIONS = [
   { id: 'STATS', label: 'แสดง / ซ่อน ping และสถานะเกม', keys: ['F6'] },
   { id: 'CALIBRATE', label: 'วัดความเร็วกล้อง', keys: ['F7'] },
   { id: 'LOOK_MODE', label: 'สลับวิธีหมุนกล้องด้วยเมาส์', keys: ['F12'] },
+  { id: 'STEER_MODE', label: 'สลับพวงมาลัย: หักสุดทันที / ค่อยๆ หัก', keys: ['BracketRight'] },
 ];
 
 /**
@@ -320,7 +321,7 @@ const LAYERS = Object.keys(COMMANDS);
 // Curve Standard and right deadzone 0. In-game calibration replaces them with the player's own, but
 // for `verticalTurn`: up and down are always that much slower than sideways.
 const MOUSE = {
-  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, driveScale: 1, flyScale: 1, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false, vodka: false,
+  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, driveScale: 1, flyScale: 1, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false, vodka: false, steerAtOnce: false,
   autoBreakIn: false, hudOCR: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 148, verticalTurn: 0.65, fps: 30, calibrated: false,
 };
@@ -380,7 +381,7 @@ function sanitizeProfile(input) {
     if (['verticalTurn', 'adsTurn'].includes(key) && rev < REV) continue;   // used to be measured, badly
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
-  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'vodka', 'autoBreakIn', 'hudOCR']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
+  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'vodka', 'steerAtOnce', 'autoBreakIn', 'hudOCR']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse };
 }
