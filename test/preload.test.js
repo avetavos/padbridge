@@ -348,6 +348,7 @@ test('the key map shows the keys as the labels over the game do', () => {
   };
   p.down('Backquote');
   assert.equal(rows['เดินหน้า'], '[W]');
+  assert.equal(rows['เมนูของเกม หรือย้อนกลับ'], '[Esc]', 'which is no key of a command');
   assert.equal(rows['เข้าที่กำบัง / ดำน้ำ'], '[Q] [M5]');
   assert.equal(rows['วิ่ง'], '[Shift]', 'the left and the right one do the same');
   const profile = sanitize().profiles.gta6;

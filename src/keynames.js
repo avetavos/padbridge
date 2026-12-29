@@ -6,7 +6,7 @@ const FULL = {
   WheelUp: 'ล้อขึ้น', WheelDown: 'ล้อลง',
   ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
   ShiftLeft: 'Shift ซ้าย', ShiftRight: 'Shift ขวา', ControlLeft: 'Ctrl ซ้าย', ControlRight: 'Ctrl ขวา',
-  CapsLock: 'Caps Lock', AltLeft: 'Alt ซ้าย', AltRight: 'Alt ขวา',
+  Escape: 'Esc', CapsLock: 'Caps Lock', AltLeft: 'Alt ซ้าย', AltRight: 'Alt ขวา',
   Backslash: '\\', Slash: '/', Period: '.', Comma: ',', Semicolon: ';', Quote: "'", Backquote: '`',
   BracketLeft: '[', BracketRight: ']', Minus: '-', Equal: '=',
 };

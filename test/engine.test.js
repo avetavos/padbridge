@@ -270,6 +270,19 @@ test('menus get menu keys the moment they show, and the game its own when they a
   game.wait(800);
   assert.equal(game.screen, 'pause');
 });
+test('only Escape leaves the map, so a stray click does not', async () => {
+  const { world, game } = await play();
+  game.tap('KeyM');
+  game.wait(2500);
+  world.fire('mousedown', { button: 2 }); game.wait(60); world.fire('mouseup', { button: 2 });
+  for (const key of ['Backspace', 'KeyM', 'KeyP']) game.tap(key);
+  game.wait(800);
+  assert.equal(game.screen, 'map');
+  assert.equal(world.labels.B, 'Esc', 'on the EXIT of the game');
+  world.escape();
+  game.wait(500);
+  assert.equal(game.screen, 'pause');
+});
 test('the map moves as far as the mouse, over short ways too', async () => {
   for (const [speed, ms] of [[100, 800], [400, 800], [800, 500], [347, 300], [700, 300]]) {
     const { world, game } = await play();
@@ -329,10 +342,6 @@ test('M opens the map, however long the pause menu takes, and W moves it', async
   world.down('KeyW');
   assert.deepEqual(world.using(), ['LY']);
   world.up('KeyW');
-  game.tap('KeyM');
-  game.wait(400);
-  assert.equal(game.screen, null);
-  assert.equal(game.keys(), 'foot');
 });
 test('the phone leaves the player walking', async () => {
   const { world, game } = await play();

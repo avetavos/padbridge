@@ -865,6 +865,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     used.key = now;
     if (open) startClosing(now);
     cached = null;
+    showPresses('Escape');
   });
 
   // ── Input ──
@@ -1165,6 +1166,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return labels;
     };
     const labels = labelsOf(layers());
+    labels[open ? 'B' : 'MENU'] ??= pictureOf('Escape');           // it always does that; see onEscape()
     if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));
     updatePrompts(promptMode, labels);
   }
@@ -1220,7 +1222,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         list(title, commands.map((command) => ({ codes: profile.keys[layer][command.id], label: command.label, command })));
       }
     }
-    list('โปรแกรม', assets.appActions.map(({ id, label }) => ({ codes: profile.app[id], label })));
+    list('โปรแกรม', [{ codes: ['Escape'], label: 'เมนูของเกม หรือย้อนกลับ' }, ...assets.appActions.map(({ id, label }) => ({ codes: profile.app[id], label }))]);
     overlay.root.replaceChildren(page);
   }
   let overlayLayers = '';
