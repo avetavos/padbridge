@@ -48,6 +48,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const scenes = { menu: 'MENU', map: 'MENU', scan: 'VEHICLE_SCAN', locked: 'VEHICLE_SCAN',
     wasted: 'WASTED', busted: 'BUSTED' };
   let recognized = null, presence = null;
+  let shadowLabel = assets.shadow;
   let watchingMenu = false;
   let rumbleCount = 0;
   let active = false;
@@ -1415,7 +1416,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       }
     }
     const [state, confidence, reason] = result;
-    return { state, confidence, reason, layer, rumbleCount, text: freshText(now),
+    return { state, confidence, reason, layer, wHeld: !!shadowLabel && held.has('KeyW'), rumbleCount, text: freshText(now),
       region: presence && now - presence.at < 45000 ? presence.region : null };
   }
   function stateDetails() {
@@ -1438,6 +1439,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (text?.action || text?.vehicle) details.push(text.action || text.vehicle);
     }
     if (region) details.push('Xbox · ' + region);
+    if (shadowLabel) details.push(shadowLabel);
     return `${state} · ${levels[confidence]} · ${reasons[reason]} · คำสั่งสั่น ${rumbleCount}` +
       (details.length ? '\n' + details.join('   ') : '');
   }
@@ -1483,6 +1485,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     /** Whether to look for signs of a vehicle now, and what was seen. */
     watching: () => active && !blurred && !measuring && !calibration && !pointerMode,
     saw, gameState,
+    stopShadow: () => { shadowLabel = null; },
     presence: (region) => {
       if (!active || blurred) return;
       presence = region ? { at: performance.now(), region } : null;
@@ -1938,7 +1941,12 @@ if (isXbox && globalThis.startPadScanner) {
     layout: overlayAssets.ocrLayout,
     read: (pixels) => ipcRenderer.invoke('game:ocr', pixels),
   };
-  globalThis.updatePadPrompts = globalThis.startPadScanner(pad, findHud, playingVideo, recognition);
+  const shadow = overlayAssets.shadow && (async (pixels, baseline, stream) => {
+    const keep = await ipcRenderer.invoke('game:shadow', pixels, baseline, stream).catch(() => false);
+    if (keep === false) pad.stopShadow();
+    return keep;
+  });
+  globalThis.updatePadPrompts = globalThis.startPadScanner(pad, findHud, playingVideo, recognition, shadow);
   if (overlayAssets.presence) ipcRenderer.on('game:presence', (_e, region) => pad.presence(region));
 }
 

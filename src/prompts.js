@@ -152,8 +152,8 @@ function createScan(findHud) {
     return canvas.getContext('2d', { willReadFrequently: true });
   }
 
-  let hud, grey, icons, centre, text;
-  return (frame, { width, height, known, prompts, breakIn, ocr }) => {
+  let hud, grey, icons, centre, text, scene;
+  return (frame, { width, height, known, prompts, breakIn, ocr, shadow }) => {
     let seen, hits, pixels;
     if (known) {
       hud ??= context(640, 400);
@@ -195,7 +195,16 @@ function createScan(findHud) {
       }
       pixels = text.getImageData(0, 0, ocr.width, ocr.height).data;
     }
-    return { seen, hits, pixels };
+    const result = { seen, hits, pixels };
+    if (shadow && !seen.unusable) {
+      // Reuse the exact decoded frame behind the HUD decision.
+      try {
+        scene ??= context(512, 288);
+        scene.drawImage(frame, 0, 0, 512, 288);
+        result.shadowPixels = scene.getImageData(0, 0, 512, 288).data;
+      } catch { /* An optional read must never discard the HUD scan. */ }
+    }
+    return result;
   };
 }
 
@@ -211,7 +220,9 @@ function createWorker(findHud) {
     self.onmessage = ({ data: { frame, job } }) => {
       try {
         const result = scan(frame, job);
-        self.postMessage(result, result.pixels ? [result.pixels.buffer] : []);
+        const transfer = result.pixels ? [result.pixels.buffer] : [];
+        if (result.shadowPixels) transfer.push(result.shadowPixels.buffer);
+        self.postMessage(result, transfer);
       }
       finally { frame.close(); }
     };
@@ -337,9 +348,45 @@ function createOverlay() {
   };
 }
 
-function startPadScanner(pad, findHud, playingVideo, recognition) {
+// Observe ambiguous vehicle changes and briefly sample how they resolve.
+// The only response used here is whether to stop sampling. Model output
+// cannot reach the page, the state estimator or the controller.
+function createShadowSampler(pad, report) {
+  let pending = false, next = 0, followUntil = -Infinity;
+  const uncertain = (state) => state === 'UNKNOWN' || state === 'ENTERING_VEHICLE' || state === 'EXITING_VEHICLE';
+  const stable = (state) => state === 'ON_FOOT' || state === 'IN_VEHICLE' || state === 'FLYING';
+  function prepare(sampled, sameStream) {
+    if (!sameStream) followUntil = -Infinity;
+    if (!report || pending || sampled < next) return;
+    const { state, reason, wHeld } = pad.gameState();
+    // The Xbox dashboard and a newly connected stream also look unknown.
+    // Wait for movement or a game cue before sending any frame.
+    if (state === 'UNKNOWN' && (reason === 'stale' || (reason === 'initial' && !wHeld))) return;
+    if (uncertain(state)) followUntil = sampled + 1200;
+    else if (sampled > followUntil || !stable(state)) return;
+    next = sampled + 500;
+    return { wHeld };
+  }
+  async function submit(pixels, { wHeld }, stream) {
+    pending = true;
+    try {
+      // Compare against the decision AFTER this HUD scan, with W at capture.
+      const { state, layer, reason } = pad.gameState();
+      if (!uncertain(state) && !stable(state)) return;
+      if (await report(pixels, { state, layer, reason, wHeld }, stream) === false) report = null;
+    } catch {
+      report = null;
+    } finally {
+      pending = false;
+    }
+  }
+  return { prepare, submit };
+}
+
+function startPadScanner(pad, findHud, playingVideo, recognition, reportShadow) {
   const read = createReader(findHud);
   const render = createOverlay();
+  const shadow = reportShadow && createShadowSampler(pad, reportShadow);
   let known = { x: 33, y: 204, w: 300, h: 167 }; // default map
   let state, timer, lastFrame, busy = false;
   let reading = false, text, nextRead = 0, stream = 0;
@@ -394,8 +441,12 @@ function startPadScanner(pad, findHud, playingVideo, recognition) {
       if (!sameStream) { stream++; text = null; }
       const breakIn = fresh && current.autoBreakIn;
       const ocr = fresh && current.hudOCR && !reading && sampled >= nextRead ? recognition?.layout : null;
+      // Only consider MediaStream video, never a page's normal media files.
+      const sample = fresh && shadow && srcObject?.active && srcObject.getVideoTracks?.().length &&
+        shadow.prepare(sampled, sameStream);
       const result = await read(video, {
         width, height, known: fresh ? known : null, prompts: prompts || (fresh && current.watchMenu), breakIn, ocr,
+        shadow: !!sample,
       });
       // A lock, layer, binding or stream can change during a scan.
       if (current !== state) return;
@@ -417,6 +468,7 @@ function startPadScanner(pad, findHud, playingVideo, recognition) {
         lastFrame = { video, srcObject, currentSrc, width, height, frame, visible: seen.breakIn };
         pad.saw({ ...seen, sampled, newStream: !sameStream });
         if (result.pixels && current === state) readText(result.pixels, current, sampled, stream);
+        if (result.shadowPixels && srcObject.active && current === state) shadow.submit(result.shadowPixels, sample, stream);
       }
     } catch {
       // A protected stream can also disallow canvas readback.
