@@ -185,7 +185,8 @@ const COMMANDS = {
         cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['Tab', 'KeyF'], { hold: ['Y'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
         cmd('PAGE_UP', 'LT', ['PageUp'], { hold: ['LT'] }), cmd('PAGE_DOWN', 'RT', ['PageDown'], { hold: ['RT'] }),
-        cmd('LS', 'กดก้านซ้าย', SHIFT, { hold: ['LS'] }), cmd('RS', 'กดก้านขวา', CTRL, { hold: ['RS'] }),
+        // As on the map, which has lists over it with the same two commands.
+        cmd('LS', 'กดก้านซ้าย', ['KeyC', ...SHIFT], { hold: ['LS'] }), cmd('RS', 'กดก้านขวา', ['KeyV', ...CTRL], { hold: ['RS'] }),
         cmd('STICK', 'เลื่อนด้วยก้านขวา', ['KeyT'], { stick: true }),
         cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9', 'Home'], { hold: ['GUIDE'] }),
       ],

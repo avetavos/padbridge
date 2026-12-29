@@ -198,7 +198,7 @@ function findHud(grey, known) {
 
 /**
  * Everything that has to be closed again (pause menu, map, phone, lists) says so in the same spot:
- * "BACK" or "EXIT" and a round B. `grey` is 50 x 16 values, half size, from x 1782, y 1022.
+ * "BACK", "EXIT" or "CLOSE MENU" (a list over the map) and a round B. `grey` is 50 x 16 values, half size, from x 1782, y 1022.
  */
 function findExit(grey) {
   // Rows 1-14, columns 3-49.
@@ -230,8 +230,21 @@ function findExit(grey) {
     '-#####-##--##-####.-##.-##-',
     '..--------.----------.-----',
   ];
+  const MENU = [
+    '-...-----------.----------.',
+    '#-...#-.####-#..-#.-##-.#.-',
+    '#.--##-.####-##--#.-##-.#.-',
+    '##.###-.#.---##.-#.-##-.#.-',
+    '######-.###.-###.#.-##-.#.-',
+    '#.#.##-.###.-#####.-##-.#.-',
+    '#..-##-.#.---##.##.-##-.#.-',
+    '#.--##-.#.---##-##.-##-.#.-',
+    '#..-##-.#...-##-.#.-##..#.-',
+    '#..-##-.####-##--..-.####-.',
+    '.-.--.--...--..-.--.--..-..',
+  ];
   const like = (rows, y, part) => likeness(grey, 50, rows, 3, y, part);
-  return Math.max(like(EXIT, 1, { to: 30 }), like(BACK, 2)) > 0.72 && like(EXIT, 1, { from: 33 }) > 0.6;
+  return Math.max(like(EXIT, 1, { to: 30 }), like(BACK, 2), like(MENU, 2)) > 0.72 && like(EXIT, 1, { from: 33 }) > 0.6;
 }
 
 /**
