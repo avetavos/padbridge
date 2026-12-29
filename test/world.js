@@ -51,8 +51,8 @@ async function makeWorld(mouse = {}) {
   };
   const install = new Function(...Object.keys(globals), `return (${load('installVirtualPad')})`)(...Object.values(globals));
   const nothing = () => {};
-  let escape;
-  const api = install(profile, nothing, false, nothing, nothing, (fn) => { escape = fn; }, assets, nothing);
+  let escape, labels;
+  const api = install(profile, nothing, false, nothing, nothing, (fn) => { escape = fn; }, assets, nothing, (mode, next) => { labels = next; });
   new window.RTCPeerConnection().createDataChannel('message');
 
   const world = {
@@ -60,6 +60,8 @@ async function makeWorld(mouse = {}) {
     escape: () => escape(),
     /** The console says which title is in front. */
     message: (title) => hear({ data: JSON.stringify({ target: '/streaming/properties/titleinfo', content: JSON.stringify(title) }) }),
+    /** The names on the labels, by pad button. */
+    get labels() { return labels; },
     get now() { return now; },
     advance(ms) { now += ms; }, // advance the clock without reading the pad
     pad: () => navigator.getGamepads().find(Boolean),
