@@ -38,6 +38,7 @@ function before() {
     const start = performance.now();
     try { return await read(...args); } finally { live.times.push(performance.now() - start); }
   };
+  window.addEventListener('wheel', ({ deltaY, deltaMode }) => live.note('wheel', `${deltaY} ${deltaMode}`), { capture: true, passive: true });
   const { padPrompts, watchScreen } = globalThis, { createLabels } = padPrompts;
   padPrompts.createLabels = (file) => {
     const label = createLabels(file);

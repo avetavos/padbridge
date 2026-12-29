@@ -967,11 +967,17 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     else if (!ms) setHeld(code, hold === does.hold ? command : { ...command, hold }, now);
     else if (hold) {
       // Notches of the wheel come faster than the game can tell presses apart: one step each in a
-      // list, and a longer press for anything that runs while it is pressed.
+      // list, and a longer press for anything that runs while it is pressed. No more than three wait.
+      // A notch back takes away a step that still waits, and ends the press: it has to work at once.
       ms = Math.max(ms, command.least ?? 0);
+      const back = commandFor({ WheelUp: 'WheelDown', WheelDown: 'WheelUp' }[code]);
+      if (back) taps = taps.filter((tap) => tap.command !== back);
       const last = taps.find((tap) => tap.command === command);
-      if (/^(UP|DOWN|LEFT|RIGHT)$/.test(hold[0])) { if (steps.length < 5) steps.push({ button: hold[0] }); }
-      else if (last) last.until += ms;
+      if (/^(UP|DOWN|LEFT|RIGHT)$/.test(hold[0])) {
+        const undone = steps.findLastIndex(({ button, start }) => !start && back?.hold?.includes(button));
+        if (undone >= 0) steps.splice(undone, 1);
+        else if (steps.length < 3) steps.push({ button: hold[0] });
+      } else if (last) last.until = Math.min(last.until + ms, now + 3 * ms);
       else taps.push({ command, buttons: hold, until: now + ms });
     }
     cached = null;

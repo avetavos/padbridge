@@ -283,6 +283,36 @@ test('only Escape leaves the map, so a stray click does not', async () => {
   game.wait(500);
   assert.equal(game.screen, 'pause');
 });
+test('the wheel stops soon after the last notch, and turns back at once', async () => {
+  const { world, game } = await play();
+  const notches = (n, deltaY, ms = 0) => { for (let i = 0; i < n; i++) { world.fire('wheel', { deltaY }); game.wait(ms); } };
+  game.tap('KeyM');
+  game.wait(2500);
+  notches(12, -100, 20);
+  assert.deepEqual(world.using(), ['RT'], 'zooms in');
+  game.wait(450);
+  assert.deepEqual(world.using(), [], 'for no more than three notches');
+  notches(12, -100, 20);
+  notches(1, 100);
+  assert.deepEqual(world.using(), ['LT'], 'zooms out, and no longer in');
+  world.escape();
+  game.wait(1500);
+  assert.equal(game.keys(), 'menu');
+  game.done.length = 0;
+  notches(12, 100);
+  game.wait(1000);
+  assert.deepEqual(game.done, ['DOWN', 'DOWN', 'DOWN']);
+  game.done.length = 0;
+  notches(3, 100);
+  notches(1, -100);
+  game.wait(1000);
+  assert.deepEqual(game.done, ['DOWN', 'DOWN'], 'a notch back takes away one that still waits');
+  game.done.length = 0;
+  notches(12, 100);
+  notches(5, -100);
+  game.wait(1000);
+  assert.deepEqual(game.done, ['UP', 'UP']);
+});
 test('between the map and the pause menu the keys of the game do not come up', async () => {
   const { world, game } = await play();
   game.tap('KeyM');
