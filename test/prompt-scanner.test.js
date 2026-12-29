@@ -41,11 +41,12 @@ function lockHud({ track = true, marker = true, ink = true, offset = 0 } = {}) {
 }
 
 // Run the generated worker on demand so a binding or stream can change mid-scan.
-function scanner(t, blocked = false, recognition) {
+function scanner(t, blocked = false, recognition, reportShadow) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const work = [], seen = [], reads = [];
   const video = { videoWidth: 1920, videoHeight: 1080, readyState: 4, srcObject: {}, currentTime: 0 };
-  const clock = recognition ? { now: () => video.currentTime * 1000 } : performance;
+  if (reportShadow) Object.assign(video.srcObject, { active: true, getVideoTracks: () => [{}] });
+  const clock = recognition || reportShadow ? { now: () => video.currentTime * 1000 } : performance;
   const pad = { watching: () => true, saw: (result) => seen.push(result.map) };
   let closed = 0;
   class OffscreenCanvas {
@@ -55,6 +56,7 @@ function scanner(t, blocked = false, recognition) {
         drawImage(frame, ...args) { if (args[6] === 96) video.crop = args; },
         getImageData(x, y, w, h) {
           reads.push(w);
+          if (w === 512 && video.blockShadow) throw new Error('scene read failed');
           if (w === 96) return { data: video.centre };
           if (w === 240 && video.icons) return { data: video.icons };
           return { data: new Uint8ClampedArray(w * h * 4) };
@@ -86,11 +88,125 @@ function scanner(t, blocked = false, recognition) {
     VideoFrame: class { close() { closed++; } },
   };
   runInNewContext(source, world);
-  const update = world.startPadScanner(pad, () => ({ map: true }), () => video, recognition);
+  const update = world.startPadScanner(pad, () => ({ map: true }), () => video, recognition, reportShadow);
   const tick = async (ms = 0) => { t.mock.timers.tick(ms); await setImmediate(); };
   const finish = async () => { work.shift()(); await setImmediate(); };
   return { video, pad, update, tick, finish, work, seen, reads, get closed() { return closed; } };
 }
+
+test('shadow skips ordinary video, inactive streams and an unknown idle dashboard', async (t) => {
+  const s = scanner(t, false, null, assert.fail);
+  s.pad.gameState = () => ({ state: 'UNKNOWN', reason: 'initial', layer: 'foot', wHeld: false });
+  s.update(null);
+  const stream = s.video.srcObject;
+  for (const srcObject of [stream, null, { ...stream, active: false }, { active: true, getVideoTracks: () => [] }]) {
+    s.video.srcObject = srcObject;
+    s.video.currentTime++;
+    await s.tick(180);
+    await s.finish();
+    s.pad.gameState = () => ({ state: 'ENTERING_VEHICLE', reason: 'door', layer: 'foot', wHeld: true });
+  }
+  assert.deepEqual(s.reads, [640, 640, 640, 640]);
+});
+
+test('shadow shares the scan without queuing, delaying HUD reads or changing held W', async (t) => {
+  const w = await require('./world').makeWorld({}, { shadow: true });
+  const requests = [];
+  const s = scanner(t, false, null, (pixels, baseline) =>
+    new Promise((resolve) => requests.push({ pixels, baseline: { ...baseline }, resolve })));
+  s.pad.gameState = w.api.gameState;
+  s.pad.saw = (frame) => { s.seen.push(frame); w.api.saw(frame); };
+  w.down('KeyW');
+  w.tap('KeyF');
+  s.update(null);
+  for (const step of [0, 600, 600]) {
+    w.advance(step);
+    s.video.currentTime = w.now / 1000;
+    await s.tick(step);
+    await s.finish();
+  }
+  assert.equal(s.seen.length, 3);
+  assert.equal(s.closed, 3, 'the pending observer never retains video frames');
+  assert.equal(requests.length, 1);
+  assert.deepEqual(s.reads, [640, 512, 640, 640]);
+  assert.ok(requests[0].pixels instanceof Uint8ClampedArray);
+  assert.equal(requests[0].pixels.length, 512 * 288 * 4);
+  assert.deepEqual(requests[0].baseline, { state: 'ENTERING_VEHICLE', reason: 'door', layer: 'foot', wHeld: true });
+  requests[0].resolve({ state: 'IN_VEHICLE', layer: 'drive' });
+  await s.tick(180);
+  assert.equal(s.work.length, 0, 'a frozen frame is never resubmitted');
+  assert.deepEqual(w.using(), ['LY']);
+});
+
+test('shadow compares the same frame’s HUD decision and stops after a short follow-up', async (t) => {
+  const reports = [];
+  const s = scanner(t, false, null, (pixels, baseline) => reports.push({ ...baseline }));
+  let current = { state: 'ON_FOOT', reason: 'noMap', layer: 'foot', wHeld: false };
+  s.pad.gameState = () => ({ ...current, text: 'private', region: 'private' });
+  s.update(null);
+  async function scan(time, duringRead) {
+    s.video.currentTime = time;
+    await s.tick(180);
+    duringRead?.();
+    await s.finish();
+  }
+  await scan(0);
+  current = { state: 'UNKNOWN', reason: 'panel', layer: 'foot', wHeld: true };
+  s.pad.saw = () => { current = { state: 'IN_VEHICLE', reason: 'card', layer: 'drive', wHeld: false }; };
+  await scan(0.2, () => { current.wHeld = false; });
+  await scan(0.4);
+  await scan(0.8);
+  await scan(1.5);
+  assert.deepEqual(reports, [
+    { state: 'IN_VEHICLE', reason: 'card', layer: 'drive', wHeld: true },
+    { state: 'IN_VEHICLE', reason: 'card', layer: 'drive', wHeld: false },
+  ]);
+  assert.deepEqual(s.reads, [640, 640, 512, 640, 640, 512, 640]);
+});
+
+test('shadow discards lost focus and replaced streams and isolates read or model failure', async (t) => {
+  let reports = 0;
+  const s = scanner(t, false, null, () => { reports++; return false; });
+  s.pad.gameState = () => ({ state: 'EXITING_VEHICLE', layer: 'drive', reason: 'door', wHeld: false });
+  s.update(null);
+  await s.tick();
+  s.video.srcObject = { ...s.video.srcObject };
+  await s.finish();
+  s.video.currentTime++;
+  await s.tick(180);
+  s.pad.watching = () => false;
+  await s.finish();
+  s.pad.watching = () => true;
+  s.video.currentTime++;
+  s.video.blockShadow = true;
+  await s.tick(180);
+  await s.finish();
+  assert.deepEqual(s.seen, [true]);
+  assert.equal(reports, 0);
+  s.video.blockShadow = false;
+  for (let i = 0; i < 2; i++) {
+    s.video.currentTime++;
+    await s.tick(180);
+    await s.finish();
+  }
+  assert.deepEqual(s.seen, [true, true, true]);
+  assert.equal(reports, 1, 'fatal response stops all further shadow captures');
+  assert.equal(s.reads.at(-1), 640);
+});
+
+test('shadow identifies a new stream even if its first frame is rate limited', async (t) => {
+  const streams = [];
+  const s = scanner(t, false, null, (_, __, stream) => streams.push(stream));
+  s.pad.gameState = () => ({ state: 'ENTERING_VEHICLE', reason: 'door', layer: 'foot', wHeld: true });
+  s.update(null);
+  for (const time of [0, 0.6, 0.8, 1.2]) {
+    if (time === 0.8) s.video.srcObject = { ...s.video.srcObject };
+    s.video.currentTime = time;
+    await s.tick(200);
+    await s.finish();
+  }
+  assert.deepEqual(streams, [1, 1, 2]);
+});
 
 test('OCR never queues or delays HUD decisions and works with labels hidden', async (t) => {
   const { layout } = require('../src/recognition');
