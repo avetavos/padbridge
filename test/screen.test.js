@@ -246,7 +246,7 @@ test('every frame is looked at while something is changing, one at a time', asyn
   await s.frame();
   assert.equal(s.work.length, 1, 'the first is still being read');
   await s.finish();
-  assert.deepEqual(s.reads, [640, 240], 'one frame feeds everything');
+  assert.deepEqual(s.reads, [640, 240, 1280], 'one frame feeds everything');
   assert.deepEqual({ ...s.seen[0], hits: [...s.seen[0].hits] }, { ui: null, ...NOTHING, bars: null, blank: true, hits: [] });
   await s.tick(16);
   await s.frame();
@@ -284,7 +284,7 @@ test('a blocked worker switches to reading here, without trying the worker again
   assert.equal(s.work.length, 0);
   assert.equal(s.closed, 1);
   assert.equal(s.seen.length, 2);
-  assert.deepEqual(s.reads, [640, 240, 640, 240]);
+  assert.deepEqual(s.reads, [640, 240, 1280, 640, 240, 1280]);
 });
 test('a stalled worker gets one fresh start before that', async (t) => {
   const s = watcher(t);
@@ -300,4 +300,44 @@ test('a stalled worker gets one fresh start before that', async (t) => {
   assert.equal(s.closed, 2);
   assert.equal(s.work.length, 2);
   assert.equal(s.seen.length, 1);
+});
+
+test('a button on something in the world is found and followed, and forgotten when it is gone', () => {
+  // A canvas that only remembers which part of the picture it holds, and a matcher that looks there.
+  let source, target = null;
+  const saved = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) { Object.assign(this, { width, height }); }
+    getContext() {
+      return { canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) };
+    }
+  };
+  let sure = true;
+  const matcher = () => (data, w, h) => {
+    const at = target && { x: target.x - source.x, y: target.y - source.y };
+    return at && at.x > 9 && at.y > 9 && at.x < w - 9 && at.y < h - 9 ? [{ button: 'Y', ...at, size: 18, wide: 18, sure }] : [];
+  };
+  try {
+    const scan = createScan(PARTS, matcher);
+    const look = () => scan({}, { width: 1920, height: 1080, prompts: true });
+    const until = (times) => { let seen; for (let i = 0; i < times; i++) seen = look(); return seen; };
+    target = { x: 500, y: 300 };
+    assert.deepEqual(until(6).marks.map(({ x, y }) => [x, y]), [[500, 300]]);
+    for (let i = 0; i < 20; i++) {
+      target = { x: target.x + 30, y: target.y - 10 };
+      const { marks, hits } = look();
+      assert.deepEqual(marks.map(({ x, y }) => [Math.round(x), Math.round(y)]), [[target.x, target.y]], `step ${i}`);
+      assert.deepEqual(hits, [], 'only the corner tells what E does');
+    }
+    target = null;
+    assert.deepEqual(until(3).marks, []);
+    target = { x: 1244, y: 691 };
+    const seen = look();
+    assert.equal(seen.marks.length, 1);
+    assert.equal(seen.marks[0].first, true);
+    assert.equal(seen.hits[0].button, 'Y');
+    sure = false;
+    target = { x: 500, y: 300 };
+    assert.deepEqual(until(8).marks, [], 'a poor likeness counts only in the corner');
+  } finally { globalThis.OffscreenCanvas = saved; }
 });

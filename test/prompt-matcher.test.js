@@ -48,3 +48,29 @@ test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(detect('O+ ', 18, 185), []);
   assert.deepEqual(matchPrompts(new Uint8ClampedArray(100 * 100 * 4).fill(90), 100, 100), []);
 });
+
+test('finds the arrow that is meant, and the triggers', () => {
+  const W = 100, H = 60;
+  /** `ink(x, y)`: brightness around the middle, or undefined for what is behind. */
+  const picture = (ink, behind) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) rgba.fill(ink(x - 50, y - 30) ?? behind, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    return matchPrompts(rgba, W, H);
+  };
+  const inside = (x, y, r) => (Math.abs(x) <= 2 + r && Math.abs(y) <= 8 + r) || (Math.abs(y) <= 2 + r && Math.abs(x) <= 8 + r);
+  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2 };
+  // LT: a block with its bottom right corner cut round, and thin letters.
+  const block = (x, y, r) => Math.abs(x + 0.5) <= 7.5 + r && Math.abs(y) <= 8 + r && !(x > 2 && y > 2 && Math.hypot(x - 2, y - 2) > 6.5 + r);
+  const letters = (x, y) => (x === -5 && y >= -4 && y <= 3) || (y === 3 && x >= -5 && x <= -2) || (y === -4 && x >= 0 && x <= 5) || ((x === 2 || x === 3) && y >= -4 && y <= 3);
+  for (const behind of [40, 90, 170]) {
+    for (const [name, on] of Object.entries(lit)) {
+      const hits = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) ? 8 : undefined), behind);
+      assert.deepEqual(hits.map(({ button }) => button), [name], `${name} on ${behind}`);
+      assert.ok(Math.hypot(hits[0].x - 50, hits[0].y - 30) <= 1.5, `${name} at ${hits[0].x}, ${hits[0].y}`);
+    }
+    assert.deepEqual(picture((x, y) => (inside(x, y, 0) ? 103 : inside(x, y, 1) ? 8 : undefined), behind), [], 'no arrow is lit');
+    const hits = picture((x, y) => (block(x, y, 0) ? (letters(x, y) ? 5 : 250) : block(x, y, 1) ? 5 : undefined), behind);
+    assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
+    assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
+  }
+});

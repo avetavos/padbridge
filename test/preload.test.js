@@ -425,9 +425,12 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   const p = page();
   p.capture();
   assert.equal(p.prompts.mode, 'auto');
-  assert.deepEqual({ ...p.prompts.labels }, { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
+  const shown = (...buttons) => Object.fromEntries(buttons.map((button) => [button, p.prompts.labels[button]]));
+  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'first'), { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
+  assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
+  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
   p.down('F3');
-  assert.deepEqual({ ...p.prompts.labels }, { A: 'Enter', B: '⌫', X: 'Space', Y: 'Tab' });
+  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgUp', L: undefined, R: undefined, first: undefined });
   p.down('F3');
   p.down('F4');
   assert.equal(p.prompts.mode, 'legend');

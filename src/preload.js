@@ -1114,7 +1114,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const stopKeys = () => profile.app.TOGGLE.map((c) => keyName(c)).join(' หรือ ');
   const flash = (text) => showHud(text, { background: '#1c6b3c', hideAfter: 1800 });
 
-  /** Keys to write over the round buttons in the game's own prompts. */
+  /** Keys to write over the pad's buttons that the game shows. */
   function syncPrompts() {
     if (isTester) return;
     if (!active || !promptMode || outside || calibration || measuring) {
@@ -1122,18 +1122,23 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     const names = {
-      Backspace: '⌫', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
+      Backspace: '⌫', Enter: '↵', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
       Mouse0: 'M1', Mouse2: 'M2', Mouse1: 'M3', Mouse3: 'M4', Mouse4: 'M5',
+      WheelUp: 'ล้อ↑', WheelDown: 'ล้อ↓', PageUp: 'PgUp', PageDown: 'PgDn', AltLeft: 'Alt', AltRight: 'Alt', CapsLock: 'Caps',
       ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl',
     };
     const labels = {};
     for (const press of ['hold', 'tap']) {
       for (const [code, command] of layers().flatMap((layer) => [...tables[layer]])) {
         const [button, ...more] = command[press] ?? [];
-        if (!/^[ABXY]$/.test(button) || more.length) continue;
+        if (!button || more.length) continue;
         labels[command.first ? 'first' : button] ??= names[code] ?? keyName(code);
       }
     }
+    // A round L or R is the whole stick. The right one is the mouse, except where that moves something else.
+    const stick = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '');
+    if (stick.every((name) => name.length === 1)) labels.L = stick.join('');
+    if (['foot', 'drive', 'fly'].includes(layers().at(-1))) labels.R = 'เมาส์';
     updatePrompts(promptMode, labels);
   }
 

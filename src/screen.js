@@ -289,7 +289,7 @@ function createScan(parts, matcher) {
   const paint = context(640, 512);
   const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
-  let whole, wheel, icons;
+  let whole, wheel, icons, wide, marks = [], band = 0;
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
@@ -335,7 +335,36 @@ function createScan(parts, matcher) {
       // The bottom right corner as in a 720p picture, whatever the size of the stream.
       icons ??= context(240, 240);
       icons.drawImage(frame, 1560 * u, 720 * v, 360 * u, 360 * v, 0, 0, 240, 240);
-      seen.hits = matchPrompts(icons.getImageData(0, 0, 240, 240).data, 240, 240).sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
+      const corner = matchPrompts(icons.getImageData(0, 0, 240, 240).data, 240, 240).sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
+      seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
+      if (seen.hits[0]) seen.hits[0].first = true;
+
+      // Buttons can be anywhere else too, and move with what they belong to. Those already found are looked for
+      // around where they were, in every picture, and new ones in one part of the picture after another.
+      wide ??= context(1280, 212);
+      const search = (x, y, w, h) => {
+        wide.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
+        return matchPrompts(wide.getImageData(0, 0, w, h).data, w, h).filter(({ sure }) => sure).map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
+      };
+      const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+      const all = corner.map((hit) => ({ ...hit, x: hit.x + 1040, y: hit.y + 480 }));
+      const fresh = (hit) => all.every((other) => apart(hit, other) > 10);
+      const found = [];
+      for (const mark of marks) {
+        const x = Math.min(1136, Math.max(0, Math.round(mark.x) - 72)), y = Math.min(576, Math.max(0, Math.round(mark.y) - 72));
+        const [hit] = search(x, y, 144, 144).filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
+        // One picture can be too blurred to read. Something seen only once may be nothing.
+        const next = hit ? { ...hit, times: mark.times + 1, missed: 0 } : { ...mark, missed: mark.missed + 1 };
+        if (next.missed > 2 || !fresh(next)) continue;
+        found.push(next);
+        if (next.times > 1) all.push(next);
+      }
+      band = (band + 180) % 720;
+      for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
+        if (fresh(hit) && found.every((other) => apart(hit, other) > 10)) found.push({ ...hit, times: 1, missed: 0 });
+      }
+      marks = found;
+      seen.marks = all;
     }
     return seen;
   };
@@ -406,10 +435,11 @@ function watchScreen(pad, playingVideo) {
   const label = createLabels();
   let known = { x: 33, y: 284, w: 300, h: 167 };                // where the small map is by default
   let mode = null, labels = null;
-  let video = null, busy = false, last = -Infinity;
+  let video = null, busy = false, last = -Infinity, loose = false;
 
   async function look() {
-    const wait = pad.watching();
+    let wait = pad.watching();
+    if (wait && loose) wait = 0;            // a label has to keep up with what it is on
     const now = performance.now();
     if (busy || wait === null || now - last < wait || document.hidden) return;
     busy = true;
@@ -420,8 +450,10 @@ function watchScreen(pad, playingVideo) {
       // The stream can change, or the player stop, during a read. An old picture is worse than none.
       if (!seen || from !== video || from.videoWidth !== width || pad.watching() === null || performance.now() - now > 250) return;
       if (seen.at) known = seen.at;
-      if (mode === 'auto') label(labels, from, seen.hits);
+      if (mode === 'auto') label(labels, from, seen.marks);
+      loose = mode === 'auto' && seen.marks.some(({ times }) => times);
       delete seen.at;
+      delete seen.marks;
       pad.saw(seen);
     } catch {
       last = now + 1000;          // a protected stream can disallow reading
