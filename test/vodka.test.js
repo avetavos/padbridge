@@ -97,3 +97,29 @@ test('the mouse as VODKA does it: quick to answer, at rest 40 ms after the hand,
   move(120, 8);
   assert.ok(x() < 0.95, `the measured one again: ${x()}`);
 });
+
+test('the VODKA mouse lets go of the stick as soon as a fast hand stops, and not before', async () => {
+  for (const every of [1, 4, 8, 11, 15]) {
+    const world = await makeWorld({ dpi: 1600, vodka: true });
+    const x = () => world.pad().axes[2];
+    const count = Math.round((12 * every / 1000) * 1600 / 2.54);        // 12 cm a second
+    const start = world.now;
+    let due = start, event = 0, least = 1;
+    while (world.now < start + 600) {
+      if (world.now >= due) { world.fire('pointerrawupdate', { movementX: count, movementY: 0 }); due = start + ++event * every + (event % 3) - 1; }      // never quite on time
+      world.advance(1);
+      if (world.now > start + 200) least = Math.min(least, x());
+    }
+    assert.ok(least > 0.8, `every ${every} ms: held while the hand goes on, ${least}`);
+    world.fire('pointerrawupdate', { movementX: count, movementY: 0 });
+    let ms = 0;
+    while (x() && ms < 100) { world.advance(1); ms += 1; }
+    assert.ok(ms <= every * 1.5 + 8, `every ${every} ms: out for ${ms} ms more`);
+  }
+  // Slowly, there are gaps between counts that are no stop.
+  const world = await makeWorld({ dpi: 1600, vodka: true });
+  for (let i = 0; i < 20; i++) {
+    world.fire('pointerrawupdate', { movementX: 1, movementY: 0 });
+    for (let t = 0; t < 30; t += 5) { world.advance(5); assert.ok(world.pad().axes[2] > 0.2 || !i, `count ${i}`); }
+  }
+});

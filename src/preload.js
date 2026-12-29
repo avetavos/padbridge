@@ -684,9 +684,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // The other way to do it, after VODKA's mouse for a controller's stick: how fast the mouse goes is how far
   // the stick is pushed, past the slow start of the stick. Quick, but the camera does not go as far as the hand.
   const FULL_SPEED = 926 * 2.54 / 800;           // cm a second for all of the stick, at 20 cm a turn
-  const plain = { x: 0, y: 0, at: 0, moved: -Infinity, out: [0, 0] };
+  const plain = { x: 0, y: 0, at: 0, moved: -Infinity, gap: 8, out: [0, 0] };
+  /** A mouse reports at a steady pace while it moves fast. When the next report stays away, the hand has stopped. */
+  function notePace(at) {
+    const gap = at - look.lastEvent;
+    if (gap > 0 && gap < 25) plain.gap += (gap - plain.gap) * 0.2;
+  }
+  const stopped = (now) => now - look.lastEvent > plain.gap * 1.5 + 4 && !mouse.dx && !mouse.dy && Math.hypot(plain.x, plain.y) > 0.15;
   function plainLook(now, aim) {
     const m = profile.mouse, elapsed = now - plain.at;
+    if (stopped(now)) { plain.x = plain.y = 0; return plain.out = [0, 0]; }
     if (elapsed < 8) return plain.out;
     plain.at = now;
     if (mouse.dx || mouse.dy) plain.moved = now;
@@ -1196,6 +1203,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     moves += 1;
     const role = currentRole();
     const choosing = role === 'steps';
+    notePace(e.timeStamp);
     look.lastEvent = e.timeStamp;
     // Time the oldest movement waiting for the next real getGamepads read.
     if (showStats === 2 && statsRun && !choosing) {
