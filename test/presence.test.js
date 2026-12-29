@@ -26,7 +26,7 @@ test('presence is disabled without complete, validated opt-in', () => {
   assert.equal(create({}), null);
   for (const key of Object.keys(env)) assert.equal(create({ ...env, [key]: undefined }), null);
   for (const url of ['http://ha.local:8123', 'http://localhost.example.test', 'ftp://localhost',
-    'https://user:pass@ha.local', 'https://ha.local/api', 'https://ha.local/?key=oops', 'wrong']) {
+    'https://user:pass@localhost', 'https://ha.local/api', 'https://ha.local/?key=oops', 'wrong']) {
     assert.equal(create({ ...env, PADBRIDGE_HA_URL: url }), null);
   }
   for (const url of ['http://localhost:8123', 'http://127.0.0.1', 'http://[::1]']) {

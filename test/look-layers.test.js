@@ -35,19 +35,16 @@ for (const lowLatency of [false, true]) {
       else move(w, 4, -2);
       w.advance(16);
       const [, , x, y] = w.pad().axes;
-      // 100 counts/cm, 10 cm per turn, 30 frames/s and one turn/s at full stick.
+      // 100 counts/cm, 10 cm per turn, 30 frames/s and one turn/s at full stick. Up and down the game is slower.
       assert.ok(Math.abs(x - 0.12 * scale) < 1e-6, `x ${x} at scale ${scale}`);
-      assert.ok(Math.abs(y + 0.09 * scale) < 1e-6, `y ${y} at scale ${scale}`);
+      assert.ok(Math.abs(y + 0.09 * scale / 0.65) < 1e-6, `y ${y} at scale ${scale}`);
     }
     check(1);
-    w.fire('mousedown', { button: 2 });
-    check(settings.adsScale);
-    w.fire('mouseup', { button: 2 });
-    w.tap('KeyZ');
+    w.tap('F1');
     check(settings.driveScale);
     w.tap('KeyF');
     check(1);
-    w.tap('KeyB');
+    w.tap('F2');
     check(settings.flyScale);
     w.tap('F7');
     assert.equal(w.api.measuring(), true);
@@ -56,7 +53,7 @@ for (const lowLatency of [false, true]) {
 
   test(`look multipliers do not change lock or menu travel (low latency ${lowLatency})`, async () => {
     const w = await makeWorld({ ...settings, lowLatency });
-    for (const code of ['KeyZ', 'KeyB']) {
+    for (const code of ['F1', 'F2']) {
       w.tap(code);
       w.down('KeyT');
       move(w, 7);

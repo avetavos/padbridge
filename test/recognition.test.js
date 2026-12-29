@@ -90,7 +90,7 @@ test('HUD geometry remains required and two independent aircraft reads refine a 
   assert.equal(show(w, { ...car, text }, 4).layer, 'drive');
   assert.equal(show(w, { ...car, text: { ...plane, sampled: w.now } }).layer, 'fly');
   assert.deepEqual(w.using(), ['RT']);
-  w.tap('F5');
+  w.tap('F1');
   for (let i = 0; i < 4; i++) show(w, { ...car, text: { ...plane, sampled: w.now } });
   assert.deepEqual(w.using(), ['LY']);
   assert.equal(w.api.gameState().confidence, 'manual');
@@ -114,22 +114,6 @@ test('menu, car scan and death overlays suspend inference, stale OCR and presenc
   assert.deepEqual(w.using(), ['RT']);
   w.fire('blur');
   assert.equal(w.api.gameState().region, null);
-});
-
-test('a map appearing just after a read gets a chance to reveal a door prompt before W changes', async () => {
-  for (const reply of ['prompt', 'clear', 'missing']) {
-    const w = await makeWorld({ hudOCR: true });
-    show(w, {}, 4);
-    const previous = w.now;
-    w.down('KeyW');
-    w.tap('KeyF');
-    show(w, { map: true, text: { sampled: previous } }, 3);
-    assert.deepEqual(w.using(), ['LY']);
-    const text = { sampled: w.now };
-    if (reply === 'prompt') text.cue = 'interaction';
-    show(w, { map: true, text: reply === 'missing' ? undefined : text }, 4);
-    assert.deepEqual(w.using(), reply === 'prompt' ? ['LY'] : ['RT'], reply);
-  }
 });
 
 test('only an explicit boolean enables optional local OCR', () => {

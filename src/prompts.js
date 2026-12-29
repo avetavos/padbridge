@@ -1,287 +1,348 @@
 'use strict';
 
-// Generic letter strokes, sampled across the middle 44% of the disc.
-const letters = {
-  A: ['...##...', '..####..', '..####..', '.##..##.', '.##..##.', '.######.', '##....##', '##....##'],
-  B: ['.#####..', '.##..##.', '.##..##.', '.#####..', '.#####..', '.##..##.', '.##..##.', '.#####..'],
-  X: ['##....##', '.##..##.', '..####..', '...##...', '...##...', '..####..', '.##..##.', '##....##'],
-  Y: ['##....##', '.##..##.', '..####..', '...##...', '...##...', '...##...', '...##...', '...##...'],
-};
-const masks = Object.entries(letters).map(([button, rows]) => {
-  const bits = [...rows.join('')].map((c) => Number(c === '#'));
-  const mean = bits.reduce((a, b) => a + b) / bits.length;
-  const norm = Math.sqrt(bits.length * mean * (1 - mean));
-  return { button, weights: bits.map((v) => (mean - v) / norm) };
-});
-const ring = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]);
-
-// Work on the small game HUD crop only. Green approximates luminance for gray buttons.
-function matchPrompts(rgba, width, height) {
-  const matches = [];
-  const gray = (x, y) => rgba[4 * (y * width + x) + 1];
-  function sample(x, y) {
-    const i = Math.floor(x), j = Math.floor(y);
-    const u = x - i, v = y - j;
-    return (1 - v) * ((1 - u) * gray(i, j) + u * gray(i + 1, j)) +
-      v * ((1 - u) * gray(i, j + 1) + u * gray(i + 1, j + 1));
-  }
-
-  const grid = new Float32Array(64);
-  function classify(x, y, size) {
-    let sum = 0, squares = 0;
-    for (let i = 0; i < grid.length; i++) {
-      const value = sample(x + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18);
-      grid[i] = value;
-      sum += value;
-      squares += value * value;
-    }
-    const norm = Math.sqrt(Math.max(0, squares - sum * sum / grid.length));
-    if (norm < 8 * 9) return;
-    // Normalized correlation makes the match insensitive to brightness changes.
-    let score = 0, button;
-    for (const mask of masks) {
-      let dot = 0;
-      for (let i = 0; i < grid.length; i++) dot += grid[i] * mask.weights[i];
-      if (dot / norm > score) {
-        score = dot / norm;
-        button = mask.button;
-      }
-    }
-    // A narrow vertical mark can resemble a Y, so require a clearer match.
-    if (score < (button === 'Y' ? 0.66 : 0.56)) return;
-    const index = matches.findIndex((m) => Math.abs(m.x - x) < size / 2 && Math.abs(m.y - y) < size / 2);
-    if (index >= 0 && matches[index].score >= score) return;
-    matches[index < 0 ? matches.length : index] = { button, x, y, size, score };
-  }
-
-  function isDisc(x, y, size) {
-    let lo = 255, hi = 0, dark = 0;
-    for (const [dx, dy] of ring) {
-      const value = gray(Math.round(x + dx * size * 0.39), Math.round(y + dy * size * 0.39));
-      lo = Math.min(lo, value);
-      hi = Math.max(hi, value);
-      if (lo < 43 || hi - lo > hi * 0.42) return false;
-      if (value - gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56)) > 20) dark++;
-    }
-    return dark >= 12;
-  }
-
-  // Start at a left edge and reject unlikely diameters before testing the full ring.
-  for (let y = 6; y < height - 6; y++) {
-    for (let left = 2; left < width - 11; left++) {
-      const base = 4 * (width * y + left);
-      const light = rgba[base + 1];
-      if (light < 50 || light - rgba[base - 7] < 25 ||
-          Math.abs(rgba[base] - light) + Math.abs(rgba[base + 2] - light) > 40) continue;
-      for (let size = 11; size <= 28 && left + size < width; size++) {
-        const right = left + size - 2;
-        if (Math.abs(gray(right, y) - light) > 30 || light - gray(right + 2, y) < 24) continue;
-        const x = (left + right) / 2;
-        const margin = Math.ceil(size * 0.56);
-        if (x < margin || x >= width - margin || y < margin || y >= height - margin || !isDisc(x, y, size)) continue;
-        classify(x, y, size);
-        classify(x, y + 0.5, size);
-        classify(x, y - 0.5, size);
-      }
-    }
-  }
-  return matches.map(({ button, x, y, size }) => ({ button, x, y, size }));
-}
-
-// A single stick marker moves inside a shaded progress arc. Normalize the
-// screen centre to 96 x 96 at 900p. A crosshair or a button alone won't do.
-function matchBreakIn(data) {
-  const pixel = (x, y) => (Math.round(y) * 96 + Math.round(x)) * 4;
-  // The ring is slightly offset from dead centre. Allow for HUD rounding.
-  function arc(cx, cy) {
-    let edges = 0;
-    for (const [dx, dy] of ring) {
-      const at = (radius) => pixel(cx + radius * dx, cy + radius * dy);
-      const i = at(31);
-      const green = data[i + 1];
-      // The track is muted purple before filling pink, with a dark outline.
-      if (green < 55 || data[i] < green + 6 || data[i + 2] < green - 6) continue;
-      const edge = Math.min(data[at(36) + 1], data[at(37) + 1], data[at(38) + 1]);
-      if (green - edge > 18 && ++edges >= 6) return true;
-    }
-    return false;
-  }
-  if (!arc(51.5, 51.5) && !arc(47.5, 47.5)) return false;
-
-  // Look for a bright disc with dark lettering and a contrasting border.
-  // The stick can be centred or anywhere along its circular travel.
-  for (let y = 29; y <= 71; y += 2) {
-    for (let x = 29; x <= 71; x += 2) {
-      if (data[pixel(x, y - 9)] < 175 || data[pixel(x, y + 9)] < 175) continue;
-      let bright = 0, border = 0, ink = 0;
-      for (const [dx, dy] of ring) {
-        const i = pixel(x + 9 * dx, y + 9 * dy);
-        if (data[i] >= 175 && data[i + 1] >= 100 && data[i + 2] >= 135) {
-          bright++;
-          if (data[i] - data[pixel(x + 14 * dx, y + 14 * dy)] > 50) border++;
-        }
-        if (data[pixel(x + 4 * dx, y + 4 * dy)] < 110) ink++;
-      }
-      if (bright >= 13 && border >= 10 && ink >= 3) return true;
-    }
-  }
-  return false;
-}
-
-const crop = 240;
-// Reminders / Select / Exit form a narrow column in the lower right. Require
-// all three discs at the same scale and spacing to reject unrelated actions.
-function hasMenuStack(hits) {
-  if (hits.length < 3) return false;
-  const column = hits.filter(({ x }) => x >= crop * 0.6);
-  if (column.length !== 3) return false;
-  const [top, middle, bottom] = column.sort((a, b) => a.y - b.y);
-  if (top.button !== 'X' || middle.button !== 'A' || bottom.button !== 'B' || bottom.y < crop * 0.6) return false;
-  const { x, y, size } = middle;
-  const above = y - top.y, below = bottom.y - y;
-  return column.every((hit) => Math.abs(hit.x - x) <= size * 0.2 && Math.abs(hit.size - size) <= size * 0.2) &&
-    Math.min(above, below) >= size * 1.5 && Math.max(above, below) <= size * 2.5 &&
-    Math.abs(above - below) <= size * 0.3;
-}
-
-// All detectors use one frame. Reuse each crop's buffers and skip unneeded reads.
-function createScan(findHud) {
-  function context(width, height) {
-    const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) :
-      Object.assign(document.createElement('canvas'), { width, height });
-    return canvas.getContext('2d', { willReadFrequently: true });
-  }
-
-  let hud, grey, icons, centre, text, scene;
-  return (frame, { width, height, known, prompts, breakIn, ocr, shadow }) => {
-    let seen, hits, pixels;
-    if (known) {
-      hud ??= context(640, 400);
-      grey ??= new Uint8Array(640 * 400);
-      const unit = height / 1080;
-      hud.drawImage(frame, 0, 680 * unit, 640 * unit, 400 * unit, 0, 0, 640, 400);
-      const { data } = hud.getImageData(0, 0, 640, 400);
-      for (let i = 0; i < grey.length; i++) grey[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2];
-      seen = findHud(grey, known);
-      if (breakIn) {
-        centre ??= context(96, 96);
-        const size = 96 * height / 900;
-        centre.drawImage(frame, (width - size) / 2, (height - size) / 2, size, size, 0, 0, 96, 96);
-        seen.breakIn = matchBreakIn(centre.getImageData(0, 0, 96, 96).data);
-      }
-    }
-    if (prompts) {
-      icons ??= context(crop, crop);
-      // Normalize a small lower-right crop to 720p, independent of window DPI.
-      const size = crop * height / 720;
-      icons.drawImage(frame, width - size, height - size, size, size, 0, 0, crop, crop);
-      hits = matchPrompts(icons.getImageData(0, 0, crop, crop).data, crop, crop);
-    }
-    if (ocr) {
-      // Reuse the decoded frame. Only these HUD regions enter the local
-      // recognizer. Leave out the bottom-center subtitle strip.
-      text ??= context(ocr.width, ocr.height);
-      text.clearRect(0, 0, ocr.width, ocr.height);
-      const scale = height / 720;
-      for (const [name, r] of Object.entries(ocr.regions)) {
-        if (name === 'card') {
-          if (!seen.card || !seen.at) continue;
-          const map = seen.at, unit = height / 1080;
-          text.drawImage(frame, map.x * unit, (680 + map.y - 1.25 * map.h) * unit,
-            map.w * unit, map.h * 1.2 * unit, r.x, r.y, r.w, r.h);
-        } else {
-          text.drawImage(frame, r.left * scale, r.top * scale, r.w * scale, r.h * scale, r.x, r.y, r.w, r.h);
-        }
-      }
-      pixels = text.getImageData(0, 0, ocr.width, ocr.height).data;
-    }
-    const result = { seen, hits, pixels };
-    if (shadow && !seen.unusable) {
-      // Reuse the exact decoded frame behind the HUD decision.
-      try {
-        scene ??= context(512, 288);
-        scene.drawImage(frame, 0, 0, 512, 288);
-        result.shadowPixels = scene.getImageData(0, 0, 512, 288).data;
-      } catch { /* An optional read must never discard the HUD scan. */ }
-    }
-    return result;
+/**
+ * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
+ * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held,
+ * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
+ * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
+ * down, `down`, it can only be told by that. For pictures at 720p. Self-contained: it also runs in a worker.
+ */
+function createMatcher() {
+  // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
+  const letters = {
+    A: '00288200 00499500 01677720 03844840 16955971 28977883 48422485 34100133',
+    B: '16666510 18877971 18500681 18755961 28867961 18500383 18611493 18988861',
+    X: '27510473 15832861 02777820 00399400 00399400 01787720 15843861 38611583',
+    Y: '37611474 15843761 02777830 00489510 00278300 00167200 00168200 00146200',
+    L: '00241000 01482000 01591000 01591000 01591000 01592000 01592000 11596553',
+    R: '13333210 27999961 27622683 27610584 27867972 27879820 27625830 27612771',
+    MENU: '66666666 00000000 22222222 99999999 33333333 00000000 55555555 88888888',
   };
-}
+  const masks = Object.entries(letters).map(([button, rows]) => {
+    const ink = [...rows.replaceAll(' ', '')].map(Number), mean = ink.reduce((a, b) => a + b) / ink.length;
+    const norm = Math.hypot(...ink.map((v) => v - mean));
+    return { button, weights: ink.map((v) => (mean - v) / norm) };
+  });
+  // Points that follow one another are far apart: most places are ruled out by the first few.
+  const ring = Array.from({ length: 16 }, (_, i) => [Math.cos(i * 5 * Math.PI / 8), Math.sin(i * 5 * Math.PI / 8)]);
 
-// The sandboxed preload cannot import a local worker file from the Xbox origin.
-// Bundle just our detector functions and constants. No page code or user data.
-function createWorker(findHud) {
-  const source = `
-    'use strict';
-    const crop = ${crop}, masks = ${JSON.stringify(masks)}, ring = ${JSON.stringify(ring)};
-    ${matchPrompts}
-    ${matchBreakIn}
-    const scan = (${createScan})(${findHud});
-    self.onmessage = ({ data: { frame, job } }) => {
-      try {
-        const result = scan(frame, job);
-        const transfer = result.pixels ? [result.pixels.buffer] : [];
-        if (result.shadowPixels) transfer.push(result.shadowPixels.buffer);
-        self.postMessage(result, transfer);
-      }
-      finally { frame.close(); }
+  // The others, as large as in a 720p picture. # is lit, - is the dark outline or a letter, + is the grey of
+  // the arrows that are not meant, and . can be anything.
+  const arrows = (lit) => {
+    const arm = (name) => (name === lit ? '#' : '+').repeat(5);
+    const side = (name) => (name === lit ? '######' : '++++++');
+    return [
+      ...Array(5).fill(`......-${arm('UP')}-......`), '------.+++++.------',
+      ...Array(5).fill(`-${side('LEFT').slice(1)}.+++++.${side('RIGHT').slice(1)}-`),
+      '------.+++++.------', ...Array(5).fill(`......-${arm('DOWN')}-......`),
+    ];
+  };
+  const drawings = {
+    LB: [
+      '......----...........', '....---.##########-..', '..--..############.-.', '..-##-.####----.###-.', '.-.##..####-.#.-###.-', '.-.##..####-...-###.-',
+      '.-.##..####-...-###.-', '.-###..####-.##-.##.-', '.-###.-...#-...-.##.-', '--###.---.#----.###.-', '-.#################.-',
+    ],
+    RB: [
+      '..--.......---.......', '..-##########.--.....', '.-.############..-...', '.-##----.#.----.##-..', '-.##-.#.-#.-##..##-..', '-###-.#.-#.-..-.##.-.',
+      '-.##----.#.-..-.##.-.', '-.##-.#-##.-###-###-.', '..##-.#..#.-...-###-.', '..##-.##-..---.####..', '..#################..',
+    ],
+    LT: [
+      '-################-', '.################-', '.################-', '.###.########.###-', '.##.-###.------##-', '-##.-####..-...##-', '-##.-######-.####-',
+      '-##.-######-.####-', '-##.-######-.####-', '-##.-######-.####-', '-##.-######-.####-', '.##.----.##-.###..', '.###.....##.####.-', '.##############.-.',
+      '.##############-..', '.############..-..', '-###########..-...',
+    ],
+    RT: [
+      '-################.', '-################-', '-################-', '-##.#.##########.-', '-##-----#.------#-', '-##-...-.#..-....-', '-##-.##-.###-.##.-',
+      '-##--..-.###-.##.-', '-##----.####-.##.-', '-##-..-.####-.##.-', '-##-.#.-####-.##.-', '-##-.#.-.###-.##.-', '-.#.###..###.####-', '.-###############-',
+      '.-.##############-', '..-.#############-', '...--############.',
+    ],
+    LS: [
+      '.......-----........', '......-.###.-.......', '.......-.#.-........', '........---.........', '--................-.', '-#################.-', '.##################-',
+      '-######.-#########.-', '...-###.-######...-.', '...-###.-######.....', '...-###.-######.....', '...-###.-######.....', '...-###.-######.....', '...-###.----.##.....',
+      '...-###......##.....', '...-###########.....', '...-###########.....',
+    ],
+    RS: [
+      '.......-----........', '......-.###.-.......', '.......-.#.-........', '........---.........', '--................-.', '-.################.-', '-##################-',
+      '-######----.#######-', '..--###--..--##...-.', '...-.##-.##.-##.-...', '...-.##-.#.--##.-...', '...-.##-----.##.-...', '...-.##-..-.###.-...', '...-.##-.#.-###.-...',
+      '...-.##-.##--##.-...', '...-.##..##...#.-...', '...-.##########.-...',
+    ],
+    VIEW: [
+      '......--.....--......', '....--.#######..-....', '...--###########.-...', '...-#############.-..', '..-##---------####.-.', '.-.#..#######.-####-.',
+      '.-##..##......-.###-.', '.-##..#---------.##.-', '-.##...-#######.-##.-', '-.##...-#######.-##.-', '-.##...-#######.-##.-', '.-##.-.-#######.-##.-',
+      '.-###..-#######.-##-.', '.-.###.-#######.-##-.', '..-####---------.#.-.', '...-#############.-..', '...--###########.-...', '....--.#######..-....',
+      '......--.....--......',
+    ],
+    RY: [
+      '.......-.....-.......', '.....-..#####..-.....', '....-.###.-####.-....', '...-####.---####.-...', '..-####.-----####.-..', '.-.###############.-.',
+      '..#####......######..', '-######.-..--.#####.-', '-######.-###--######-', '.######.-.#.--######-', '.######.-----.######-', '.######.-..-.#######-',
+      '-######.-##--#######-', '-######.-##.-.#####.-', '-.#####..###..#####..', '.-################.-.', '...####.----.#####-..', '..-.####.---.####.-..',
+      '...-.####...###.-....', '.....-..#####..-.....', '.......--...--.......',
+    ],
+    UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'),
+  };
+  const shapes = Object.entries(drawings).map(([button, rows]) => {
+    // The search starts from a lit point with the outline to its left, in the middle of the left edge.
+    const starts = rows.flatMap((row, y) => { const [edge] = row.match(/^\.*-\.?[#+]/) ?? ['']; return edge ? [{ x: edge.length - 1, y }] : []; });
+    const least = Math.min(...starts.map(({ x }) => x)), outer = starts.filter(({ x }) => x === least);
+    const from = outer[outer.length >> 1];
+    const level = { '#': 1, '+': 0.41, '-': 0 }, base = level[rows[from.y][from.x]];
+    // Points that follow one another are far apart, so that a few of them are enough to rule a place out.
+    const points = rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '.' ? [] : [{ x: x - from.x, y: y - from.y, want: level[c] }])))
+      .map((p, i) => [(i * 0.618034) % 1, p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
+    const n = points.length;
+    const weigh = (levels) => {
+      const mean = levels.reduce((sum, level) => sum + level, 0) / n;
+      return { want: Float32Array.from(levels, (level) => level - mean), spread: Math.hypot(...levels.map((level) => level - mean)) };
     };
-    self.postMessage('ready');
-  `;
-  const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
-  try { return new Worker(url); }
-  finally { URL.revokeObjectURL(url); }
-}
+    const reach = (side) => [Math.floor(1.12 * Math.min(...points.map((p) => p[side]))) - 2, Math.ceil(1.12 * Math.max(...points.map((p) => p[side]))) + 2];
+    return {
+      button, n, across: reach('x'), along: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
+      least: Float32Array.from(points, ({ want }) => 0.72 * want / base), most: Float32Array.from(points, ({ want }) => (want ? 1.35 * want : 0.45 * Math.max(base, 0.6)) / base),
+      up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
+      x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
+    };
+  });
 
-function createReader(findHud) {
-  if (typeof VideoFrame !== 'function' || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') {
-    return createScan(findHud);
-  }
-  let worker, fallback, retried = false;
-  return async (video, job) => {
-    if (fallback) return fallback(video, job);
-    let timer, frame, timedOut = false;
-    try {
-      frame = new VideoFrame(video);
-      return await new Promise((resolve, reject) => {
-        timer = setTimeout(() => { timedOut = true; reject(); }, 1000);
-        const starting = !worker;
-        worker ??= createWorker(findHud);
-        worker.onerror = worker.onmessageerror = reject;
-        const send = () => {
-          worker.onmessage = ({ data }) => resolve(data);
-          try { worker.postMessage({ frame, job }, [frame]); }
-          catch (err) { reject(err); }
-        };
-        // A blocked worker fails asynchronously. Retain ownership until it
-        // starts so the catch path can release the first video frame too.
-        if (starting) worker.onmessage = send;
-        else send();
-      });
-    } catch {
-      frame?.close();
-      worker?.terminate();
-      worker = null;
-      // A suspended tab can miss the deadline once. Recreate a stalled worker
-      // once, but never keep retrying blocked workers or unsupported transfers.
-      if (timedOut && !retried) {
-        retried = true;
-        return;
-      }
-      fallback = createScan(findHud);
-    } finally {
-      clearTimeout(timer);
+  // Green approximates luminance for gray buttons.
+  function matchPrompts(rgba, width, height, known = []) {
+    const matches = [];
+    const grey = new Uint8Array(width * height);
+    for (let i = 0; i < grey.length; i++) grey[i] = rgba[4 * i + 1];
+    const gray = (x, y) => grey[y * width + x];
+    const tint = (i) => Math.abs(rgba[i] - rgba[i + 1]) + Math.abs(rgba[i + 2] - rgba[i + 1]);
+    function sample(x, y) {
+      const i = Math.floor(x), j = Math.floor(y);
+      const u = x - i, v = y - j;
+      return (1 - v) * ((1 - u) * gray(i, j) + u * gray(i + 1, j)) +
+        v * ((1 - u) * gray(i, j + 1) + u * gray(i + 1, j + 1));
     }
-  };
+
+    const grid = new Float32Array(64);
+    function classify(x, y, size) {
+      let sum = 0, squares = 0;
+      for (let i = 0; i < grid.length; i++) {
+        const value = sample(x + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18);
+        grid[i] = value;
+        sum += value;
+        squares += value * value;
+      }
+      const norm = Math.sqrt(Math.max(0, squares - sum * sum / grid.length));
+      if (norm < 8 * 9) return;
+      // Normalized correlation makes the match insensitive to brightness changes.
+      let score = 0, button;
+      for (const mask of masks) {
+        let dot = 0;
+        for (let i = 0; i < grid.length; i++) dot += grid[i] * mask.weights[i];
+        if (dot / norm > score) {
+          score = dot / norm;
+          button = mask.button;
+        }
+      }
+      // An upright line can resemble an L, and the lines of the menu button are thin.
+      if (score < ({ L: 0.93, MENU: 0.78 }[button] ?? 0.87)) return;
+      add({ button, x, y, size, wide: size, score });
+    }
+
+    function isDisc(x, y, size) {
+      let lo = 255, hi = 0, light = 0;
+      for (const [dx, dy] of ring) {
+        const value = gray(Math.round(x + dx * size * 0.39), Math.round(y + dy * size * 0.39));
+        lo = Math.min(lo, value);
+        hi = Math.max(hi, value);
+        if (lo < 43 || hi - lo > hi * 0.42) return false;
+        if (value - gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56)) <= 20 && ++light > 4) return false;
+      }
+      return true;
+    }
+
+    /** How well a drawing fits from (left, top): the best of `best` and the places around it, `step` apart, in some sizes. */
+    function closer({ n, xs, ys }, { want, spread }, left, top, best, scales, step, reach = 1) {
+      const { dx: cx, dy: cy } = best;
+      for (const scale of scales) {
+        for (let dx = cx - reach * step; dx <= cx + reach * step; dx += step) {
+          for (let dy = cy - reach * step; dy <= cy + reach * step; dy += step) {
+            let sum = 0, squares = 0, dot = 0;
+            for (let j = 0; j < n; j++) {
+              const value = sample(left + dx + xs[j] * scale, top + dy + ys[j] * scale);
+              sum += value; squares += value * value; dot += value * want[j];
+            }
+            const score = dot / (spread * Math.sqrt(Math.max(1, squares - sum * sum / n)));     // 1: where it is all the same, rounding is not a fit
+            if (score > best.score) best = { score, scale, dx, dy };
+          }
+        }
+      }
+      return best;
+    }
+    const none = { score: 0, scale: 1, dx: 0, dy: 0 };
+
+    /**
+     * Whether one of the other buttons has its left edge here. Most places are ruled out by a few points,
+     * give or take a pixel. For the rest, find the exact place and size.
+     */
+    function shape(left, top, light) {
+      for (const drawing of shapes) {
+        const { button, n, across, along, xs, ys, least, most, up, x, y, size, wide } = drawing;
+        if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
+        const at = top * width + left;
+        let wrong = 0, i = 0;
+        for (; i < n; i++) {
+          const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = most[i] * light;
+          const fit = (v) => v >= low && v <= high;
+          if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * 0.1) break;
+        }
+        if (i < n) continue;
+        let best = closer(drawing, up, left, top, none, [1.06], 1);
+        if (best.score < 0.6) continue;
+        best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5);
+        const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5);
+        const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
+        // The whole stick, R, is not unlike the one with arrows. And buttons have no colour, unlike a small square on a map.
+        if (score < (button === 'RY' ? 0.9 : 0.77) || tint(middle) > 40) continue;
+        // These are looked at far more closely than a letter on a disc, so they win from one.
+        add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
+      }
+    }
+    function hold({ x, y, wide }) {
+      const around = ring.map(([dx, dy]) => [x + dx * 12.6, y + dy * 12.6, x + dx * 15, y + dy * 15])
+        .filter(([, , u, v]) => u >= 0 && v >= 0 && u < width - 1 && v < height - 1);
+      const brighter = around.filter(([a, b, u, v]) => sample(a, b) > sample(u, v) + 15).length;
+      const filled = () => {
+        let lit = 0;                                          // grey, 105 to 125, turns white
+        for (let i = 0; i < 64; i++) lit += sample(x + 12.6 * Math.cos(i * Math.PI / 32), y + 12.6 * Math.sin(i * Math.PI / 32)) > 180;
+        return lit / 64;
+      };
+      // The l and the d of "hold" are the only tall letters this far apart.
+      const row = Math.round(y) - 5, end = Math.round(x - wide / 2) - 4;
+      const lit = (i) => gray(i, row) > gray(i, row - 4) + 40;
+      const run = (from, on) => { let i = from; while (from - i < 12 && lit(i) === on) i--; return from - i; };
+      const said = () => { const space = run(end, false), stem = run(end - space, true), gap = run(end - space - stem, false); return space < 7 && stem < 4 && gap > 7 && gap < 10; };
+      const told = {};
+      if (around.length > 9) told.ring = brighter > around.length * 0.85;
+      if (around.length === ring.length) told.held = filled();
+      if (end >= 36 && row >= 4) told.said = said();
+      return told;
+    }
+    /** Whether the button cannot be used: the game draws it grey, 103 instead of 250 at 720p. */
+    function greyed({ x, y, size, wide }) {
+      // Only the middle of it, where what is behind does not show.
+      for (let v = Math.round(y - size * 0.3); v <= y + size * 0.3; v++) {
+        for (let u = Math.round(x - wide * 0.3); u <= x + wide * 0.3; u++) if (gray(u, v) > 176) return false;
+      }
+      return true;
+    }
+    /** Of several matches in one place, keep the best. Buttons do not overlap. */
+    function add(match) {
+      const { x, y, size, wide, score } = match;
+      const index = matches.findIndex((m) => Math.abs(m.x - x) < (m.wide + wide) * 0.4 && Math.abs(m.y - y) < (m.size + size) * 0.4);
+      if (index >= 0 && matches[index].score >= score) return;
+      matches[index < 0 ? matches.length : index] = match;
+    }
+
+    // Start at a left edge and reject unlikely diameters before testing the full ring.
+    for (let y = 8; y < height - 8; y++) {
+      for (let left = 2; left < width - 15; left++) {
+        const base = 4 * (width * y + left);
+        const light = rgba[base + 1];
+        if (light < 50 || light - Math.min(rgba[base - 3], rgba[base - 7]) < 25 || tint(base) > 40) continue;
+        // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
+        const inside = gray(left + 1, y), at = y * width + left;
+        const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * 0.65;
+        if (inside > light * 0.9 && edge(at) && edge(at - width) && edge(at + width)) shape(left, y, inside);
+        // They are 17 to 21 wide. The player on the small map is an arrow on a disc too, not unlike an A, but of 11.
+        for (let size = 15; size <= 23 && left + size < width; size++) {
+          const right = left + size - 2;
+          if (Math.abs(gray(right, y) - light) > 30 || light - gray(right + 2, y) < 24) continue;
+          const x = (left + right) / 2;
+          const margin = Math.ceil(size * 0.56);
+          if (x < margin || x >= width - margin || y < margin || y >= height - margin || !isDisc(x, y, size)) continue;
+          classify(x, y, size);
+          classify(x, y + 0.5, size);
+          classify(x, y - 0.5, size);
+        }
+      }
+    }
+    // While one of the others is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow
+    // is all white. That is too little to go by anywhere but where the button just was.
+    for (const { button, x, y, size, wide } of known) {
+      const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
+      if (!drawing || Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || Math.hypot(m.x - x, m.y - y) < 12)) continue;
+      const left = x - drawing.x * 0.86, top = y - drawing.y * 0.86;
+      let best = closer(drawing, drawing.down, left, top, none, [0.86], 2, 6);
+      best = closer(drawing, drawing.down, left, top, best, [0.84, 0.88, 0.92], 1);
+      best = closer(drawing, drawing.down, left, top, best, [best.scale], 0.5);
+      if (best.score < 0.65) continue;
+      matches.push({ button, x: left + best.dx + drawing.x * best.scale, y: top + best.dy + drawing.y * best.scale, size, wide, down: true });
+    }
+    return matches.map(({ score, ...match }) => ({ ...match, dim: greyed(match), ...hold(match) }));
+  }
+  return matchPrompts;
 }
 
-// Separate sandboxed preload, in the same isolated world as preload.js. Only the
-// binding labels cross the bridge. Video pixels stay here, outside the page.
-function createOverlay() {
+/**
+ * Writes the player's keys over those buttons. Only the labels cross the bridge from the page;
+ * video pixels stay here, outside it. `file`: the text of keys.svg, with a picture for each key.
+ */
+function createLabels(file) {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;color:white;' +
     'font:600 14px/1.3 system-ui,sans-serif;text-align:center;overflow:hidden';
-  let previous = '';
+  let previous = '', shown = [], down = new Set();
+  const lifted = new Map();                                   // when a key last came up
+
+  // Read once. From then on every label is a copy, sharp at any size, and one that moves is not made again.
+  const sheet = file && new DOMParser().parseFromString(file, 'image/svg+xml').documentElement;
+  const keys = new Map(Array.from(sheet?.children ?? [], (key) => [key.id, key]));
+  const pictures = new Map();
+  /** The picture of a key, and how wide it is for its height; null without one. A few letters go side by side. */
+  function picture(name) {
+    if (pictures.has(name)) return pictures.get(name);
+    const parts = (keys.has(name) ? [name] : [...name]).map((part) => keys.get(part)?.cloneNode(true));
+    let made = null;
+    if (parts.every(Boolean)) {
+      const svg = sheet.cloneNode(false);
+      let wide = 0;
+      for (const part of parts) {
+        part.removeAttribute('id');
+        part.setAttribute('x', wide);
+        part.setAttribute('y', 0);
+        wide += Number(part.getAttribute('width'));
+        svg.append(part);
+      }
+      svg.setAttribute('viewBox', `0 0 ${wide} 28`);
+      svg.style.cssText = 'display:block;width:100%;height:100%';
+      made = { svg, shape: wide / 28 };
+    }
+    pictures.set(name, made);
+    return made;
+  }
+  /** A white key, as in the prompts of GTA V on PC. */
+  function capOf(name) {
+    const cap = document.createElement('div'), drawn = picture(name);
+    cap.style.cssText = 'height:100%;border-radius:8%;background:#f7f7f7;color:#111;white-space:nowrap;' +
+      'font:700 1em system-ui,sans-serif;transition:scale 60ms';
+    if (drawn) cap.append(drawn.svg.cloneNode(true));
+    else cap.textContent = name;
+    return cap;
+  }
+  /** The label for one. What is behind it shows as an edge around one to be held. */
+  function make(name) {
+    const node = document.createElement('kbd'), cap = capOf(name);
+    node.style.cssText = 'position:absolute;left:0;top:0;box-sizing:border-box;border-radius:8%;will-change:translate';
+    node.ariaLabel = name;
+    node.append(cap);
+    box.append(node);
+    return { name, node, cap };
+  }
+  /**
+   * A key goes in while the player presses it, and when the game shows its button going in, `low`. But the
+   * picture of the player's own press comes late, and by then the key can be up again. The label of the
+   * whole stick, L, has four keys.
+   */
+  function sink({ name, button, cap, low }) {
+    const own = button === 'L' ? [...name] : [name], now = performance.now();
+    const echo = own.some((key) => now - lifted.get(key) < 400);
+    cap.style.scale = own.some((key) => down.has(key)) || (low && !echo) ? 0.84 : 1;
+  }
 
   function mount() {
     const parent = document.fullscreenElement || document.body;
@@ -289,208 +350,95 @@ function createOverlay() {
   }
 
   function legend(labels) {
-    const text = Object.entries(labels).map(([button, name]) => button + '  ' + name).join('     ');
+    const text = ['A', 'B', 'X', 'Y'].filter((button) => labels[button]).map((button) => button + '  ' + labels[button]).join('     ');
     if (previous === text) return;
     const line = document.createElement('div');
     line.style.cssText = 'position:absolute;top:12px;left:12px;padding:6px 10px;border-radius:6px;' +
       'white-space:pre;background:#10151ee6';
     line.textContent = text;
     box.replaceChildren(line);
+    shown = [];
     previous = text;
   }
 
-  function draw(video, hits, labels) {
+  /** `hits` are places in a 720p picture. `about`: what the page of controls is about, see screen.js. */
+  function draw(video, hits, labels, about = 'foot') {
     const { videoWidth: w, videoHeight: h } = video;
     const rect = video.getBoundingClientRect();
     let sx = rect.width / w, sy = rect.height / h;
     const fit = getComputedStyle(video).objectFit;
     if (fit === 'contain' || fit === 'cover') sx = sy = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
-    const right = rect.left + (rect.width + w * sx) / 2;
-    const bottom = rect.top + (rect.height + h * sy) / 2;
-    const keys = [];
-    for (const { x, y, size, button } of hits) {
-      if (!labels[button]) continue;
-      const d = Math.max(17, Math.round((size + 4) * sy * h / 720));
-      const left = Math.round(right - (crop - x - 0.5) * sx * h / 720 - d / 2);
-      const top = Math.round(bottom - (crop - y - 0.5) * sy * h / 720 - d / 2);
-      keys.push({ left, top, d, name: labels[button] });
+    const x0 = rect.left + (rect.width - w * sx) / 2;
+    const y0 = rect.top + (rect.height - h * sy) / 2;
+    const unit = sy * h / 720;
+    const next = [];
+    // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
+    // game is not what it does in a menu, but for those at the top and the bottom.
+    const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
+    for (const { x, y, size, wide, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
+      const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
+      // One key does whatever the game offers first; see `first` in config.js.
+      const name = (first && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
+      if (!name) continue;
+      // The edge goes over the ring, which is 28 wide whatever the button.
+      const edge = ring ? Math.round(3.5 * unit) : 0;
+      const height = Math.max(17, Math.round((ring ? Math.max(22, size + 4) : size + 4) * unit));
+      const least = Math.max(height, ring ? 0 : Math.round((wide + 4) * sx * w / 1280));
+      // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
+      const width = Math.round(Math.max(least, Math.min(least * 1.2, (picture(name)?.shape ?? 9) * height)));
+      const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
+      const top = Math.round(y0 + (y + 0.5) * unit - height / 2);
+      next.push({ name, button, left, top, width, height, edge, held, dim, low });
     }
-    const id = innerWidth + JSON.stringify(keys);
+    const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
-    box.replaceChildren(...keys.map(({ left, top, d, name }) => {
-      const key = document.createElement('kbd');
-      key.style.cssText = 'position:absolute;box-sizing:border-box;border-radius:4px;padding:0 3px;white-space:nowrap;transform-origin:left;' +
-        'background:#f4f4f1;color:#141619;box-shadow:0 2px 0 #818181,0 1px 4px #0009;' +
-        `left:${left}px;top:${top}px;min-width:${d}px;height:${d}px;font:700 ${Math.round(d * 0.58)}px/${d}px system-ui,sans-serif`;
-      key.textContent = name;
+    const free = shown;
+    shown = next.map(({ name, button, left, top, width, height, edge, held, dim, low }) => {
+      const at = free.findIndex((key) => key.name === name);
+      const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button, low };
+      Object.assign(key.node.style, {
+        translate: `${left - edge}px ${top - edge}px`, width: `${width + 2 * edge}px`, height: `${height + 2 * edge}px`, padding: `${edge}px`,
+        background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
+        filter: dim ? 'brightness(.42)' : 'none',          // white becomes the grey of the game's button
+      });
+      key.cap.style.boxShadow = edge ? `0 0 0 ${edge * 0.35}px #111` : '0 0 0 1px #0008';
+      if (!picture(name)) Object.assign(key.cap.style, { lineHeight: `${height}px`, fontSize: `${Math.min(0.58, 2 / name.length) * height}px` });
+      sink(key);
       return key;
-    }));
-    // Keep the left edge off the action text even at the very edge of the screen.
-    const widths = [...box.children].map((key) => key.offsetWidth);
-    keys.forEach(({ left }, i) => {
-      const room = Math.max(1, innerWidth - left - 1);
-      if (room < widths[i]) box.children[i].style.transform = `scaleX(${room / widths[i]})`;
     });
+    for (const { node } of free) node.remove();
   }
 
-  return (labels, video, hits) => {
+  function label(labels, video, hits, about) {
     if (!labels || hits?.length === 0) {
       if (!previous) return;
       previous = '';
+      shown = [];
       box.replaceChildren();
       box.remove();
       return;
     }
     mount();
-    if (hits) draw(video, hits, labels);
+    if (hits) draw(video, hits, labels, about);
     else legend(labels);
+  }
+  /** `names`: the keys that are down now. */
+  label.press = (names) => {
+    const now = performance.now(), before = down;
+    down = new Set(names);
+    for (const key of before) if (!down.has(key)) lifted.set(key, now);
+    shown.forEach(sink);
   };
-}
-
-// Observe ambiguous vehicle changes and briefly sample how they resolve.
-// The only response used here is whether to stop sampling. Model output
-// cannot reach the page, the state estimator or the controller.
-function createShadowSampler(pad, report) {
-  let pending = false, next = 0, followUntil = -Infinity;
-  const uncertain = (state) => state === 'UNKNOWN' || state === 'ENTERING_VEHICLE' || state === 'EXITING_VEHICLE';
-  const stable = (state) => state === 'ON_FOOT' || state === 'IN_VEHICLE' || state === 'FLYING';
-  function prepare(sampled, sameStream) {
-    if (!sameStream) followUntil = -Infinity;
-    if (!report || pending || sampled < next) return;
-    const { state, reason, wHeld } = pad.gameState();
-    // The Xbox dashboard and a newly connected stream also look unknown.
-    // Wait for movement or a game cue before sending any frame.
-    if (state === 'UNKNOWN' && (reason === 'stale' || (reason === 'initial' && !wHeld))) return;
-    if (uncertain(state)) followUntil = sampled + 1200;
-    else if (sampled > followUntil || !stable(state)) return;
-    next = sampled + 500;
-    return { wHeld };
-  }
-  async function submit(pixels, { wHeld }, stream) {
-    pending = true;
-    try {
-      // Compare against the decision AFTER this HUD scan, with W at capture.
-      const { state, layer, reason } = pad.gameState();
-      if (!uncertain(state) && !stable(state)) return;
-      if (await report(pixels, { state, layer, reason, wHeld }, stream) === false) report = null;
-    } catch {
-      report = null;
-    } finally {
-      pending = false;
-    }
-  }
-  return { prepare, submit };
-}
-
-function startPadScanner(pad, findHud, playingVideo, recognition, reportShadow) {
-  const read = createReader(findHud);
-  const render = createOverlay();
-  const shadow = reportShadow && createShadowSampler(pad, reportShadow);
-  let known = { x: 33, y: 204, w: 300, h: 167 }; // default map
-  let state, timer, lastFrame, busy = false;
-  let reading = false, text, nextRead = 0, stream = 0;
-
-  // Let the cheap HUD scan finish immediately. OCR results can only inform
-  // a subsequent fresh frame from this stream and this binding generation.
-  async function readText(pixels, current, sampled, generation) {
-    reading = true;
-    nextRead = sampled + 450;
-    try {
-      const result = await recognition.read(pixels);
-      if (generation !== stream || current !== state || !pad.watching() || document.hidden) return;
-      const ms = Math.round(performance.now() - sampled);
-      text = result && ms <= 600 ? { ...result, sampled, ms } : null;
-    } catch {
-      if (generation === stream && current === state) text = null;
-    } finally {
-      reading = false;
-    }
-  }
-
-  async function tick() {
-    const current = state;
-    const hud = pad.watching();
-    const prompts = current.mode === 'auto';
-    if (!hud && !prompts) return;
-    const video = !document.hidden && playingVideo();
-    if (!video || video.readyState < 2) {
-      lastFrame = null;
-      text = null;
-      stream++;
-      if (prompts) render(current.keys);
-      timer = setTimeout(tick, document.hidden ? 1000 : 250);
-      return;
-    }
-
-    busy = true;
-    const sampled = performance.now();
-    const { videoWidth: width, videoHeight: height, srcObject, currentSrc } = video;
-    let delay = 180;
-    try {
-      // Remote Play's clock can advance while the picture is frozen. Repeated
-      // reads of that picture must not confirm a vehicle, its absence or a lock.
-      const quality = video.getVideoPlaybackQuality?.();
-      const frame = quality?.totalVideoFrames
-        ? quality.totalVideoFrames - (quality.droppedVideoFrames || 0) : video.currentTime;
-      const sameStream = lastFrame?.video === video && lastFrame.srcObject === srcObject &&
-        lastFrame.currentSrc === currentSrc && lastFrame.width === width && lastFrame.height === height &&
-        frame >= lastFrame.frame;
-      const fresh = hud && (!sameStream || lastFrame.frame !== frame);
-      if (!fresh && !prompts) return;
-      if (!sameStream) { stream++; text = null; }
-      const breakIn = fresh && current.autoBreakIn;
-      const ocr = fresh && current.hudOCR && !reading && sampled >= nextRead ? recognition?.layout : null;
-      // Only consider MediaStream video, never a page's normal media files.
-      const sample = fresh && shadow && srcObject?.active && srcObject.getVideoTracks?.().length &&
-        shadow.prepare(sampled, sameStream);
-      const result = await read(video, {
-        width, height, known: fresh ? known : null, prompts: prompts || (fresh && current.watchMenu), breakIn, ocr,
-        shadow: !!sample,
-      });
-      // A lock, layer, binding or stream can change during a scan.
-      if (current !== state) return;
-      if (!result || performance.now() - sampled > 250 || document.hidden || video !== playingVideo() ||
-          video.srcObject !== srcObject || video.currentSrc !== currentSrc ||
-          video.videoWidth !== width || video.videoHeight !== height) {
-        if (prompts) render(null);
-        delay = 0;
-        return;
-      }
-      if (prompts) render(current.keys, video, result.hits);
-      if (fresh && pad.watching()) {
-        const { at, ...seen } = result.seen;
-        if (at) known = at;
-        if (result.hits) seen.menu = hasMenuStack(result.hits);
-        if (text && sampled - text.sampled <= 850) seen.text = text;
-        // Recheck an appearance or disappearance sooner, then idle at the HUD rate.
-        if (breakIn && seen.breakIn !== !!(sameStream && lastFrame.visible)) delay = 60;
-        lastFrame = { video, srcObject, currentSrc, width, height, frame, visible: seen.breakIn };
-        pad.saw({ ...seen, sampled, newStream: !sameStream });
-        if (result.pixels && current === state) readText(result.pixels, current, sampled, stream);
-        if (result.shadowPixels && srcObject.active && current === state) shadow.submit(result.shadowPixels, sample, stream);
-      }
-    } catch {
-      // A protected stream can also disallow canvas readback.
-      if (current === state && prompts) render(current.keys);
-      delay = 1000;
-    } finally {
-      busy = false;
-      timer = setTimeout(tick, current === state ? delay : 0);
-    }
-  }
-
-  return (mode, keys, autoBreakIn = false, watchMenu = false, hudOCR = false) => {
-    state = { mode, keys, autoBreakIn, watchMenu, hudOCR };
-    text = null;
-    clearTimeout(timer);
-    render(mode === 'legend' ? keys : null);
-    if (!busy) timer = setTimeout(tick, 0);
+  /** One key for the key map, as high as a line of its text and as wide as its picture. */
+  label.key = (name) => {
+    const cap = capOf(name), shape = picture(name)?.shape;
+    Object.assign(cap.style, { height: '1.5em', lineHeight: 1.5, boxShadow: '0 0 0 1px #0008' }, shape ? { width: `${Math.max(1, shape) * 1.5}em` } : { padding: '0 .3em' });
+    cap.ariaLabel = name;
+    return cap;
   };
+  return label;
 }
 
-if (typeof process !== 'undefined' && process.type === 'renderer') {
-  globalThis.startPadScanner = startPadScanner;
-} else {
-  module.exports = matchPrompts;
-}
+if (typeof process !== 'undefined' && process.type === 'renderer') globalThis.padPrompts = { createMatcher, createLabels };
+else module.exports = { matchPrompts: createMatcher(), createMatcher, createLabels };

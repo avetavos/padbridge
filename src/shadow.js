@@ -7,8 +7,8 @@ const { createClient, WIDTH, HEIGHT, VIDEO_MODEL } = require('./cloud-vision');
 const { encodeVideo, FRAME_COUNT } = require('./video');
 
 const states = ['UNKNOWN', 'ENTERING_VEHICLE', 'EXITING_VEHICLE', 'ON_FOOT', 'IN_VEHICLE', 'FLYING'];
-const reasons = ['initial', 'stale', 'manual', 'door', 'panel', 'card', 'doorMap',
-  'return', 'exit', 'lostMap', 'covered', 'noMap', 'aircraft'];
+// Those that gameState() in preload.js can give with one of these states.
+const reasons = ['initial', 'stale', 'manual', 'door', 'exit', 'card', 'clock', 'scale', 'aircraft', 'bars', 'lostMap', 'noMap', 'noCard'];
 
 // Canvas returns opaque RGBA. Electron's bitmap input is BGRA on little-endian
 // platforms. This IPC copy is disposable and never goes back to the renderer.

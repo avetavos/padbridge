@@ -1,13 +1,16 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const matchPrompts = require('../src/prompts');
+const { readFileSync } = require('node:fs');
+const { matchPrompts, createLabels } = require('../src/prompts');
+const { COMMANDS } = require('../src/config');
+const names = require('../src/keynames');
 
 // Draw independent vector strokes at arbitrary scales, without storing game frames.
 const strokes = {
   A: (x, y) => Math.abs(Math.abs(x) - (y + 4) * 0.4) < 0.9 || (Math.abs(y - 1.6) < 0.85 && Math.abs(x) < 2),
-  B: (x, y) => Math.abs(x + 2.2) < 0.85 || Math.abs(Math.hypot(x - 0.45, Math.abs(y) - 1.65) - 1.8) < 0.9 ||
-    (x < 0.5 && x >= -2.6 && Math.min(Math.abs(y), Math.abs(Math.abs(y) - 3.4)) < 0.9),
+  B: (x, y) => Math.abs(x + 2.2) < 0.75 ||
+    (x > -2.9 && [[0.6, -1.45], [0.9, 1.75]].some(([right, middle]) => Math.abs(Math.hypot(Math.max(0, x - right), y - middle) - 1.6) < 0.8)),
   X: (x, y) => Math.abs(Math.abs(x) - Math.abs(y) * 0.73) < 0.88,
   Y: (x, y) => (y > 0 ? Math.abs(x) : Math.abs(Math.abs(x) + y * 0.73)) < 0.88,
   O: (x, y) => Math.abs(Math.hypot(x, y) - 3.2) < 0.9,
@@ -34,8 +37,8 @@ function detect(symbols, size, light) {
   return matchPrompts(rgba, width, height);
 }
 
-test('locates each face button once at multiple sizes and brightness levels', () => {
-  for (const [size, light] of [[12, 145], [18, 85], [26, 230]]) {
+test('locates each face button once at the sizes of the game and at several brightness levels', () => {
+  for (const [size, light] of [[17, 145], [18, 85], [21, 230]]) {
     const hits = detect('XABY', size, light);
     assert.deepEqual(hits.map((hit) => hit.button), ['X', 'A', 'B', 'Y']);
     for (const [i, hit] of hits.entries()) {
@@ -46,5 +49,142 @@ test('locates each face button once at multiple sizes and brightness levels', ()
 });
 test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(detect('O+ ', 18, 185), []);
+  assert.deepEqual(detect('A', 11, 250), [], 'the player on the small map');
   assert.deepEqual(matchPrompts(new Uint8ClampedArray(100 * 100 * 4).fill(90), 100, 100), []);
+});
+
+test('tells a button that cannot be used, which the game draws grey', () => {
+  for (const [light, dim] of [[250, false], [103, true]]) {
+    assert.deepEqual(detect('XABY', 18, light).map((hit) => hit.dim), Array(4).fill(dim), `a disc of ${light}`);
+  }
+});
+
+test('tells a button to hold from one to press', () => {
+  const W = 120, H = 60, d = Math.hypot;
+  /** An A at 80, 30, with what `ink(x, y)` gives around it. */
+  const look = (ink) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = x - 80, v = y - 30;
+      rgba.fill(d(u, v) < 9 ? (strokes.A(u, v) && Math.abs(v) < 4 ? 5 : 250) : ink(u, v) ?? 90, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    return matchPrompts(rgba, W, H)[0];
+  };
+  const see = (ink) => { const { button, ring, said } = look(ink); return [button, ring, said]; };
+  assert.deepEqual(see(() => undefined), ['A', false, false]);
+  /** A ring that is white up to `part` of a turn from the top. */
+  const ring = (part) => (u, v) => (d(u, v) < 15 ? (Math.abs(d(u, v) - 12.6) < 1.3 ? ((Math.atan2(u, -v) / 2 / Math.PI + 1) % 1 < part ? 250 : 115) : 20) : undefined);
+  assert.deepEqual(see(ring(0)), ['A', true, false], 'a ring');
+  for (const part of [0, 0.2, 0.5, 0.9, 1]) {
+    const { ring: still, held } = look(ring(part));
+    assert.ok(still && Math.abs(held - part) < 0.03, `${part} full, read as ${held}`);
+  }
+  // The end of a word: how tall its last two letters are.
+  const word = (...tall) => (u, v) => ([[-18, -16], [-29, -27]].some(([from, to], i) => u >= from && u < to && v >= (tall[i] ? -7 : -3) && v < 6) ? 240 : undefined);
+  assert.deepEqual(see(word(true, true)), ['A', false, true], 'hold');
+  assert.deepEqual(see(word(false, false)), ['A', false, false], 'press');
+});
+
+test('finds the arrow that is meant, and the triggers', () => {
+  const W = 100, H = 60;
+  /** `ink(x, y)`: brightness around the middle, or undefined for what is behind. */
+  const picture = (ink, behind, known) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) rgba.fill(ink(x - 50, y - 30) ?? behind, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    return matchPrompts(rgba, W, H, known);
+  };
+  const inside = (x, y, r) => (Math.abs(x) <= 2 + r && Math.abs(y) <= 8 + r) || (Math.abs(y) <= 2 + r && Math.abs(x) <= 8 + r);
+  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2 };
+  // LT: a block with its bottom right corner cut round, and thin letters.
+  const block = (x, y, r) => Math.abs(x + 0.5) <= 7.5 + r && Math.abs(y) <= 8 + r && !(x > 2 && y > 2 && Math.hypot(x - 2, y - 2) > 6.5 + r);
+  const letters = (x, y) => (x === -5 && y >= -4 && y <= 3) || (y === 3 && x >= -5 && x <= -2) || (y === -4 && x >= 0 && x <= 5) || ((x === 2 || x === 3) && y >= -4 && y <= 3);
+  for (const behind of [40, 90, 170]) {
+    for (const [name, on] of Object.entries(lit)) {
+      const hits = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) ? 8 : undefined), behind);
+      assert.deepEqual(hits.map(({ button }) => button), [name], `${name} on ${behind}`);
+      assert.ok(Math.hypot(hits[0].x - 50, hits[0].y - 30) <= 1.5, `${name} at ${hits[0].x}, ${hits[0].y}`);
+    }
+    assert.deepEqual(picture((x, y) => (inside(x, y, 0) ? 103 : inside(x, y, 1) ? 8 : undefined), behind), [], 'no arrow is lit');
+    const hits = picture((x, y) => (block(x, y, 0) ? (letters(x, y) ? 5 : 250) : block(x, y, 1) ? 5 : undefined), behind);
+    assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
+    assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
+    // While it is down the game draws it at 86%, without the outline, with pale letters, and an arrow all white.
+    const small = (ink) => (x, y) => ink(Math.round(x / 0.86), Math.round(y / 0.86));
+    for (const [button, ink] of [['LT', (x, y) => (block(x, y, 0) ? (letters(x, y) ? 165 : 250) : undefined)], ['UP', (x, y) => (inside(x, y, 0) ? 250 : undefined)]]) {
+      const known = [{ button, x: 47, y: 34, size: 17, wide: 17 }];
+      assert.deepEqual(picture(small(ink), behind), [], 'too little to go by');
+      const [hit, ...more] = picture(small(ink), behind, known);
+      assert.deepEqual([hit?.button, hit?.down, hit?.size, more.length], [button, true, 17, 0], `${button} was here, on ${behind}`);
+      assert.ok(Math.hypot(hit.x - 50, hit.y - 30) <= 1.5, `${button} at ${hit.x}, ${hit.y}`);
+      assert.deepEqual(picture(() => undefined, behind, known), [], 'gone');
+      assert.deepEqual(picture((x) => (x > 0 ? 250 : undefined), behind, known), [], 'something else that is bright');
+    }
+  }
+});
+
+test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
+  // Only what the labels need of a page: what is in the box, and where.
+  let made = 0, box;
+  const createElement = (tag) => {
+    made += tag === 'kbd';
+    const node = { style: {}, children: [], append(child) { node.children.push(child); child.parent = node; }, replaceChildren() { node.children = []; } };
+    node.remove = () => { if (node.parent) node.parent.children = node.parent.children.filter((child) => child !== node); };
+    return node;
+  };
+  const document = { createElement, body: { appendChild(node) { box = node; } } };
+  const place = ({ style }) => style.translate.match(/\d+/g).map(Number);
+  const inOrder = () => [...box.children].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]);
+  const texts = () => inOrder().map(({ children: [cap] }) => cap.textContent);
+  const page = { document, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: 1280 };
+  Object.assign(globalThis, page);
+  t.after(() => { for (const name of Object.keys(page)) delete globalThis[name]; });
+  const label = createLabels();
+  const video = { videoWidth: 1920, videoHeight: 1080, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) };
+  const at = (button, x, y, more) => ({ button, x, y, size: 18, wide: 18, ...more });
+  const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { foot: { A: 'Space', LB: 'Tab' }, drive: { A: 'Space', LB: 'Tab', RB: 'N', tap: { LB: 'R' } } } };
+  const hits = [at('LB', 32, 62), at('RB', 680, 62), at('A', 900, 300), at('LB', 900, 340), at('RB', 900, 380), at('A', 1150, 691), at('B', 1244, 691)];
+  label(labels, video, hits);
+  assert.deepEqual(texts(), ['Q', 'E', 'Space', 'Tab', '↵', '⌫'], 'and nothing where the game has no key for it');
+  label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');
+  assert.deepEqual(texts(), ['Q', 'E', 'Space', 'R', 'N', 'Tab', 'Tab', '↵', '⌫'], 'the keys of a car, and another one to hold than to press');
+  assert.deepEqual(inOrder().map(({ style }) => /[\d.]+turn/.exec(style.background)?.[0]).filter(Boolean), ['0.25turn'], 'as full as the ring of the game');
+  label.press(['Tab', 'E']);
+  assert.deepEqual(inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent), ['E', 'Tab', 'Tab'], 'the keys that are down');
+  label.press([]);
+  assert.ok(inOrder().every(({ children: [cap] }) => cap.style.scale === 1));
+  const low = () => inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent);
+  label(labels, video, hits.map((hit) => ({ ...hit, down: hit.y > 600 })));
+  assert.deepEqual(low(), ['↵', '⌫'], 'the game shows how to press them');
+  label.press(['⌫']);
+  label.press([]);
+  assert.deepEqual(low(), ['↵'], 'the picture of a press comes late, when the key is already up');
+  label(labels, video, hits);
+  const dimmed = () => inOrder().filter(({ style }) => style.filter?.startsWith('brightness')).map(({ children: [cap] }) => cap.textContent);
+  assert.deepEqual(dimmed(), []);
+  label(labels, video, hits.map((hit) => ({ ...hit, dim: hit.button === 'LB' && hit.y > 90 })));
+  assert.deepEqual(dimmed(), ['Tab'], 'grey like the button of the game');
+  label(labels, video, hits);
+  assert.deepEqual(dimmed(), [], 'and white again when it can be used');
+  label(labels, video, hits.slice(2));
+  assert.deepEqual(texts(), ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
+  const before = made;
+  label(labels, video, hits.slice(2).map((hit) => ({ ...hit, x: hit.x - 30 })));
+  assert.equal(made, before, 'a label that moves is the same one');
+  assert.equal(texts().length, 5);
+  label(null);
+  assert.equal(box.children.length, 0);
+  assert.equal(label.key('Shift ซ้าย').textContent, 'Shift ซ้าย', 'a key for the key map');
+  assert.equal(box.children.length, 0, 'is not a label');
+});
+
+test('there is a picture for every key that a command has', () => {
+  const file = readFileSync(require.resolve('../src/keys.svg'), 'utf8');
+  const pictures = new Set(Array.from(file.matchAll(/<svg id="([^"]+)" x="\d+" y="\d+" width="\d+" height="28"/g), ([, id]) => id));
+  const codes = Object.values(COMMANDS).flatMap(({ groups }) => Object.values(groups).flat().flatMap(({ keys }) => keys));
+  assert.ok(codes.length > 100);
+  for (const code of codes) {
+    const name = names.pictures[code] ?? names.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+    assert.ok(pictures.has(name), `${code}: ${name}`);
+  }
+  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'Esc']) assert.ok(pictures.has(name), name);
 });

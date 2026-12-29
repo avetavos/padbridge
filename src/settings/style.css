@@ -41,7 +41,7 @@ main[hidden] { display: none !important; }
 .actions button { padding: 10px 22px; font-size: 16px; border-radius: 8px; }
 
 /* Setup */
-#setup { display: grid; grid-template-columns: minmax(480px, 1fr) 388px; min-height: 0; }
+#setup { display: grid; grid-template-columns: minmax(400px, 1fr) minmax(400px, 470px); min-height: 0; }
 #tester { overflow-y: auto; padding: 16px 20px; display: flex; flex-direction: column; gap: 16px; }
 #mapping { overflow: hidden; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); }
 
@@ -70,14 +70,13 @@ main[hidden] { display: none !important; }
 .pad .letter { font-weight: 700; }
 .pad [data-a]:hover .box, .pad [data-a]:focus-visible .box { stroke: var(--text); }
 .pad [data-a]:hover .line { stroke: var(--text); }
-.pad .tested .box { stroke: var(--on); }
-.pad .unbound .box { stroke: var(--warn); stroke-dasharray: 5 4; }
+.pad .none { opacity: .45; }
 .pad .on :is(.p, .box) { fill: var(--on); stroke: #b9f5d2; }
 .pad .on .line { stroke: var(--on); stroke-width: 2.5; }
 .pad .on .dot { fill: var(--on); }
 .pad .on :is(text, .n) { fill: var(--on-ink); }
 .pad .on :is(.icon, .ring) { stroke: var(--on-ink); }
-.pad .on { filter: drop-shadow(0 0 7px rgb(69 212 131 / .55)); }
+.pad .on { opacity: 1; filter: drop-shadow(0 0 7px rgb(69 212 131 / .55)); }
 
 #mouse { border-top: 1px solid var(--line); padding-top: 12px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 28px; }
 #mouse > h2, #mouse details { grid-column: 1 / -1; }
@@ -89,28 +88,30 @@ main[hidden] { display: none !important; }
 #mouse summary { cursor: pointer; color: var(--muted); }
 #mouse details p { margin: 6px 0; }
 #mouse details label { max-width: 380px; margin-bottom: 6px; }
-kbd { font: inherit; background: var(--key); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
+kbd { font: inherit; white-space: nowrap; background: var(--key); border: 1px solid var(--line); border-radius: 4px; padding: 0 6px; }
 output { width: 36px; text-align: right; color: var(--muted); font-variant-numeric: tabular-nums; }
 
 /* Mapping list */
 .tools { display: flex; align-items: center; padding: 12px 12px 0 20px; }
 .tools h2 { flex: 1; }
-#layers { display: flex; margin: 8px 20px 0; }
-#layers button { flex: 1; border-radius: 0; }
-#layers button + button { border-left: 0; }
-#layers button:first-child { border-radius: 6px 0 0 6px; } #layers button:last-child { border-radius: 0 6px 6px 0; }
-#layers [aria-pressed=true] { background: var(--text); color: var(--bg); font-weight: 600; }
-#notice { padding: 4px 20px 10px; color: var(--muted); min-height: 38px; border-bottom: 1px solid var(--line); }
+#tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; margin: 8px 20px 0; }
+#tabs button { padding: 5px 4px; }
+#tabs [aria-pressed=true] { background: var(--text); color: var(--bg); font-weight: 600; }
+#when { padding: 10px 20px 0; }
+#notice { padding: 2px 20px 10px; color: var(--muted); min-height: 34px; border-bottom: 1px solid var(--line); }
 #notice.warn { color: var(--warn); }
 #list { overflow-y: auto; padding: 0 20px 20px; }
 #list h3 { margin: 16px 0 4px; font-size: 14px; color: var(--muted); font-weight: 400; }
-.row { display: flex; align-items: center; gap: 8px; min-height: 40px; }
-.row > b { flex: 0 0 116px; font-weight: 500; }
+.row { display: flex; align-items: center; gap: 8px; min-height: 40px; margin: 0 -8px; padding: 0 8px; border-radius: 6px; }
+.row > b { flex: 0 0 40%; font-weight: 500; }
+.row.tested > b { color: var(--on); }
+.row.unbound .add { border-color: var(--warn); color: var(--warn); }
+.row.on { background: rgb(69 212 131 / .18); }
 .chips { flex: 1; display: flex; flex-wrap: wrap; gap: 6px; padding: 4px 0; }
 .chip { display: flex; }
-.chip button { padding: 3px 10px; }
+.chip button { padding: 3px 8px; }
 .chip button:first-child:not(:last-child) { border-radius: 6px 0 0 6px; }
-.chip .x { border-left: 0; border-radius: 0 6px 6px 0; padding: 3px 8px; color: var(--muted); }
+.chip .x { border-left: 0; border-radius: 0 6px 6px 0; padding: 3px 6px; color: var(--muted); }
 .chip .x:hover { color: var(--text); }
-.add { background: none; border-style: dashed; padding: 3px 10px; color: var(--muted); }
+.add { background: none; border-style: dashed; padding: 3px 9px; color: var(--muted); }
 .listening { background: var(--on) !important; color: var(--on-ink) !important; border: 1px solid var(--on); }

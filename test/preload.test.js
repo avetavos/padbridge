@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const { setImmediate } = require('node:timers/promises');
-const { sanitize } = require('../src/config');
+const { APP_ACTIONS, COMMANDS, commandsOf, sanitize } = require('../src/config');
 
 const preload = readFileSync(require.resolve('../src/preload'), 'utf8');
 
@@ -15,6 +15,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
   window.RTCPeerConnection = Peer;
   const document = new EventTarget();
   document.querySelectorAll = (name) => name === 'video' ? videos : [];
+  document.querySelector = (name) => document.querySelectorAll(name)[0] ?? null;
   document.documentElement = { dataset: {} };
   const elements = {};
   document.createElement = (tag) => Object.assign(new EventTarget(), { tag, style: {} });
@@ -35,24 +36,25 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
   }
   const navigator = new Navigator();
   const contextBridge = {
-    executeInMainWorld({ func, args }) { func(...args); },
+    executeInMainWorld: ({ func, args }) => func(...args),
     exposeInMainWorld() {},
   };
   let onProfile;
   const initial = sanitize().profiles.gta6;
   initial.mouse.lowLatency = lowLatency;
   const ipcRenderer = {
-    sendSync: (type) => type === 'profile:get' ? initial : { keys: require('../src/keynames') },
+    sendSync: (type) => type === 'profile:get' ? initial : { keys: require('../src/keynames'), commands: COMMANDS, appActions: APP_ACTIONS },
     send() {},
     on(type, fn) { if (type === 'profile:changed') onProfile = fn; },
   };
-  let prompts;
+  let prompts, eyes, pressed = [];
   runInNewContext(preload, {
-    updatePadPrompts(mode, labels, autoBreakIn, watchMenu) { prompts = { mode, labels, autoBreakIn, watchMenu }; },
+    watchScreen: (pad) => { eyes = pad; return Object.assign((mode, labels) => { prompts = { mode, labels }; }, { press: (names) => { pressed = names; }, key: (name) => `[${name}]` }); },
     require: () => ({ contextBridge, ipcRenderer }),
     location: tester ? { protocol: 'file:' } : { protocol: 'https:', hostname: 'www.xbox.com' },
     window, document, navigator, Navigator, Gamepad: class {}, HTMLElement: class {},
     Event, CustomEvent, performance: { now: () => now }, setTimeout, clearTimeout,
+    CSSStyleSheet: class { replaceSync() {} }, requestAnimationFrame() {},
   });
   const input = (type, props) => {
     const event = new Event(type);
@@ -60,12 +62,14 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
     return window.dispatchEvent(Object.assign(event, props));
   };
   return {
-    window, elements, input,
+    window, document, elements, input,
     setProfile(profile) { onProfile(null, profile); },
     down: (code) => input('keydown', { code }),
     up: (code) => input('keyup', { code }),
     poll(ms = 0) { now += ms; return navigator.getGamepads(); },
     get prompts() { return prompts; },
+    get pressed() { return [...pressed]; },
+    look() { eyes.saw({ ui: null, map: true, clock: false, card: false, panel: false, air: false, bars: false, blank: false }); },
     capture() { input('keydown', { code: 'F8' }); },
   };
 }
@@ -93,8 +97,9 @@ test('polls preserve real controller slots and return independent virtual snapsh
   assert.deepEqual([...p.poll()[1].axes], [0, 0, 0, 0]);
 });
 
-test('repeated polls keep held input private and remap it on a layer switch', () => {
-  const p = page({ tester: true });
+test('repeated polls keep held input private and give it a new meaning in a vehicle', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
   p.capture();
   p.down('KeyW');
   p.down('ShiftLeft');
@@ -105,7 +110,7 @@ test('repeated polls keep held input private and remap it on a layer switch', ()
   assert.deepEqual([...held.axes], [0, -1, 0, 0]);
   assert.equal(held.buttons[10].pressed, true);
   p.up('ShiftLeft');
-  p.down('KeyZ');
+  p.down('F1');
   const [car] = p.poll(2);
   assert.deepEqual([...car.axes], [0, 0, 0, 0]);
   assert.equal(car.buttons[7].pressed, true);
@@ -131,7 +136,9 @@ test('low latency responds within 2 ms of a poll and resets on aim and calibrati
   assert.equal(stick(2), 0.36);
   p.input('mousedown', { button: 2 });
   move(2);
-  assert.equal(stick(8), 0.24);
+  // While aiming the game follows a curve of its own: slower than the stick, but twice as steep past 60 %.
+  const aimed = stick(8), t = (aimed - 0.6) / 0.4;
+  assert.ok(Math.abs(0.5 * aimed ** 2.3 * (1 + t * t * (3 - 2 * t)) - 0.24) < 0.001, `aiming ${aimed}`);
   p.setProfile({ ...profile, mouse: { ...profile.mouse, dpi: 508 } });
   assert.equal(p.poll(1)[0].axes[2], 0);
   move(4);
@@ -158,13 +165,13 @@ test('tester keeps sampling timed taps and weapon selection until release', () =
   assert.equal(p.window.hasPendingPadInput(), true);
   assert.equal(p.poll(120)[0].buttons[10].pressed, false);
   assert.equal(p.window.hasPendingPadInput(), false);
-  p.down('Digit1');
-  p.up('Digit1');
+  p.down('Digit6'); // the wheel opens, then the stick points at the top, then it closes
+  p.up('Digit6');
   assert.equal(p.poll()[0].buttons[4].pressed, true);
   assert.equal(p.window.hasPendingPadInput(), true);
-  assert.deepEqual([...p.poll(349)[0].axes], [0, 0, 0, 0]);
+  assert.deepEqual([...p.poll(260)[0].axes], [0, 0, 0, 0]);
   assert.deepEqual([...p.poll(1)[0].axes], [0, 0, 0, -1]);
-  const [end] = p.poll(360);
+  const [end] = p.poll(451);
   assert.equal(end.buttons[4].pressed, false);
   assert.deepEqual([...end.axes], [0, 0, 0, 0]);
   assert.equal(p.window.hasPendingPadInput(), false);
@@ -198,14 +205,14 @@ test('GTA VI lock control accepts a short drag and wheel nudges without switchin
   p.up('KeyT');
   assert.deepEqual([...p.poll()[0].axes], [0, 0, 0, 0]);
   p.input('wheel', { deltaY: 100 });
-  assert.equal(p.poll()[0].buttons[6].pressed, true);
+  assert.equal(p.poll()[0].buttons[13].pressed, true);
 });
 
-test('holding Alt and an arrow rotates the stick at a fixed speed and releasing the arrow holds the angle', () => {
+test('holding T and an arrow rotates the stick at a fixed speed and releasing the arrow holds the angle', () => {
   for (const ms of [4, 16]) {
     const p = page({ tester: true });
     p.capture();
-    p.down('AltLeft');
+    p.down('KeyT');
     p.down('ArrowRight');
     for (let elapsed = 0; elapsed < 1200; elapsed += ms) {
       const [pad] = p.poll(ms);
@@ -216,7 +223,7 @@ test('holding Alt and an arrow rotates the stick at a fixed speed and releasing 
     assert.ok(Math.abs(held.axes[2] - 1) < 1e-9 && Math.abs(held.axes[3]) < 1e-9);
     p.down('ArrowLeft');
     assert.ok(p.poll(20)[0].axes[3] < 0);
-    p.up('AltLeft');
+    p.up('KeyT');
     assert.deepEqual([...p.poll()[0].axes], [0, 0, 0, 0]);
     p.up('ArrowLeft');
     p.down('ArrowLeft');
@@ -273,6 +280,109 @@ test('stats follow the selected pair and pause when hidden or disconnected', asy
   assert.equal(box.hidden, true);
 });
 
+test('a stream that broke off lets go of the keyboard and says how to start again', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  class Peer extends EventTarget {
+    getStats() { return new Promise(() => {}); }
+    turn(state) { this.connectionState = state; this.dispatchEvent(new Event('connectionstatechange')); }
+  }
+  const videos = [{}];
+  const p = page({ Peer, videos });
+  const text = () => p.elements.button.textContent;
+  p.capture();
+  const peer = new p.window.RTCPeerConnection();
+  peer.turn('connected');
+  peer.turn('disconnected');
+  t.mock.timers.tick(4000);
+  peer.turn('connected');                                         // a hiccup
+  t.mock.timers.tick(9000);
+  assert.ok(p.document.pointerLockElement);
+  peer.turn('disconnected');
+  peer.turn('failed');
+  t.mock.timers.tick(5000);
+  assert.equal(p.document.pointerLockElement, null);
+  assert.match(text(), /ขาดการเชื่อมต่อ.*F5/);
+  peer.turn('connected');
+  assert.doesNotMatch(text(), /F5/);
+  videos.pop();                                                   // back to the list of consoles
+  peer.turn('closed');
+  t.mock.timers.tick(9000);
+  assert.doesNotMatch(text(), /F5/);
+});
+
+test('in front of the game the buttons of the app are faint, until the mouse is on them', () => {
+  class Peer extends EventTarget {
+    getStats() { return new Promise(() => {}); }
+    turn(state) { this.connectionState = state; this.dispatchEvent(new Event('connectionstatechange')); }
+  }
+  const p = page({ Peer }), buttons = new Set(), { body } = p.document, add = body.appendChild;
+  body.appendChild = function (node) { if (node.tag === 'button') buttons.add(node); add.call(this, node); };
+  const clear = () => [...buttons].map(({ style }) => +style.opacity);
+  p.window.dispatchEvent(new Event('load'));
+  assert.deepEqual([...buttons].map(({ textContent }) => /F8|ผังปุ่ม/.exec(textContent)?.[0]), ['ผังปุ่ม', 'F8']);
+  assert.deepEqual(clear(), [1, 1], 'where there is no game yet');
+  const peer = new p.window.RTCPeerConnection();
+  peer.turn('connected');
+  assert.deepEqual(clear(), [0.3, 0.3]);
+  for (const button of buttons) button.dispatchEvent(new Event('mouseenter'));
+  assert.deepEqual(clear(), [1, 1]);
+  for (const button of buttons) button.dispatchEvent(new Event('mouseleave'));
+  assert.deepEqual(clear(), [0.3, 0.3]);
+  p.capture();
+  assert.equal(clear()[1], 1, 'what to press to stop');
+  p.capture();
+  assert.deepEqual(clear(), [0.3, 0.3], 'waiting again');
+  peer.turn('closed');
+  assert.deepEqual(clear(), [1, 1], 'back at the list of consoles');
+});
+
+test('the key map shows the keys as the labels over the game do', () => {
+  const p = page(), { createElement } = p.document, rows = {};
+  p.document.createElement = (tag) => {
+    const node = Object.assign(createElement(tag), { children: [], append(...more) { node.children.push(...more); } });
+    Object.defineProperty(node, 'childElementCount', { get: () => node.children.length });
+    node.attachShadow = () => ({ replaceChildren({ children }) {
+      for (const { tag: kind, children: list } of children) if (kind === 'ul') for (const { children: [keys, text] } of list) rows[text] = keys.children.join(' ');
+    } });
+    return node;
+  };
+  p.down('Backquote');
+  assert.equal(rows['เดินหน้า'], '[W]');
+  assert.equal(rows['เมนูของเกม หรือย้อนกลับ'], '[Esc]', 'which is no key of a command');
+  assert.equal(rows['เข้าที่กำบัง / ดำน้ำ'], '[Q] [M5]');
+  assert.equal(rows['วิ่ง'], '[Shift]', 'the left and the right one do the same');
+  const profile = sanitize().profiles.gta6;
+  profile.keys.foot.SPRINT = ['ShiftLeft'];
+  p.setProfile(profile);
+  assert.equal(rows['วิ่ง'], '[Shift ซ้าย]');
+});
+
+for (const [how, end] of [
+  ['the console closing the message channel', (peer, channel) => channel.dispatchEvent(new Event('close'))],
+  ['the page closing the connection', (peer) => peer.close()],
+]) {
+  test(`${how} counts as a broken stream, without a connectionstatechange`, (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    class Peer extends EventTarget {
+      connectionState = 'connected';
+      getStats() { return new Promise(() => {}); }
+      createDataChannel() { return new EventTarget(); }
+      close() {}
+    }
+    const p = page({ Peer, videos: [{}] });
+    p.capture();
+    const peer = new p.window.RTCPeerConnection();
+    const channel = peer.createDataChannel('message');
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    end(peer, channel);
+    t.mock.timers.tick(4000);
+    assert.ok(p.document.pointerLockElement);
+    t.mock.timers.tick(1000);
+    assert.equal(p.document.pointerLockElement, null);
+    assert.match(p.elements.button.textContent, /ขาดการเชื่อมต่อ.*F5/);
+  });
+}
+
 test('a late WebRTC read cannot overwrite a newer sample or restart polling', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pending = Promise.withResolvers();
@@ -302,57 +412,34 @@ test('a late WebRTC read cannot overwrite a newer sample or restart polling', as
   assert.equal(reads, 3);
 });
 
-test('GTA VI desktop controls follow the Xbox Default layout and vehicle state', () => {
+test('every key presses the buttons its command says, in every situation', () => {
   const p = page({ tester: true });
   p.capture();
-  function press(code, ...buttons) {
-    p.down(code);
-    const state = p.poll(50)[0];
-    assert.deepEqual([...state.buttons].flatMap((b, i) => b.pressed ? [i] : []), buttons, code);
-    p.up(code);
-    return [...state.axes];
+  const NAMES = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE'];
+  const press = (type, code) => {
+    if (/^Mouse/.test(code)) p.input(type === 'down' ? 'mousedown' : 'mouseup', { button: +code.at(-1) });
+    else p[type](code);
+  };
+  const { keys } = sanitize().profiles.gta6;
+  for (const layer of Object.keys(COMMANDS)) {
+    p.window.setPadLayer(layer);
+    for (const command of commandsOf(layer)) {
+      for (const code of keys[layer][command.id]) {
+        if (/^Wheel|CapsLock/.test(code) || !(command.hold ?? command.tap)) continue;
+        press('down', code);
+        const [{ axes, buttons }] = p.poll(60);
+        const got = [...NAMES.filter((_, i) => buttons[i].pressed),
+          ...[['LS_LEFT', -axes[0]], ['LS_RIGHT', axes[0]], ['LS_UP', -axes[1]], ['LS_DOWN', axes[1]],
+            ['RS_LEFT', -axes[2]], ['RS_RIGHT', axes[2]], ['RS_UP', -axes[3]], ['RS_DOWN', axes[3]]].filter(([, v]) => v > 0.2).map(([id]) => id)];
+        assert.deepEqual(got.sort(), [...(command.hold ?? command.tap)].sort(), `${layer} ${command.id} ${code}`);
+        press('up', code);
+        p.poll(600);
+      }
+    }
   }
-  press('ShiftLeft', 10);
-  press('Space', 0);
-  press('ControlLeft', 1);
-  press('KeyR', 2);
-  press('KeyE', 15);
-  press('KeyX', 0);
-  p.input('mousedown', { button: 2 });
-  press('KeyX', 6, 14);
-  p.input('mouseup', { button: 2 });
-  for (const [button, ids] of [[1, [11]], [3, [10, 11]], [4, [5]]]) {
-    p.input('mousedown', { button });
-    assert.deepEqual([...p.poll(50)[0].buttons].flatMap((b, i) => b.pressed ? [i] : []), ids);
-    p.input('mouseup', { button });
-  }
-  p.down('AltLeft');
-  p.input('mousemove', { movementX: -500, movementY: 0 });
-  const [radial] = p.poll(50);
-  assert.equal(radial.buttons.some((b) => b.pressed), false);
-  assert.equal(radial.axes[2], -1);
-  p.up('AltLeft');
-  assert.equal(p.poll(10)[0].axes[2], 0);
-  press('KeyF', 3);
-  press('KeyZ'); // tester has no vehicle picture
-  press('KeyW', 7);
-  press('KeyS', 6);
-  press('KeyN', 10);
-  press('Space', 0);
-  press('KeyH', 1);
-  assert.ok(press('KeyA')[0] < 0);
-  press('KeyB');
-  assert.ok(press('ShiftRight')[1] < 0);
-  assert.ok(press('ControlLeft')[1] > 0);
-  press('KeyQ', 2);
-  press('KeyE', 1);
-  press('KeyG', 10);
-  press('Space', 5);
-  press('F5');
-  assert.deepEqual(press('KeyW'), [0, -1, 0, 0]);
 });
 
-test('GTA VI shows the menu layer and resumes movement on the first WASD press', (t) => {
+test('F3 brings up the menu keys, and the first WASD press goes back to walking or driving', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = page({ lowLatency: true });
   p.capture();
@@ -365,7 +452,7 @@ test('GTA VI shows the menu layer and resumes movement on the first WASD press',
     p.up('ArrowUp');
     p.input('mousedown', { button: 0 });
     p.down(code);
-    const [pad] = p.poll();
+    const [pad] = p.poll(50);                    // a click just before is still passed on
     assert.deepEqual([...pad.axes], [x, y, 0, 0]);
     assert.ok(pad.buttons.every((button) => !button.pressed));
     assert.equal(p.elements.div.textContent, 'เดินเท้า');
@@ -373,102 +460,56 @@ test('GTA VI shows the menu layer and resumes movement on the first WASD press',
     p.up(code);
     assert.deepEqual([...p.poll(60)[0].axes], [0, 0, 0, 0]);
   }
-  p.down('KeyZ');
+  p.down('F1');
   p.down('F3');
   p.down('KeyW');
   assert.equal(p.poll()[0].buttons[7].pressed, true);
-  assert.equal(p.elements.div.textContent, 'ยานพาหนะ');
-  p.down('F5');
+  assert.equal(p.elements.div.textContent, 'รถและเรือ');
+  p.down('F1');
   assert.equal(p.poll()[0].axes[1], -1);
   assert.equal(p.poll()[0].buttons[7].pressed, false);
 });
 
-test('F6 distinguishes control bindings from estimated game state and the source of a decision', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const p = page();
-  p.capture();
-  const box = p.elements.div;
-  p.down('F6');
-  assert.match(box.textContent, /UNKNOWN/);
-  await p.poll()[0].vibrationActuator.playEffect('dual-rumble', { duration: 20, strongMagnitude: 0.5 });
-  p.down('KeyF');
-  assert.match(box.textContent, /เดินเท้า\nENTERING_VEHICLE · รอยืนยัน .*คำสั่งสั่น 1/);
-  p.up('KeyF');
-  p.down('KeyZ');
-  assert.match(box.textContent, /IN_VEHICLE · เลือกเอง/);
-  p.down('KeyF');
-  assert.match(box.textContent, /กำลังลงรถ · เดิน\nEXITING_VEHICLE/);
-  p.down('F5');
-  assert.match(box.textContent, /ON_FOOT · เลือกเอง/);
-  p.down('F6');
-  assert.equal(box.hidden, true);
-});
-
-test('F4 hides labels while allowing a short menu check on pause', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const p = page();
-  p.capture();
-  p.down('F4');
-  p.down('F4');
-  assert.equal(p.prompts.mode, null);
-  assert.equal(p.prompts.watchMenu, false);
-  p.down('KeyP');
-  assert.equal(p.prompts.mode, null);
-  assert.equal(p.prompts.watchMenu, true);
-  p.input('blur');
-  assert.equal(p.prompts.watchMenu, false);
-});
-
-test('PC labels follow in-game and menu assignments, rebinds and capture', (t) => {
+test('PC labels follow the situation, rebinds and capture', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = page();
   p.capture();
   assert.equal(p.prompts.mode, 'auto');
-  assert.deepEqual({ ...p.prompts.labels }, { A: 'Enter', B: '⌫', X: 'R', Y: 'F' });
+  const shown = (...buttons) => Object.fromEntries(buttons.map((button) => [button, p.prompts.labels[button]]));
+  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'first'), { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
+  assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
+  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
   p.down('F3');
-  assert.equal(p.prompts.labels.X, 'Space');
-  p.down('Space');
-  assert.equal(p.poll(50)[0].buttons[2].pressed, true);
-  p.up('Space');
+  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
+  const { foot, drive, fly } = p.prompts.labels.game;
+  assert.deepEqual([foot.A, foot.DOWN, foot.R, foot.L], ['Space', 'Z', 'เมาส์', 'WASD'], 'for the pages that tell how to play');
+  assert.deepEqual([drive.RT, drive.LT, drive.RB, drive.L, fly.X, fly.L], ['W', 'S', 'M1', 'AD', 'A', '↑←↓→']);
+  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', 'Q', '←', 'Alt', 'G'], 'holding and pressing are two commands');
   p.down('F3');
+  p.down('F1');
+  assert.deepEqual([p.prompts.labels.B, p.prompts.labels.tap.B], ['X', 'H']);
+  p.down('AltLeft');
+  p.poll(300);
+  p.look();
+  assert.deepEqual([p.prompts.labels.Y, p.prompts.labels.B, p.prompts.labels.tap.B, p.prompts.labels.RT], ['E', 'X', undefined, 'W'], 'what is open decides first');
+  p.up('AltLeft');
+  p.poll(300);
+  p.look();
+  assert.equal(p.prompts.labels.tap.B, 'H');
+  p.down('F1');
   p.down('F4');
   assert.equal(p.prompts.mode, 'legend');
   p.down('F4');
   assert.equal(p.prompts.mode, null);
   p.down('F4');
   const profile = sanitize().profiles.gta6;
-  profile.foot.X = ['KeyU'];
-  profile.foot.B = [];
+  profile.keys.foot.RELOAD = ['KeyU'];
+  profile.keys.foot.CROUCH = profile.keys.foot.CANCEL = [];
   p.setProfile(profile);
   assert.equal(p.prompts.labels.X, 'U');
   assert.equal(p.prompts.labels.B, undefined);
   p.down('F8');
   assert.equal(p.prompts.mode, null);
-});
-
-test('the optional centre scan runs only on foot, independently of the prompt display', (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] });
-  const p = page();
-  p.capture();
-  assert.equal(p.prompts.autoBreakIn, false);
-  const profile = sanitize().profiles.gta6;
-  profile.mouse.autoBreakIn = true;
-  p.setProfile(profile);
-  assert.equal(p.prompts.autoBreakIn, true);
-  for (const [code, expected] of [
-    ['F4', true], ['F4', true], ['F3', false], ['KeyW', true],
-    ['KeyZ', false], ['F5', true], ['KeyB', false], ['F5', true],
-  ]) {
-    p.down(code);
-    p.up(code);
-    assert.equal(p.prompts.autoBreakIn, expected, code);
-  }
-  p.input('blur');
-  assert.equal(p.prompts.autoBreakIn, false);
-  p.input('focus');
-  assert.equal(p.prompts.autoBreakIn, true);
-  p.down('F8');
-  assert.equal(p.prompts.autoBreakIn, false);
 });
 
 test('low latency keeps flicks visible for one game frame with no backlog or reversal delay', () => {
@@ -594,4 +635,38 @@ test('low latency tunes only paired audio and video and reports separate input a
   assert.equal(chat.jitterBufferTarget, 40);
   peer.close();
   assert.equal(frame, null);
+});
+
+test('the labels hear which keys are down, by the names that they have', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  p.down('KeyW'); p.down('ShiftLeft');
+  assert.deepEqual(p.pressed, ['W', 'Shift']);
+  p.input('mousedown', { button: 0 });
+  p.up('KeyW');
+  assert.deepEqual(p.pressed, ['Shift', 'M1']);
+  p.input('wheel', { deltaY: 100 });
+  assert.deepEqual(p.pressed, ['Shift', 'M1', 'ล้อ↓']);
+  t.mock.timers.tick(80);
+  assert.deepEqual(p.pressed, ['Shift', 'M1'], 'a notch of the wheel is soon over');
+  p.window.dispatchEvent(new Event('blur'));
+  assert.deepEqual(p.pressed, []);
+});
+
+test('F6 tells the keys in use from what the app makes of the game, and what that rests on', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  const box = p.elements.div;
+  const press = (code) => { p.down(code); p.up(code); p.look(); return box.textContent; };
+  assert.match(press('F6'), /UNKNOWN/);
+  await p.poll()[0].vibrationActuator.playEffect('dual-rumble', { duration: 20, strongMagnitude: 0.5 });
+  assert.match(press('KeyF'), /^เดินเท้า\nENTERING_VEHICLE · รอยืนยัน .*คำสั่งสั่น 1$/);
+  assert.match(press('F1'), /^รถและเรือ\nIN_VEHICLE · เลือกเอง/);
+  assert.match(press('KeyF'), /^เดินเท้า\nEXITING_VEHICLE/);
+  press('F2');
+  assert.match(press('F1'), /^เดินเท้า\nON_FOOT · เลือกเอง/);
+  press('F6');
+  assert.equal(box.hidden, true);
 });

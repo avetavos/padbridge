@@ -1,0 +1,663 @@
+'use strict';
+
+// Works out from the picture what the game is showing. All positions are those in a 1080p picture.
+// Runs in a worker where it can, so the functions here must not use anything but each other.
+
+/**
+ * How well a drawing fits at (x, y), give or take `reach` pixels: 1 is perfect. In `rows`, # is lit, - is
+ * the dark outline and . can be anything. How bright it all is, or in front of what, makes no difference.
+ */
+function likeness(grey, width, rows, x, y, { from = 0, to = rows[0].length, reach = 1 } = {}) {
+  let best = 0;
+  for (let dy = -reach; dy <= reach; dy++) {
+    for (let dx = -reach; dx <= reach; dx++) {
+      let n = 0, lit = 0, sum = 0, squares = 0, bright = 0;
+      rows.forEach((row, j) => {
+        for (let i = from; i < to; i++) {
+          const v = grey[(y + dy + j) * width + x + dx + i];
+          if (row[i] === '.' || v === undefined) continue;
+          n += 1; sum += v; squares += v * v;
+          if (row[i] === '#') { lit += 1; bright += v; }
+        }
+      });
+      const spread = (squares - (sum * sum) / n) * lit * (1 - lit / n);
+      if (spread > 0) best = Math.max(best, (bright - (sum * lit) / n) / Math.sqrt(spread));
+    }
+  }
+  return best;
+}
+
+/**
+ * The game shows its small map in vehicles, with a card naming the vehicle when you get in.
+ * Looks for both in the bottom-left corner: `grey` is 640 x 480 brightness values, at the
+ * size they have in a 1080p picture. The map is known by its frame, a thin bright line around
+ * a box. `known` is where the frame was before; the game's settings can move and resize it.
+ */
+function findHud(grey, known) {
+  const W = 640, H = 480, BESIDE = 5, OVER = 3;
+  /**
+   * How much of a straight line, give or take 2, is part of a frame. `bright`: brighter than what
+   * is on both sides of it. `step`: on top of a white floor the frame does not show, but there
+   * one side of it is darker than the other, all along.
+   */
+  const line = (at, from, to, upright) => {
+    const [along, across, limit] = upright ? [W, 1, W] : [1, W, H];
+    let bright = 0, step = 0;
+    for (let k = Math.max(BESIDE, at - 2); k <= Math.min(limit - BESIDE - 1, at + 2); k++) {
+      let on = 0, up = 0, down = 0;
+      for (let i = from; i < to; i++) {
+        const v = grey[k * across + i * along] - OVER;
+        const before = grey[(k - BESIDE) * across + i * along], after = grey[(k + BESIDE) * across + i * along];
+        if (v > before && v > after) on += 1;
+        if (after - before > OVER + 1) up += 1; else if (before - after > OVER + 1) down += 1;
+      }
+      bright = Math.max(bright, on / (to - from));
+      step = Math.max(step, up / (to - from), down / (to - from));
+    }
+    return { bright, step };
+  };
+  /** The four sides of a box. The corners are round, so leave them out. */
+  const sides = ({ x, y, w, h }) => {
+    const c = Math.round(h * 0.09);
+    if (x < 0 || y < 0 || x + w >= W || y + h >= H) return [];
+    return [line(y, x + c, x + w - c), line(y + h, x + c, x + w - c), line(x, y + c, y + h - c, true), line(x + w, y + c, y + h - c, true)];
+  };
+
+  // Icons sit on the frame and can hide most of one side, so three will do. On a bright street two can
+  // fade; then the player's arrow has to be there too: white, on a dark disc, always at the same spot.
+  const hasArrow = ({ x, y, w, h }) => {
+    const i = Math.round(y + (h * 130) / 167) * W + Math.round(x + w / 2), r = Math.round((h * 7) / 167);
+    return grey[i] > 160 && [i - r, i + r, i - r * W, i + r * W].every((at) => grey[at] < 90);
+  };
+  const frame = known ? sides(known) : [];
+  const solid = frame.filter(({ bright, step }) => bright > 0.41 || step > 0.66).length;
+  const faded = solid === 2 && frame.every(({ bright, step }) => bright > 0.27 || step > 0.55) && hasArrow(known);
+  let map = solid >= 3 || faded ? known : null;
+  if (!map) {
+    // Somewhere else: find level lines, and try the boxes that a pair of them could belong to.
+    const lines = [];
+    const hits = new Uint8Array(W);
+    for (let y = BESIDE; y < H - BESIDE; y++) {
+      const row = y * W, above = row - BESIDE * W, below = row + BESIDE * W;
+      let total = 0;
+      for (let x = 0; x < W; x += 2) total += hits[x] = grey[row + x] - OVER > grey[above + x] && grey[row + x] - OVER > grey[below + x] ? 1 : 0;
+      if (total < 60) continue;
+      let dense = 0, from = -1, last = -1;
+      const close = () => { if (from >= 0 && last - from > 120) lines.push({ y, from: from - 22, to: last }); from = -1; };
+      for (let x = 0; x < W; x += 2) {
+        dense += hits[x] - (x >= 24 ? hits[x - 24] : 0);        // hits among the last 12 samples
+        if (dense < 8) continue;
+        if (from >= 0 && x - last > 60) close();
+        if (from < 0) from = x;
+        last = x;
+      }
+      close();
+    }
+    let best = 0.5;
+    for (const top of lines) {
+      for (const bottom of lines) {
+        const h = bottom.y - top.y;
+        if (h < 80 || h > 300 || Math.abs(top.from - bottom.from) > 40 || Math.abs(top.to - bottom.to) > 40) continue;
+        const w = Math.round(h * 1.8);
+        const from = Math.min(top.from, bottom.from), to = Math.max(top.to, bottom.to);
+        if (to - from < w * 0.75 || to - from > w * 1.05) continue;
+        for (let x = from - Math.round(h * 0.09) - 8; x <= from + 8; x += 3) {
+          const box = { x, y: top.y, w, h };
+          const weakest = Math.min(...sides(box).map(({ bright }) => bright));
+          if (Number.isFinite(weakest) && weakest > best) { best = weakest; map = box; }
+        }
+      }
+    }
+  }
+  if (!map) return { map: false, clock: false, card: false, panel: false, air: false };
+
+  // The rest is read at places given from the map's top-left corner, at its default size.
+  const unit = map.h / 167;
+  const bins = new Uint32Array(256);
+  /**
+   * Bright lettering in an area: how much of it that is, what is behind it, where its middle is, 0 to 1,
+   * and `rows`, how many lit pixels there are in each row.
+   */
+  const lettering = (x, y, w, h) => {
+    const left = Math.max(0, Math.round(map.x + x * unit)), top = Math.max(0, Math.round(map.y + y * unit));
+    const right = Math.min(W, Math.ceil(map.x + (x + w) * unit)), bottom = Math.min(H, Math.ceil(map.y + (y + h) * unit));
+    if (right <= left || bottom <= top) return { share: 0, behind: 255, middle: 0, rows: [] };
+    bins.fill(0);
+    for (let j = top; j < bottom; j++) for (let i = j * W + left, end = j * W + right; i < end; i++) bins[grey[i]]++;
+    const n = (right - left) * (bottom - top);
+    let behind = 0;
+    for (let count = bins[0]; count <= n / 2;) count += bins[++behind];                // the median
+    let lit = 0, sum = 0;
+    const rows = [];
+    for (let j = top; j < bottom; j++) {
+      const before = lit;
+      for (let i = left; i < right; i++) if (grey[j * W + i] > behind + 60) { lit += 1; sum += i; }
+      rows.push(lit - before);
+    }
+    return { share: lit / n, behind, middle: lit ? (sum / lit - left) / (right - left) : 0, rows };
+  };
+  /** Share of an area where neighbours are alike: a drawn surface, not the world. */
+  const smooth = (x, y, w, h) => {
+    let n = 0, on = 0;
+    for (let j = Math.max(0, Math.round(map.y + y * unit)); j < Math.min(H, map.y + (y + h) * unit); j++) {
+      for (let i = Math.max(0, Math.round(map.x + x * unit)); i < Math.min(W - 2, map.x + (x + w) * unit - 2); i++) {
+        n += 1; if (Math.abs(grey[j * W + i + 2] - grey[j * W + i]) < 4) on += 1;
+      }
+    }
+    return n ? on / n : 0;
+  };
+  // "9:08 am" is there when the player asked for the map. The m is always at the same place.
+  const M = [
+    '.---------.------.',
+    '-.##.###..-####..-',
+    '-################-',
+    '-###.--.###.--.##-',
+    '-##.----##.----##-',
+    '-##.----##--.--##-',
+    '-##.--.-##--.--##-',
+    '-##.--.-##--.--##-',
+    '-##.--.-##--.--##-',
+    '-##.--.-##--.--##-',
+    '-##.--.-##--.--##-',
+    '-##.--.-##--.--##-',
+    '-##.--.-##--.--##-',
+    '.---....---...---.',
+  ];
+  const clock = Math.abs(unit - 1) < 0.02
+    ? likeness(grey, W, M, map.x + 262, map.y + 18, { reach: 2 }) > 0.6
+    : [218, 234, 250, 266].every((x) => lettering(x, 11, 16, 18).share > 0.055);     // all along: an icon can be as bright
+  // The card sits on top of the map: lines of white text, 28 apart, right in the middle of a dark panel,
+  // and under them a strip with two dim icons. The name of a district and the next turn go between card
+  // and map. `panel`: something like it, `card`: the lines are where they belong, with nothing between them.
+  let panel = false, card = false;
+  for (const up of [0, -48, -73, -121]) {
+    const { share, behind, middle, rows } = lettering(2, up - 120, 296, 70);
+    if (share < 0.03 || share > 0.22 || behind > 74 || Math.abs(middle - 0.5) > 0.02
+      || lettering(20, up - 44, 260, 32).share > 0.07 || smooth(20, up - 44, 260, 32) < 0.7) continue;
+    panel = true;
+    const part = (from, to) => rows.slice(Math.round(from * unit), Math.round(to * unit));
+    const empty = (...at) => part(...at).filter((n) => n > 1).length < 2;
+    const line = (...at) => part(...at).every((n) => n > 0);
+    if (line(43, 58) && empty(61, 70) && empty(33, 40) && empty(5, 12) && (line(15, 30) || empty(15, 30))) card = true;
+  }
+  // In the air a scale of short level lines runs down the middle of the map, 16 apart. It moves as the
+  // nose goes up and down, and the player's arrow hides part of it.
+  const middle = Math.round(map.x + map.w / 2), gap = 15.9 * unit;
+  const tick = (y) => {
+    let on = 0;
+    for (let x = middle - 6; x <= middle + 6; x++) {
+      const v = Math.max(grey[y * W + x], grey[(y + 1) * W + x]);
+      if (v - grey[(y - 4) * W + x] > 20 && v - grey[(y + 5) * W + x] > 20) on += 1;
+    }
+    return on >= 10;
+  };
+  let air = false;
+  for (let start = 8; start < 8 + gap && !air; start++) {
+    let on = 0, n = 0;
+    for (let y = start; y < 160 * unit; y += gap) {
+      if (Math.abs(y - 130 * unit) < 18 * unit || map.y + y + 6 >= H) continue;
+      n += 1;
+      if (tick(Math.round(map.y + y))) on += 1;
+    }
+    air = on >= n - 1;
+  }
+  return { map: true, clock, card, panel, air, at: map };
+}
+
+/**
+ * Everything that has to be closed again (pause menu, map, phone, lists) says so in the same spot:
+ * "BACK", "EXIT" or "CLOSE MENU" (a list over the map) and a round B. `grey` is 50 x 16 values, half size, from x 1782, y 1022.
+ */
+function findExit(grey) {
+  // Rows 1-14, columns 3-49.
+  const EXIT = [
+    '....................................-######....',
+    '.......--------.-----------.........#########-.',
+    '.......#####.#.-##-##-#####-......-###########-',
+    '......-#####-##-##-##-#####-.....-####.#######.',
+    '......-##---.####.-##--.#.-.......####-..-#####',
+    '......-####..-###-.##-..##........####-##-#####',
+    '......-####..-###..##-..##.......#####----#####',
+    '......-##---.-###-.##-..##........####-##..####',
+    '......-##-...####.-##-..##........####-..-#####',
+    '......-####.-##-##-##-..##.......-####.#######.',
+    '......-#####.#.-##-##-..##.........###########.',
+    '.......--------.------.---..........#########-.',
+    '.....................................######.-..',
+  ];
+  const BACK = [
+    '..--..----..-------------..',
+    '-####-.-##-.-.###--##.-##-.',
+    '-#####-.-##-.-#####-##.##.-',
+    '-##-##--.##-..##-##-##.##..',
+    '-##.##--###-.##-..-####.-..',
+    '-####.--####-.##-..-#####-.',
+    '-##-##--#.##-.##----##.##-.',
+    '-##-##..####-.##-##-##.##..',
+    '-##.##-#####..##.##-##..#.-',
+    '-#####-##--##-####.-##.-##-',
+    '..--------.----------.-----',
+  ];
+  const MENU = [
+    '-...-----------.----------.',
+    '#-...#-.####-#..-#.-##-.#.-',
+    '#.--##-.####-##--#.-##-.#.-',
+    '##.###-.#.---##.-#.-##-.#.-',
+    '######-.###.-###.#.-##-.#.-',
+    '#.#.##-.###.-#####.-##-.#.-',
+    '#..-##-.#.---##.##.-##-.#.-',
+    '#.--##-.#.---##-##.-##-.#.-',
+    '#..-##-.#...-##-.#.-##..#.-',
+    '#..-##-.####-##--..-.####-.',
+    '.-.--.--...--..-.--.--..-..',
+  ];
+  const like = (rows, y, part) => likeness(grey, 50, rows, 3, y, part);
+  return Math.max(like(EXIT, 1, { to: 30 }), like(BACK, 2), like(MENU, 2)) > 0.72 && like(EXIT, 1, { from: 33 }) > 0.6;
+}
+
+/**
+ * The weapon wheel: eight boxes, clockwise from the top. The chosen one has a white frame, and those
+ * with nothing in them show only the blurred world. `grey` is 400 x 345 values, half size, from x 560, y 180.
+ */
+function findSlot(grey) {
+  const W = 400;
+  const boxes = [[200, 37], [315, 92], [345, 173], [315, 254], [200, 309], [85, 254], [55, 173], [85, 92]];
+  let slot = null, filled = 0;
+  boxes.forEach(([cx, cy], n) => {
+    /** Average along one side of the box, wherever it is brightest within 2 px. */
+    const side = (dx, dy) => {
+      let best = 0;
+      for (let k = -2; k <= 2; k++) {
+        let sum = 0;
+        const reach = dx ? 26 : 42;
+        for (let i = -reach; i <= reach; i++) sum += dx ? grey[(cy + i) * W + cx + dx + k] : grey[(cy + dy + k) * W + cx + i];
+        best = Math.max(best, sum / (2 * reach + 1));
+      }
+      return best;
+    };
+    if (Math.min(side(48, 0), side(-48, 0), side(0, 32), side(0, -32)) > 205) slot = n;
+    let edges = 0;
+    for (let y = cy - 25; y < cy + 13; y++) for (let x = cx - 39; x < cx + 39; x++) if (Math.abs(grey[y * W + x + 1] - grey[y * W + x]) > 20) edges += 1;
+    if (edges > 38 * 78 * 0.02) filled |= 1 << n;
+  });
+  return { slot, filled };
+}
+
+/**
+ * The ring of a lock, for the right stick: a marker with lettering that moves inside a shaded arc. A crosshair
+ * or a button alone is not one. `data` is the middle of the picture as RGBA, 96 x 96, at the size of a 900p picture.
+ */
+function findRing(data) {
+  const around = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]);
+  const pixel = (x, y) => (Math.round(y) * 96 + Math.round(x)) * 4;
+  const arc = (cx, cy) => around.filter(([dx, dy]) => {
+    const at = (radius) => pixel(cx + radius * dx, cy + radius * dy);
+    const i = at(31), green = data[i + 1];
+    // Muted purple, before it fills with pink, with a dark outline.
+    return green >= 55 && data[i] >= green + 6 && data[i + 2] >= green - 6 && green - Math.min(...[36, 37, 38].map((radius) => data[at(radius) + 1])) > 18;
+  }).length >= 6;
+  if (!arc(51.5, 51.5) && !arc(47.5, 47.5)) return false;       // not quite in the middle, depending on the size
+
+  // The marker: a bright disc with dark lettering and a dark border, anywhere the stick can push it.
+  for (let y = 29; y <= 71; y += 2) {
+    for (let x = 29; x <= 71; x += 2) {
+      if (data[pixel(x, y - 9)] < 175 || data[pixel(x, y + 9)] < 175) continue;
+      let bright = 0, border = 0, ink = 0;
+      for (const [dx, dy] of around) {
+        const i = pixel(x + 9 * dx, y + 9 * dy);
+        if (data[i] >= 175 && data[i + 1] >= 100 && data[i + 2] >= 135) {
+          bright += 1;
+          if (data[i] - data[pixel(x + 14 * dx, y + 14 * dy)] > 50) border += 1;
+        }
+        if (data[pixel(x + 4 * dx, y + 4 * dy)] < 110) ink += 1;
+      }
+      if (bright >= 13 && border >= 10 && ink >= 3) return true;
+    }
+  }
+  return false;
+}
+
+// ── Looking ──
+// Parts of the picture that are read, and where they go on the canvas they are read from.
+const PARTS = [
+  { from: [0, 600, 640, 480], to: [0, 0, 640, 480] },           // small map and card
+  { from: [1782, 1022, 100, 32], to: [0, 480, 50, 16] },        // BACK or EXIT
+  { from: [906, 34, 52, 32], to: [60, 480, 52, 32] },           // the tab "MAP"
+  { from: [0, 0, 1920, 1080], to: [120, 480, 32, 18] },         // the whole picture
+  // Just outside and inside of where the cinematic camera has its black bars. The small map and the
+  // prompts can be on the lower one, but not at its very bottom. `exact`: do not blend with what is around.
+  { from: [0, 8, 1920, 36], to: [160, 480, 64, 2], exact: true },
+  { from: [0, 72, 1920, 40], to: [160, 484, 64, 2], exact: true },
+  { from: [0, 964, 1920, 40], to: [160, 488, 64, 2], exact: true },
+  { from: [0, 1062, 1920, 16], to: [160, 492, 64, 2], exact: true },
+];
+
+/**
+ * Makes the function that reads one frame. `job`: { width, height, known, wheel, down, prompts }, where `down`
+ * are the pad's buttons that are pressed. It calls
+ * `follow` with the pad's buttons that were on screen before, `marks`, as soon as it knows where they are
+ * now. `about` is the kind of vehicle when the game shows its controls. Only when asked for: `ring` looks for
+ * the ring of a lock, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
+ * `shadow` a small copy of the whole picture as `shadowPixels`.
+ */
+function createScan(parts, matcher) {
+  const context = (width, height) => {
+    const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) :
+      Object.assign(document.createElement('canvas'), { width, height });
+    const paint = canvas.getContext('2d', { willReadFrequently: true });
+    paint.imageSmoothingQuality = 'medium';
+    return paint;
+  };
+  const paint = context(640, 512);
+  const grey = new Uint8Array(640 * 512);
+  const matchPrompts = matcher();
+  let whole, wheel, area, centre, text, scene, corner = [], marks = [], band = 0;
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  /** What has not really moved stays exactly where it was. A disc that is down is smaller, all at once: its label is not. */
+  const steady = (hit, old) => (old ? {
+    ...hit, ...(apart(hit, old) < 1 && { x: old.x, y: old.y }), ...(hit.size < old.size * 0.9 && { size: old.size, wide: old.wide, down: true }),
+  } : hit);
+  const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
+  const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
+
+  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, ring, ocr, shadow }, follow) => {
+    const u = width / 1920, v = height / 1080;
+    // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
+    if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
+    whole.drawImage(video, 0, 0, width, height);
+    const frame = whole.canvas;
+
+    /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
+    const search = (x, y, w, h, known = []) => {
+      area ??= context(1280, 256);
+      area.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
+      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y })))
+        .map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
+    };
+    // Some move with what they belong to, and their labels have to keep up. So they come before everything
+    // else: close to where they were, then further around.
+    const found = marks.map((mark) => {
+      for (const reach of [24, 72]) {
+        const from = (at, size) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
+        const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach, [mark])
+          .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
+        if (hit) return { ...steady(hit, mark), times: mark.times + 1, missed: 0 };
+      }
+      return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
+    }).filter(({ missed }) => missed < 3);
+    // The page with the controls has View here, and over the controller what they are for: the width tells.
+    let about;
+    if (found.some(({ button, x, y }) => button === 'VIEW' && Math.hypot(x - 664, y - 176) < 4)) {
+      area.drawImage(frame, 1110 * u, 192 * v, 375 * u, 28.5 * v, 0, 0, 250, 19);
+      const { data } = area.getImageData(0, 0, 250, 19), lit = [];
+      for (let i = 0; i < 250 * 19; i++) if (data[4 * i + 1] > 190) lit.push(i % 250);
+      const wide = Math.max(...lit) - Math.min(...lit) + 1;
+      about = { 188: 'drive', 64: 'drive', 76: 'fly' }[[188, 64, 76].find((w) => Math.abs(wide - w) < 2)];    // land and water, bicycle, aircraft
+    }
+    if (found.length) follow({ marks: [...corner, ...found.filter(({ times }) => times > 1)], about });
+
+    for (const { from: [x, y, w, h], to, exact } of parts) {
+      paint.imageSmoothingEnabled = !exact;
+      paint.drawImage(frame, x * u, y * v, w * u, h * v, ...to);
+    }
+    const { data } = paint.getImageData(0, 0, 640, 512);
+    toGrey(data, grey);
+    const seen = { ui: null, map: false, clock: false, card: false, panel: false, air: false, bars: false, blank: false };
+
+    const all = cut(120, 480, 32, 18);
+    seen.blank = Math.max(...all) - Math.min(...all) < 12;
+    const [above, top, bottom, below] = [480, 484, 488, 492].map((y) => cut(160, y, 64, 2).sort());
+    // In a dark scene the picture next to the bars is as black as they are, so there is no telling: null.
+    if (above[121] < 4 && below[121] < 4) seen.bars = top[64] + bottom[64] > 16 || top[120] + bottom[120] > 40 ? true : null;
+
+    if (findExit(cut(0, 480, 50, 16))) {
+      // The active tab is written in pink.
+      let pink = 0;
+      for (let y = 480; y < 512; y++) {
+        for (let x = 60; x < 112; x++) {
+          const i = (y * 640 + x) * 4;
+          if (data[i] > 190 && data[i] - data[i + 1] > 55 && data[i + 2] - data[i + 1] > 10) pink += 1;
+        }
+      }
+      seen.ui = pink > 52 * 32 * 0.08 ? 'map' : 'list';
+    } else if (!seen.blank) Object.assign(seen, findHud(grey.subarray(0, 640 * 480), known));
+
+    if (wantWheel) {
+      wheel ??= { paint: context(400, 345), grey: new Uint8Array(400 * 345) };
+      wheel.paint.drawImage(frame, 560 * u, 180 * v, 800 * u, 690 * v, 0, 0, 400, 345);
+      toGrey(wheel.paint.getImageData(0, 0, 400, 345).data, wheel.grey);
+      Object.assign(seen, findSlot(wheel.grey));
+    }
+    if (prompts) {
+      // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
+      // The last line can name what a button is held for, and shows it held from the start.
+      const held = down.map((button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 }));
+      corner = search(988, 464, 292, 256, [...corner, ...held]).filter(({ x, y }) => x >= 1040 && y >= 480)
+        .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 3)))
+        .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
+      seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
+      if (seen.hits[0]) seen.hits[0].first = true;
+      seen.marks = [...corner];
+      const fresh = (hit, among) => among.every((other) => apart(hit, other) > 10);
+      marks = [];
+      for (const mark of found) {
+        if (!fresh(mark, seen.marks)) continue;
+        marks.push(mark);
+        if (mark.times > 1) seen.marks.push(mark);            // something seen only once may be nothing
+      }
+      // New ones can be anywhere: look in one part of the picture after another.
+      band = (band + 180) % 720;
+      for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
+        if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
+      }
+      seen.loose = marks.length > 0;
+      seen.about = about;
+    }
+    if (ring) {
+      centre ??= context(96, 96);
+      const side = (96 * height) / 900;
+      centre.drawImage(frame, (width - side) / 2, (height - side) / 2, side, side, 0, 0, 96, 96);
+      seen.breakIn = findRing(centre.getImageData(0, 0, 96, 96).data);
+    }
+    if (ocr) {
+      text ??= context(ocr.width, ocr.height);
+      text.clearRect(0, 0, ocr.width, ocr.height);
+      for (const [name, { left, top, x, y, w, h }] of Object.entries(ocr.regions)) {
+        if (name !== 'card') text.drawImage(frame, left * 1.5 * u, top * 1.5 * v, w * 1.5 * u, h * 1.5 * v, x, y, w, h);
+        else if (seen.panel) text.drawImage(frame, seen.at.x * u, (600 + seen.at.y - 1.25 * seen.at.h) * v, seen.at.w * u, 1.2 * seen.at.h * v, x, y, w, h);
+      }
+      seen.pixels = text.getImageData(0, 0, ocr.width, ocr.height).data;
+    }
+    if (shadow && !seen.blank) {
+      try {
+        scene ??= context(512, 288);
+        scene.drawImage(frame, 0, 0, 512, 288);
+        seen.shadowPixels = scene.getImageData(0, 0, 512, 288).data;
+      } catch { /* the game can be read without it */ }
+    }
+    return seen;
+  };
+}
+
+// The sandboxed preload cannot import a local worker file from the Xbox origin.
+// Bundle just our own functions. No page code or user data.
+function createWorker(matcher) {
+  const source = `
+    'use strict';
+    ${likeness}
+    ${findHud}
+    ${findExit}
+    ${findSlot}
+    ${findRing}
+    const scan = (${createScan})(${JSON.stringify(PARTS)}, ${matcher});
+    self.onmessage = ({ data: { frame, job } }) => {
+      try {
+        const seen = scan(frame, job, (early) => self.postMessage({ early }));
+        self.postMessage(seen, [seen.pixels, seen.shadowPixels].filter(Boolean).map(({ buffer }) => buffer));
+      } finally { frame.close(); }
+    };
+    self.postMessage('ready');
+  `;
+  const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
+  try { return new Worker(url); }
+  finally { URL.revokeObjectURL(url); }
+}
+
+function createReader(matcher) {
+  if (typeof VideoFrame !== 'function' || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') {
+    return createScan(PARTS, matcher);
+  }
+  let worker, fallback, retried = false;
+  return async (video, job, follow) => {
+    if (fallback) return fallback(video, job, follow);
+    let timer, frame, timedOut = false;
+    try {
+      const starting = !worker;
+      worker ??= createWorker(matcher);
+      frame = new VideoFrame(video);
+      return await new Promise((resolve, reject) => {
+        timer = setTimeout(() => { timedOut = true; reject(); }, 1000);
+        worker.onerror = worker.onmessageerror = reject;
+        const send = () => {
+          worker.onmessage = ({ data }) => (data.early ? follow(data.early) : resolve(data));
+          try { worker.postMessage({ frame, job }, [frame]); } catch (err) { reject(err); }
+        };
+        // A blocked worker only says so later. Until it has started, the frame stays here, to be given back.
+        if (starting) worker.onmessage = send; else send();
+      });
+    } catch {
+      frame?.close();
+      worker?.terminate();
+      worker = null;
+      // A suspended tab can miss the deadline once. Recreate a stalled worker
+      // once, but never keep retrying blocked workers or unsupported transfers.
+      if (timedOut && !retried) {
+        retried = true;
+        return undefined;
+      }
+      fallback = createScan(PARTS, matcher);
+      return undefined;
+    } finally {
+      clearTimeout(timer);
+    }
+  };
+}
+
+/**
+ * Picks the moments worth comparing with what a model in the cloud says: when it is not clear where the player
+ * is, and shortly after. The answer only tells whether to go on; it never reaches the page, the keys or the pad.
+ */
+function createShadowSampler(pad, report) {
+  let pending = false, next = 0, until = -Infinity;
+  const unclear = (state) => ['UNKNOWN', 'ENTERING_VEHICLE', 'EXITING_VEHICLE'].includes(state);
+  const clear = (state) => ['ON_FOOT', 'IN_VEHICLE', 'FLYING'].includes(state);
+  return {
+    prepare(now, sameStream) {
+      if (!sameStream) until = -Infinity;
+      if (!report || pending || now < next) return undefined;
+      const { state, reason, wHeld } = pad.gameState();
+      // A stream that has just started looks unclear too, whatever it shows. Wait until somebody plays.
+      if (state === 'UNKNOWN' && (reason === 'stale' || (reason === 'initial' && !wHeld))) return undefined;
+      if (unclear(state)) until = now + 1200;
+      else if (now > until || !clear(state)) return undefined;
+      next = now + 500;
+      return { wHeld };
+    },
+    async submit(pixels, { wHeld }, stream) {
+      pending = true;
+      try {
+        // What this picture made of it, with W as it was when the picture was taken.
+        const { state, layer, reason } = pad.gameState();
+        if (!unclear(state) && !clear(state)) return;
+        if (await report(pixels, { state, layer, reason, wHeld }, stream) === false) report = null;
+      } catch { report = null; } finally { pending = false; }
+    },
+  };
+}
+
+/**
+ * Looks at frames as they arrive: every one while something is changing, fewer otherwise, as told by
+ * `pad.watching()`. `keys` is the text of keys.svg. Returns the function that sets which labels go over the
+ * game's prompts; its `press` tells which keys are down. `recognition` reads words, `{ layout, read }`, and
+ * `reportShadow` takes pictures to compare with; without them neither is done.
+ */
+function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
+  const { createMatcher, createLabels } = globalThis.padPrompts;
+  const read = createReader(createMatcher);
+  const label = createLabels(keys);
+  let known = { x: 33, y: 284, w: 300, h: 167 };                // where the small map is by default
+  let mode = null, labels = null;
+  let video = null, busy = false, last = -Infinity, loose = false;
+  const shadow = reportShadow && createShadowSampler(pad, reportShadow);
+  let source = {}, stream = 0;                                 // counts up when the picture comes from elsewhere
+  let words = null, reading = false, nextRead = 0;
+
+  /** Reading words takes longer than a picture lasts. Nothing waits for it: they count for the pictures after it. */
+  async function readWords(pixels, sampled, of) {
+    reading = true;
+    nextRead = sampled + 450;
+    let result;
+    try { result = await recognition.read(pixels); } catch { /* no words, then */ }
+    reading = false;
+    const ms = Math.round(performance.now() - sampled);
+    if (of === stream) words = result && ms <= 600 ? { ...result, sampled, ms } : null;
+  }
+
+  async function look() {
+    let wait = pad.watching();
+    if (wait && loose) wait = 0;            // a label has to keep up with what it is on
+    const now = performance.now();
+    if (busy || wait === null || now - last < wait || document.hidden) return;
+    busy = true;
+    last = now;
+    const from = video, { videoWidth: width, videoHeight: height, srcObject } = video;
+    const same = source.from === from && source.srcObject === srcObject && source.width === width;
+    if (!same) { source = { from, srcObject, width }; stream += 1; words = null; }
+    try {
+      // The stream can change, or the player stop, during a read. An old picture is worse than none.
+      const late = () => from !== video || from.videoWidth !== width || from.srcObject !== srcObject || document.hidden || pad.watching() === null || performance.now() - now > 250;
+      const follow = ({ marks, about }) => { if (mode === 'auto' && !late()) label(labels, from, marks, about); };
+      const also = pad.looksFor();
+      const ocr = also.words && !reading && now >= nextRead ? recognition?.layout : undefined;
+      const sample = srcObject?.active && srcObject.getVideoTracks().length ? shadow?.prepare(now, same) : undefined;
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, ring: also.ring, ocr, shadow: !!sample }, follow);
+      if (!seen || late()) return;
+      if (seen.at) known = seen.at;
+      follow(seen);
+      loose = mode === 'auto' && (seen.loose || seen.marks.some(({ ring }) => ring));       // a ring can start to fill up
+      const { pixels, shadowPixels } = seen;
+      for (const own of ['at', 'marks', 'loose', 'about', 'pixels', 'shadowPixels']) delete seen[own];
+      if (words && now - words.sampled <= 850) seen.text = words;
+      pad.saw(seen);
+      if (pixels) readWords(pixels, now, stream);
+      if (shadowPixels) shadow.submit(shadowPixels, sample, stream);
+    } catch {
+      last = now + 1000;          // a protected stream can disallow reading
+    } finally {
+      busy = false;
+    }
+  }
+  function frame() {
+    if (!video) return;
+    const of = video;
+    of.requestVideoFrameCallback(() => { if (of === video) frame(); });
+    look();
+  }
+  setInterval(() => {
+    const next = playingVideo() ?? null;
+    if (next === video) return;
+    video = next;
+    frame();
+  }, 500);
+
+  const show = (nextMode, nextLabels) => {
+    const goesOn = mode === 'auto' && nextMode === 'auto';
+    mode = nextMode;
+    labels = nextLabels;
+    if (!goesOn) label(mode === 'legend' ? labels : null);      // the next picture gets the new labels
+  };
+  return Object.assign(show, { press: label.press, key: label.key });
+}
+
+if (typeof process !== 'undefined' && process.type === 'renderer') globalThis.watchScreen = watchScreen;
+else module.exports = { findHud, findExit, findSlot, findRing, createScan, PARTS, watchScreen };

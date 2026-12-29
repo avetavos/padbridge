@@ -5,18 +5,21 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}, drawKey = (name) => name) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
     'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE',
   ];
-  const WHEEL_TAP_MS = 80;
+  const TAP_MS = 80;
   const CAPS_TAP_MS = 120;
   // The page reads the pad once per frame, so a very short press could fall between two reads.
   const MIN_PRESS_MS = 50;
-  const RING_TIMEOUT_MS = 600; // stop holding if the scanner or video stalls
-  const LAYER_NAMES = { foot: 'เดินเท้า', drive: 'ยานพาหนะ', fly: 'บิน' };
+  // A wheel or menu that is open while a key is down needs this long to appear.
+  const OPEN_MS = 200;
+  const WHEEL_MS = 260;
+  const PLACES = ['foot', 'drive', 'fly'];
+  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
   const CARRY_MS = 300;
@@ -24,497 +27,446 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const STEER_START = 0.25;
   const STEER_IN_MS = 160;
   const STEER_OUT_MS = 80;
-  // Menu mode: the mouse works menus the way it does on a computer. Consoles have no
-  // pointer, so moving the mouse steps the selection and clicking confirms it.
-  const PC_MENU = {
-    A: ['Enter', 'Mouse0', 'ShiftLeft', 'ShiftRight'], B: ['Backspace', 'Mouse2', 'KeyR'],
-    X: ['Space', 'KeyX'], Y: ['KeyF'], LB: ['Tab'], RB: ['KeyQ', 'Mouse4'],
-    UP: ['WheelUp', 'ArrowUp', 'KeyW'], DOWN: ['WheelDown', 'ArrowDown', 'KeyS'],
-    LEFT: ['ArrowLeft', 'KeyA'], RIGHT: ['ArrowRight', 'KeyD', 'KeyE'],
-    VIEW: ['KeyV'], MENU: ['KeyP'], GUIDE: ['F9'],
-  };
-  const movement = { KeyW: 'LS_UP', KeyA: 'LS_LEFT', KeyS: 'LS_DOWN', KeyD: 'LS_RIGHT' };
+  const LOST_MS = 5000;           // without a connection this long, the stream is not coming back
   const STEP_CM = 0.4;            // mouse travel per menu step
   const STEP_MS = 60;             // how long a step is pressed, and the pause after it
+  const GLIDE_PX = 300;           // a wheel that glides: this far is a notch, and one roll 600 to 1400
+  // On the map a full stick moves this many pixels of a 1080p picture a second, and the first fifth nothing.
+  const PAN_SPEED = 1085;
+  const PAN_DEADZONE = 0.2;
+  const PAN_RAMP = 280;           // it takes this long, ms, to get up to speed
+  const PAN_PER_CM = 420;
+  const PAN_TILT = 1.4;           // it is seen at an angle, so up and down look shorter
+  const YOKE_SPEED = 12;          // cm of mouse a second for full stick, flying with the mouse
+  const FRESH_MS = 700;           // what the picture showed counts no longer than this without a new one
 
   // ── State ──
-  const held = new Map();         // physical inputs and when each went down
-  let cachedActions = null;
-  const tapUntil = new Map();     // inputs released by a timer -> release time
-  const mouse = { dx: 0, dy: 0 };  // counts not used yet, for menus and weapon wheels
-  const look = {};                // where the mouse has pointed the camera, see mouseStick()
+  const down = new Map();         // every input that is down, and since when
+  const held = new Map();         // those that press something: { command, at }
+  let taps = [];                  // buttons let go by a timer: { command, buttons, until }
+  let macros = [];                // running and queued step sequences: { steps, at, since }
+  let wheel = null;               // choosing a weapon: { target, turns, from, last }
+  let steps = [];                 // queued menu steps: { button, start }
+  let waiting = [];               // keys pressed while something may be closing, see closing()
+  let cached = null;              // buttons pressed, while nothing changes
+  const mouse = { dx: 0, dy: 0 }; // counts not used yet, for menus and wheels
+  const look = {};                // low-latency camera, see fastLook()
   const steering = { x: 0, y: 0, at: 0 };
-  const game = createGameState();
-  const scenes = { menu: 'MENU', map: 'MENU', scan: 'VEHICLE_SCAN', locked: 'VEHICLE_SCAN',
-    wasted: 'WASTED', busted: 'BUSTED' };
-  let recognized = null, presence = null;
-  let shadowLabel = assets.shadow;
-  let watchingMenu = false;
-  let rumbleCount = 0;
+  const radial = { x: 0, y: 0, rotation: 0, at: 0 };
+  let aimingNow = false;
+
+  // Where the player is, and what the game has open over it: 'menu', 'map', 'phone' or nothing.
+  // Told by the picture, see saw(), or by hand.
+  let place = 'foot';
+  let open = null;
+  let pinned = false;             // opened by hand, so the picture does not close it
+  let outside = false;            // the Xbox itself or another app is in front of the game
+  let shown = null;               // tester: a layer picked on the settings page
+  const sight = {};               // what the picture showed last
+  let sure = false;               // whether `place` is known, or only assumed
+  let why = 'initial';            // what that rests on, for F6
+  let byHand = false;             // the player picked the place, so it stands until F, or until Z asks the game
+  let left = null;                // the kind of vehicle the player is getting out of
+  let asked = -Infinity;          // when the game was last asked to show the vehicle's name
+  let asks = 0;
+  const used = {};                // when a command was last given that the picture may answer
+  const ring = {};                // of a lock, in the middle of the picture, see watchRing()
+  let words = null, craft = null; // what was read last, see recognition.js, and the aircraft it named
+  let region = null;              // from the player's Xbox profile: { name, at }
+  let rumbles = 0;                // that the page asked for
+  let observer = assets.shadow;   // the name of what looks at the game as well, to compare; see shadow.js
+
   let active = false;
-  let blurred = false;
   let wantLock = false;           // the page can lock the mouse too; only our own lock counts
   let profile;
-  let layer = 'foot';             // 'foot', 'drive' or 'fly'
-  let extras = new Map();         // multi-button commands of the current layer, by id
-  let macros = [];                // running and queued step sequences
-  const radial = { x: 0, y: 0, rotation: 0, at: 0 };
-  const lockRing = { active: false, last: -Infinity, missed: false, dismissed: false };
-  const rotateKeys = { ArrowLeft: -1, ArrowRight: 1 };
-  let actionOf;                   // input code -> action, for the current layer
+  let tables = {};                // layer -> input code -> command
+  let shortcuts = new Map();      // input code -> action of the app
   let showStats = 1;              // 0 hidden, 1 short, 2 with details
   let showOverlay = false;
-  let overlay = null;             // { host, faces } once built
-  let overlayButton;
+  let overlay = null;             // { host, root } once built
+  let overlayButton, fadeOverlayButton;
   let statsBox;
   let statsText = '';
   let statsColor = '';
   let calibration = null;         // measuring by hand: { step, startedAt, result }
   let measuring = null;           // measuring from the picture: what the stick is held at
-  let pointerMode = false;
   let promptMode = 'auto';
-  let steps = [];                 // queued menu steps: { action, start }
 
-  function resetLook() {
-    Object.assign(look, {
-      askedX: 0, askedY: 0,       // degrees the mouse has asked for so far
-      stepX: 0, stepY: 0, at: 0,  // the latest mouse event: its share, and when it happened
-      gap: look.gap ?? 8,         // usual time between mouse events, ms
-      givenX: 0, givenY: 0,       // degrees passed on, which the game can only turn so fast
-      trail: [], polled: performance.now(), // calibrated positions or low-latency impulses
-      firstMove: null, lastMove: 0, lastEvent: 0, pendingAt: null,
-      outX: 0, outY: 0, aiming: false,
-    });
+  // ── Which command a key gives ──
+  /** Layers of keys that count now, the first one first. */
+  function layers(now = performance.now()) {
+    if (shown) return OVER.includes(shown) ? [shown, place] : [shown];
+    if (outside) return ['xbox'];
+    if (open && open !== 'phone') return [open];
+    const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
+    return [opener?.command.opens, open, place].filter(Boolean);
   }
-  function setHeld(code, downAt = performance.now()) {
-    held.set(code, downAt);
-    tapUntil.delete(code);
-    cachedActions = null;
+  function commandFor(code) {
+    // With a list over the map, the key that closes the map still does.
+    for (const layer of open === 'menu' && sight.overMap ? [...layers(), 'map'] : layers()) {
+      const command = tables[layer].get(code);
+      if (command) return command;
+    }
+    return undefined;
   }
-  function resetStick() {
-    radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
+  const holding = (test) => [...held.values()].some(({ command }) => test(command));
+  // LT means "aim" on foot but "brake" in a car.
+  const aiming = () => place === 'foot' && !outside && (!open || open === 'phone') && holding(({ hold }) => hold?.includes('LT'));
+
+  function setHeld(code, command, at = performance.now()) {
+    held.set(code, { command, at });
+    cached = null;
+  }
+  /** Let go of the keys. Presses that the game may not have noticed yet are finished first. */
+  function releaseKeys() {
+    const now = performance.now();
+    for (const { command, at } of held.values()) {
+      const until = at + Math.max(MIN_PRESS_MS, command.least ?? 0);
+      if (command.hold && !command.move && now < until) taps.push({ command, buttons: command.hold, until });
+    }
+    held.clear();
+    cached = null;
+    steps = [];
+    waiting = [];
+    steering.x = steering.y = 0;
+    steering.moving = false;
+    mouse.dx = mouse.dy = 0;
+    radial.x = radial.y = radial.rotation = 0;
+    for (const path of [turning, panning, flying]) path.reset();
     resetLook();
   }
   function releaseAll() {
-    held.clear();
-    cachedActions = null;
-    steering.x = steering.y = 0;
-    steering.moving = false;
-    tapUntil.clear();
-    Object.assign(lockRing, { active: false, last: -Infinity, missed: false, dismissed: false });
-    resetStick();
-    steps = [];
+    down.clear();
+    showPresses();
     macros = [];
+    wheel = null;
+    Object.assign(ring, { on: false, from: -Infinity, last: -Infinity, refused: false });
+    releaseKeys();
+    taps = [];
   }
-  function setLayer(next) {
-    layer = profile[next] ? next : 'foot';
-    extras = new Map((profile.extras[layer] ?? []).map((x) => [x.id, x]));
-    actionOf = new Map();
-    for (const map of [pointerMode ? PC_MENU : profile[layer], profile.app]) {
-      for (const [action, codes] of Object.entries(map)) {
-        for (const code of codes) actionOf.set(code, action);
-      }
+
+  /** The situation changed. Keys for walking and driving that are down go on with their new meaning. */
+  function change(nextPlace, nextOpen, nextOutside = outside) {
+    if (nextPlace === place && nextOpen === open && nextOutside === outside) return;
+    const moved = nextPlace !== place;
+    place = nextPlace;
+    open = nextOpen;
+    outside = nextOutside;
+    releaseKeys();
+    for (const [code, at] of down) {
+      const command = commandFor(code);
+      if (command?.move) setHeld(code, command, at);
     }
-    releaseAll();
-    if (isTester) window.dispatchEvent(new CustomEvent('padlayer', { detail: layer }));
+    showLayer();
+    if (moved) flash(`ชุดปุ่ม: ${assets.commands[place].name}`);
+  }
+  function showLayer() {
+    if (isTester) window.dispatchEvent(new CustomEvent('padlayer', { detail: shown ?? place }));
     else { renderStats(); fillOverlay(); syncPrompts(); }
   }
-  function watchRing() {
-    return active && !blurred && !calibration && !measuring && !pointerMode && layer === 'foot' && profile.mouse.autoBreakIn;
-  }
-  function syncPrompts() {
-    if (isTester) return;
-    const hudOCR = active && !blurred && !calibration && !measuring && !pointerMode &&
-      !!assets.ocrLayout && profile.mouse.hudOCR;
-    if (!hudOCR) recognized = null;
-    watchingMenu = active && !blurred && !calibration && !measuring && !pointerMode &&
-      promptMode !== 'auto' && game.watchMenu(performance.now());
-    if (!active || !promptMode || calibration || measuring) {
-      updatePrompts(null, undefined, watchRing(), watchingMenu, hudOCR);
-      return;
-    }
-    // Prefer dedicated menu aliases. Never advertise a key already taken by a shortcut.
-    const labels = {};
-    const names = {
-      Backspace: '⌫', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
-      Mouse0: 'M1', Mouse2: 'M2', Mouse1: 'M3', Mouse3: 'M4', Mouse4: 'M5',
-      ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl',
-    };
-    for (const [button, preferred] of Object.entries({ A: 'Enter', B: 'Backspace', X: 'Space', Y: 'KeyF' })) {
-      const sends = (action) => action === button || (button === 'Y' && action === 'VEHICLE');
-      const code = sends(actionOf.get(preferred)) ? preferred : [...actionOf].find(([, action]) => sends(action))?.[0];
-      if (code) labels[button] = names[code] ?? keyName(code);
-    }
-    updatePrompts(promptMode, labels, watchRing(), watchingMenu, hudOCR);
-  }
 
-  // A visual hint changes only how mouse movement is interpreted. It must
-  // never press a button or clear held movement keys.
-  function setAutoStick(on) {
-    if (lockRing.active === on) return;
-    lockRing.active = on;
-    if (!manualStick()) resetStick();
-    requestAnimationFrame(renderStats);
-  }
-  function expireRing(now) {
-    if (now - lockRing.last > RING_TIMEOUT_MS) setAutoStick(false);
-  }
-  const interruptsRing = (action) => /^(LT|RT|LB|MENU|GUIDE|B)$/.test(action) || extras.get(action)?.steps;
-  function checkRing(visible, newStream, now) {
-    expireRing(now);
-    if (newStream) {
-      setAutoStick(false);
-      lockRing.last = -Infinity;
-      lockRing.missed = false;
-    }
-    if (visible === undefined) return; // no fresh frame
-    if (!visible) {
-      if (lockRing.missed) {
-        setAutoStick(false);
-        lockRing.dismissed = false;
-      }
-      lockRing.missed = true;
-      return;
-    }
-    // Require two fresh detections to enter, tolerate one missed frame.
-    const confirmed = now - lockRing.last <= RING_TIMEOUT_MS && (lockRing.active || !lockRing.missed);
-    lockRing.last = now;
-    lockRing.missed = false;
-    if (!lockRing.dismissed && confirmed && !macros.length &&
-        ![...held.keys()].some((code) => interruptsRing(actionOf.get(code)))) setAutoStick(true);
-  }
-  // State estimation runs only on intent changes and new HUD observations.
-  // The poll loop reads the committed bindings and a single exit flag. Keep
-  // this factory inside installVirtualPad so Electron can serialize it.
-  function createGameState() {
-    const FRESH_MS = 700, ENTRY_MS = 5000, EXIT_MS = 4000;
-    let last = -Infinity, lastUsable = -Infinity, menuAt = -Infinity;
-    let manual = false, request = null, restore = null;
-    let evidence = 'initial', confidence = 'unknown';
-    let menu = false, menuHits = 0;
-    let map = false, mapSince = null, mapHits = 0, covered = false, missed = false;
-    let cardSince = null, lastCard = -Infinity;
-    let flight = null;
-
-    function resetEvidence() {
-      flight = null;
-      mapSince = cardSince = null;
-      lastCard = lastUsable = -Infinity;
-      mapHits = menuHits = 0;
-      map = missed = covered = menu = false;
-      evidence = 'initial';
-      confidence = 'unknown';
-    }
-    function reset(newProfile = false) {
-      recognized = null;
-      // Losing focus or replacing the stream invalidates the evidence.
-      // Keep the walking guard until we can tell how an exit ended.
-      if (newProfile) manual = false;
-      if (newProfile || !request?.exit) request = null;
-      resetEvidence();
-      last = menuAt = -Infinity;
-      restore = null;
-    }
-    function choose() {
-      flight = recognized = null;
-      manual = true;
-      request = restore = null;
-      cardSince = null;
-      evidence = 'initial';
-      confidence = 'unknown';
-    }
-    function door(at, layer, inLock) {
-      if (scenes[freshText(at)?.cue]) return;
-      if ((menu || menuHits > 0) && at - last <= FRESH_MS) return;
-      flight = null;
-      manual = false;
-      restore = cardSince = null;
-      request = {
-        at, exit: layer !== 'foot', allowMap: !map && !inLock && !menu,
-        sawNoMap: !map && mapHits >= 2 && !covered && at - lastUsable <= FRESH_MS,
-      };
-    }
-    function opened(at) {
-      menuAt = at;
-      if (request && !request.exit) request = null;
-      restore = null;
-    }
-    function commit(next, why, strength) {
-      request = restore = cardSince = null;
-      evidence = why;
-      confidence = strength;
-      return next;
-    }
-    function observe(frame, layer, input) {
-      const { sampled: at, newStream, map: visible, card, clock } = frame;
-      if (newStream && Number.isFinite(last)) reset();
-      if (at - last > FRESH_MS) {
-        resetEvidence();
-        restore = null;
-        if (request && at - request.at > FRESH_MS) request.allowMap = false;
-      }
-      last = at;
-      // A menu can obscure the minimap or show a panel that resembles a
-      // vehicle card. Its right-hand prompts can be clear even when the
-      // minimap crop is black. Freeze decisions on the first hit.
-      if (frame.menu !== undefined) {
-        menuHits = frame.menu ? Math.max(1, menuHits + 1) : Math.min(-1, menuHits - 1);
-        if (menuHits >= 2) menu = true;
-        if (menuHits <= -2) menu = false;
-      }
-      if (frame.menu || menu || scenes[recognized?.cue]) {
-        opened(at);
-        flight = null;
-        mapSince = cardSince = null;
-        lastUsable = -Infinity;
-        return;
-      }
-      if (frame.unusable) {
-        resetEvidence();
-        restore = null;
-        if (request) request.allowMap = false;
-        return;
-      }
-      lastUsable = at;
-      const age = request ? at - request.at : Infinity;
-      if (visible && card && age >= 0) {
-        cardSince ??= at;
-        lastCard = at;
-      } else cardSince = null;
-
-      if (!visible && map && !missed) { missed = true; mapHits = 0; return; }
-      missed = !visible;
-      if (visible !== map || mapSince === null) {
-        map = visible;
-        mapSince = at;
-        mapHits = 0;
-        covered = !map && (at - menuAt < 1200 || input.covering);
-      }
-      mapHits++;
-      if (manual) return;
-      const duration = at - mapSince;
-
-      if (layer === 'foot') {
-        // A command beside a door is an opportunity to interact, not
-        // evidence that the player has already entered the vehicle.
-        if (recognized?.cue === 'interaction' && (!request || recognized.sampled >= request.at)) {
-          if (request) request.allowMap = false;
-          restore = cardSince = null;
-          return;
-        }
-        // Input alone describes intent. An ambiguous interaction cancels
-        // the map shortcut, but a fresh vehicle card can still confirm it.
-        if (clock || input.lock || input.aim || (visible && age <= 0)) {
-          if (request) request.allowMap = false;
-          restore = null;
-        }
-        if (request && (age >= ENTRY_MS || input.lock || input.aim || clock)) request = null;
-        if (request && !visible && mapHits >= 2 && !covered && age >= 0) request.sawNoMap = true;
-        if (input.aim) { cardSince = null; return; }
-        // Be stricter before remapping held movement without a door request.
-        const confirmMs = !request && input.walking ? 350 : 120;
-        if (cardSince !== null && at - cardSince >= confirmMs) return commit('drive', 'card', 'high');
-        if (!visible || mapHits < 3 || duration < 350 || duration > 1500) return;
-        // A mission map can appear alongside a door prompt just after an
-        // OCR sample. Give that ambiguous map one read of its own. Bound
-        // the grace period so an unavailable reader cannot stall controls.
-        if (profile.mouse.hudOCR && assets.ocrLayout && duration < 800 &&
-            !(recognized?.sampled >= mapSince)) return;
-        if (request?.allowMap && request.sawNoMap && mapSince > request.at) return commit('drive', 'doorMap', 'medium');
-        if (restore && at - restore.at < 3000) return commit(restore.layer, 'return', 'medium');
-        return;
-      }
-      // The same OCR result can accompany several HUD samples. Only
-      // independent reads of the same make and model can refine the layer.
-      if (layer === 'drive' && !request && visible && card && recognized?.aircraft) {
-        if (flight?.vehicle === recognized.vehicle && recognized.sampled > flight.sampled &&
-            recognized.sampled - flight.sampled <= 1200) return commit('fly', 'aircraft', 'high');
-        flight = recognized;
-      } else flight = null;
-      // Keep W walking during an exit until fresh evidence resolves it.
-      // A frozen stream must never change a held W back into RT on a timer.
-      if (at - lastCard < 450) {
-        if (cardSince !== null && at - cardSince >= 350) {
-          if (request?.exit && age >= EXIT_MS) return commit(layer, 'card', 'high');
-          if (!request && layer !== 'fly') { evidence = 'card'; confidence = 'high'; }
-        }
-        return;
-      }
-      if (request?.exit) {
-        if (mapHits >= 2 && ((!visible && mapSince > request.at) || age > 1500)) return commit('foot', 'exit', 'medium');
-      } else if (!visible && !covered && duration > (input.pedals ? 6000 : 2500)) {
-        // A cutscene or ejection. Only allow a quick, uninterrupted return.
-        const next = commit('foot', 'lostMap', 'medium');
-        restore = { layer, at };
-        return next;
-      }
-    }
-
-    function describe(now, layer) {
-      const stable = { foot: 'ON_FOOT', drive: 'IN_VEHICLE', fly: 'FLYING' }[layer];
-      const cue = freshText(now)?.cue;
-      if (scenes[cue]) return [scenes[cue], 'high', cue];
-      if (menu && now - last <= FRESH_MS) return ['MENU', 'medium', 'prompts'];
-      if (cue === 'interaction' && layer === 'foot') return ['INTERACTION', 'high', cue];
-      if (cue === 'hotwire' && layer !== 'foot') return ['HOTWIRE', 'medium', cue];
-      if (manual) return [stable, 'manual', 'manual'];
-      if (request && now - request.at < (request.exit ? EXIT_MS : ENTRY_MS)) {
-        return [request.exit ? 'EXITING_VEHICLE' : 'ENTERING_VEHICLE', 'pending', 'door'];
-      }
-      if (now - lastUsable > FRESH_MS) return ['UNKNOWN', 'unknown', 'stale'];
-      if (request?.exit) return ['UNKNOWN', 'pending', 'door'];
-      if (layer === 'foot' && cardSince !== null) return ['UNKNOWN', 'pending', 'panel'];
-      if (layer !== 'foot' && !map) return ['UNKNOWN', 'unknown', covered ? 'covered' : 'noMap'];
-      if (evidence === 'initial') {
-        if (!map && mapHits >= 3) return ['ON_FOOT', 'medium', 'noMap'];
-        return ['UNKNOWN', 'unknown', 'initial'];
-      }
-      return [stable, confidence, evidence];
-    }
-    return {
-      reset, choose, door, opened, observe, describe,
-      get last() { return last; },
-      get exiting() { return !!request?.exit; },
-      get inMenu() { return menu; },
-      watchMenu: (now) => menu || now - menuAt < 1800,
-    };
-  }
-
-  const OPENS = /^(MENU|GUIDE|LB|UP|DOWN|LEFT|RIGHT|MAP)$/;
-  function freshText(now) {
-    return recognized && now - recognized.sampled <= 850 ? recognized : null;
-  }
-  const leaving = () => !isTester && game.exiting;
-  function chooseLayer(next) {
-    game.choose();
-    switchLayer(next);
-  }
-  function openedMenu() {
-    game.opened(performance.now());
-    if (promptMode !== 'auto' && !pointerMode && !watchingMenu) syncPrompts();
-  }
-  function saw(frame) {
-    const { sampled = performance.now(), newStream } = frame;
-    if (!active || blurred || pointerMode || measuring || calibration || (!newStream && sampled <= game.last)) return;
-    recognized = profile.mouse.hudOCR && !newStream && sampled >= frame.text?.sampled &&
-      sampled - frame.text.sampled <= 850 ? frame.text : null;
-    const input = { aim: false, walking: false, pedals: false, covering: false, lock: manualStick() };
-    for (const code of held.keys()) {
-      const action = actionOf.get(code);
-      if (action === 'LT' && layer === 'foot') input.aim = true;
-      if (action === 'RT' || action === 'LT') input.pedals = true;
-      if (action?.startsWith('LS_')) input.walking = true;
-      if (OPENS.test(action)) input.covering = true;
-    }
-    if (watchRing()) {
-      if (frame.menu || game.inMenu || scenes[recognized?.cue]) checkRing(false, true, sampled);
-      else checkRing(frame.card ? false : frame.breakIn, newStream, sampled);
-      input.lock ||= frame.breakIn || lockRing.active;
-    }
-    const next = game.observe({ ...frame, sampled }, layer, input);
-    if (next && next !== layer) switchLayer(next);
-    else {
-      if (next) {
-        // The exit failed. Don't ease a walking stick into the first
-        // throttle sample, even when the vehicle layer stayed the same.
-        steering.y = 0;
-        cachedActions = null;
-      }
-      if (watchingMenu && !game.watchMenu(sampled)) syncPrompts();
-      if (showStats === 2 || next) renderStats();
-    }
-  }
-
-  /** Change bindings mid-game; keys still held keep working under their new meaning. */
-  function switchLayer(next) {
-    const keep = [...held];
-    if (pointerMode) {
-      pointerMode = false;
-      keep.length = 0; // don't turn held menu clicks into shots
-      if (isTester) window.dispatchEvent(new CustomEvent('padpointer', { detail: false }));
-    }
-    setLayer(next);
-    for (const [code, downAt] of keep) if (actionOf.has(code) && !extras.get(actionOf.get(code))?.steps) setHeld(code, downAt);
-    flash(`โหมด${LAYER_NAMES[layer]}`);
-  }
   function applyProfile(next) {
-    const changed = next.name !== profile?.name;
     profile = next;
     mouse.countsPerCm = profile.mouse.dpi / 2.54;
     mouse.degreesPerCount = 360 / (profile.mouse.cm360 * mouse.countsPerCm);
-    if (changed) { game.reset(true); pointerMode = false; promptMode = 'auto'; }
-    setLayer(changed ? 'foot' : layer);
+    shortcuts = new Map(Object.entries(profile.app).flatMap(([action, codes]) => codes.map((code) => [code, action])));
+    tables = Object.fromEntries(Object.entries(assets.commands).map(([layer, { groups }]) => [layer, new Map(
+      Object.values(groups).flat().flatMap((command) => profile.keys[layer][command.id].map((code) => [code, command])))]));
+    releaseAll();
+    if (!isTester) showLayer();
   }
-  applyProfile(initialProfile);
-  onProfile((next) => {
-    applyProfile(next);
-    for (const peer of peers) tuneReceivers(peer);
-    reportCapture(active);
-    renderHud();
-  });
 
-  function queueSteps() {
-    const travel = mouse.countsPerCm * STEP_CM;
-    const horizontal = Math.abs(mouse.dx) > Math.abs(mouse.dy);
-    const distance = horizontal ? mouse.dx : mouse.dy;
-    if (Math.abs(distance) < travel) return;
-    const action = horizontal ? (distance > 0 ? 'RIGHT' : 'LEFT') : (distance > 0 ? 'DOWN' : 'UP');
-    if (steps.length < 3) steps.push({ action });
-    mouse.dx = mouse.dy = 0;
+  // ── What the picture shows ──
+  /** Start over: nothing is known about where the player is. */
+  function forget() {
+    const now = performance.now();
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity });
+    sure = byHand = false;
+    why = 'initial';
+    left = words = craft = null;
+    asks = 0;
+    for (const what of ['door', 'phone', 'close', 'pick', 'key']) used[what] = -Infinity;
   }
+  function settle(next, reason, certain = true) {
+    sure = certain;
+    why = reason;
+    sight.fresh = false;
+    asks = 0;
+    if (!left) used.door = -Infinity;
+    left = null;
+    change(next, open);
+  }
+
+  /** Getting out. The keys are those for walking at once: what drives a car would fire a weapon. */
+  function stepOut(now) {
+    const from = place;
+    change('foot', open);
+    left = from;
+    sure = byHand = false;
+    asks = 0;
+    used.door = used.out = now;
+  }
+
+  /** Called for every look at the picture; see readScreen() in screen.js for what is in it. */
+  function saw(seen) {
+    if (!active || outside || measuring || calibration) return;
+    if (layers().join() !== labelled) syncPrompts();              // a wheel is held open, and has its own keys
+    const now = performance.now();
+    if (now - sight.lookedAt > FRESH_MS) sight.backAt = now;
+    if (!seen.blank) sight.lookedAt = now;
+    words = seen.text ?? null;
+    sight.bars = seen.bars ?? sight.bars;                         // null: too dark to tell
+    if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
+    if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
+    else if (seen.filled === 0) sight.blurAt = now;
+
+    // Menus, the map and the phone all show a way out, in the same spot.
+    if (!seen.ui) sight.refused = false;
+    if (seen.ui && !sight.refused) {
+      sight.uiAt = now;
+      const next = seen.ui === 'map' ? 'map' : now - used.phone < 3000 ? 'phone' : 'menu';
+      if (next === 'phone') used.phone = now;
+      pinned = false;
+      // The pause menu comes half a second after the player closed the map; anything else lies over it.
+      if (next !== open) sight.overMap = open === 'map' && now - used.close > 1000;
+      change(place, next);
+    } else if (open && !pinned) {
+      // Pages follow one another with a gap, unless the player is on the way out. Behind the map there is always
+      // the pause menu, which comes up out of the dark, and behind a list over the map the map. Only the Menu
+      // button goes from there right into the game.
+      const closed = now - used.close < 2000;
+      const more = (open === 'map' || sight.overMap) && !(closed && used.menu);
+      const out = closed && !more && !seen.blank;
+      if (now - sight.uiAt > (out ? 40 : more || now - used.pick < 2000 ? 800 : 300)) change(place, null);
+    }
+    if (!seen.blank) sight.blank = null; else sight.blank ??= now;
+    if (seen.ui || (open && open !== 'phone') || SCENES[wordsAt(now)?.cue]) sight.mapAt = sight.mapFrom = sight.hiddenAt = now;
+    else if (!seen.blank) watchPlace(seen, now);
+    else if (now - sight.blank > 500) sure = false;               // loading, or waking up somewhere else
+    watchRing(seen.breakIn && !seen.card, now);
+    if (showStats === 2) renderStats();
+  }
+
+  /**
+   * In every kind of vehicle the game shows its small map, and a card with the name when you get in.
+   * On foot the map also comes up when wanted, in missions, and for a destination. What settles it:
+   * the button for the time of day brings up the card as well, but only in a vehicle.
+   */
+  function watchPlace({ map, clock, card, panel, air }, now) {
+    const { bars } = sight;
+    // The cinematic camera hides the map, and so do the menus that are open while a key is held.
+    if (bars || wheel || macros.length || holding(({ opens }) => opens)) sight.mapAt = sight.hiddenAt = now;
+    if (map) {
+      if (now - sight.mapAt > 150) {                              // a flash can hide it for a moment
+        sight.mapFrom = now;
+        // Without the player doing anything it can be a mission, but also the wheel of a car.
+        if (place === 'foot' && now - sight.hiddenAt > 2000) { sure = false; asks = 0; }
+      }
+      sight.mapAt = now;
+    }
+    const there = map ? now - sight.mapFrom : 0;
+    const gone = now - sight.mapAt;
+    const sinceDoor = now - used.door;
+    // Something that is not quite a card, but comes with the time and stays, is one too.
+    if (panel && clock) sight.panelAt ??= now; else sight.panelAt = null;
+    const named = card || (sight.panelAt !== null && now - sight.panelAt > 250);
+    // In the cinematic camera the time comes without the card, also in a vehicle.
+    if (!clock || card || panel || bars) sight.alone = null; else sight.alone ??= now;
+    sight.paired = clock && (named || sight.paired);
+    sight.label = clock || named;
+    if (air) { sight.airAt = now; sight.airFrom ??= now; } else sight.airFrom = null;
+    if (byHand) return;
+
+    if (left) {
+      // On the way out, which takes two seconds. The map goes, unless a destination is set.
+      if (gone > 40) { left = null; sure = true; why = 'exit'; }
+      // After a break the first pictures can be old ones, and W would drive off again.
+      if (sinceDoor < 2500 || now - sight.backAt < 350) return;
+    }
+    // Starting out with the cinematic camera on. The one that comes when nobody plays goes at the first
+    // press of a button. One that stays was turned on by the player, which only works in a vehicle.
+    if (sight.fresh && bars) { if (sight.touched !== null && now - sight.touched > 1500) settle('drive', 'bars', false); return; }
+    // Reading the name of an aircraft twice is as good as seeing its scale.
+    const name = place === 'drive' && named ? wordsAt(now) : null;
+    const again = name?.aircraft && craft?.vehicle === name.vehicle && name.sampled > craft.sampled && name.sampled - craft.sampled <= 1200;
+    if (!again) craft = name;
+    else { settle('fly', 'aircraft'); return; }
+    // An aircraft adds a scale to the map. So does a parachute, but that comes without a card.
+    if (named) { settle(air || place === 'fly' || left === 'fly' ? 'fly' : 'drive', 'card'); return; }
+    if (place === 'drive' && air && now - sight.airFrom > 120) { settle('fly', 'scale'); return; }
+    // The two fade out in any order, so a time that came with a card has to be alone for longer.
+    if (sight.alone && now - sight.alone > (sight.paired ? 700 : place === 'foot' || !sure ? 200 : 1500)) { settle('foot', 'clock'); return; }
+
+    if (place === 'foot') {
+      if (there > 350 && !sure) askOrRest(now);
+      if (gone > 1500) { sure = true; why = 'noMap'; sight.fresh = false; }
+    } else if (gone > (sinceDoor < 9000 ? 300 : 2500)) {
+      settle('foot', 'lostMap', false);                           // thrown out, arrested, or in a scene
+    } else if (map && place === 'fly' && now - sight.airAt > 1500 && now - sight.airAt < 60000) {
+      if (now - asked > 1200 && now - asked < 3000) settle('drive', 'scale'); else ask(now);     // the scale is gone
+    } else if (!sure && there > 350) askOrRest(now);
+  }
+  function askOrRest(now) {
+    if (asks < 2) ask(now); else { sure = true; why = 'noCard'; }
+  }
+  function ask(now) {
+    if (now - asked < 3000 || sight.label || sight.bars || open || aiming() || macros.length || wheel || holding(({ opens }) => opens)) return;
+    asked = now;
+    asks += 1;
+    taps.push({ buttons: ['DOWN'], until: now + TAP_MS });
+    cached = null;
+  }
+
+  // ── More to go by, where the player turned it on ──
+  // What words on screen stand for. All of these hide the map.
+  const SCENES = { menu: 'MENU', map: 'MENU', scan: 'VEHICLE_SCAN', locked: 'VEHICLE_SCAN', wasted: 'WASTED', busted: 'BUSTED' };
+  const wordsAt = (now) => (words && profile.mouse.hudOCR && now - words.sampled <= 850 ? words : null);
+
+  const looksForRing = () => active && !outside && !open && place === 'foot' && !measuring && !calibration && profile.mouse.autoBreakIn;
+  /** The ring of a lock only changes what the mouse does. It presses nothing, and keys that are down stay down. */
+  function setRing(on) {
+    if (ring.on === on) return;
+    ring.on = on;
+    requestAnimationFrame(renderStats);
+  }
+  /** One look can be wrong, either way: it counts when it stays, and is gone when it stays away. */
+  function watchRing(there, now) {
+    if (there) {
+      if (now - ring.last > 200) ring.from = now;
+      ring.last = now;
+    }
+    const gone = now - ring.last > 200;
+    if (gone) ring.refused = false;
+    setRing(!gone && now - ring.from > 150 && !ring.refused && looksForRing() && !macros.length && !wheel && !holding(endsRing));
+  }
+  const endsRing = (command) => !!(command.steps || command.turn || command.opens) || command.slot !== undefined
+    || !!command.hold?.some((button) => ['LT', 'RT', 'LB', 'MENU', 'GUIDE', 'B'].includes(button));
+
+  /**
+   * A button that closes things was pressed, and the picture has not shown yet what it did. A step
+   * up in a menu would bring up the phone in the game, so until then nothing else is passed on.
+   */
+  const closing = (now) => !!open && open !== 'phone' && now - used.close < 400;
+  const closes = (command) => command.hold?.find((button) => button === 'B' || button === 'MENU');
+  function startClosing(now, button) {
+    used.close = now;
+    used.menu = button === 'MENU';
+    used.pick = -Infinity;
+    steps = [];
+    for (const [code, { command }] of held) if (!closes(command)) { held.delete(code); waiting.push(code); }
+    cached = null;
+  }
+  const prompts = (now) => (now - sight.hitsAt < 500 ? sight.hits.map(({ button }) => button) : []);
+  /** Whether something is on screen now, for step sequences that wait for it. */
+  const onScreen = (scene, now) => ({
+    cinema: () => sight.bars,
+    autodrive: () => sight.bars && prompts(now).includes('B'),
+    weapons: () => now - sight.slotAt < 150,
+  }[scene]?.() ?? (open === scene && !pinned));
 
   // ── State -> gamepad ──
-  const pending = () => !!(tapUntil.size || macros.length || steps.length);
-  function activeActions(now) {
-    const cacheable = !pending() && !leaving();
-    if (cacheable && cachedActions) return cachedActions;
-    const pressed = new Set();
-    for (const code of held.keys()) pressed.add(actionOf.get(code));
-    for (const [code, until] of tapUntil) {
-      if (now < until) pressed.add(actionOf.get(code));
-      else tapUntil.delete(code);
+  const pending = () => !!(taps.length || macros.length || steps.length || waiting.length || wheel);
+  function activeButtons(now) {
+    if (waiting.length && !closing(now)) {
+      for (const code of waiting.splice(0)) press(code, down.has(code) ? 0 : TAP_MS);
     }
+    const cacheable = !pending();
+    if (cacheable && cached) return cached;
     const on = new Set();
-    for (const action of pressed) {
-      const extra = extras.get(action);
-      if (!extra) on.add(action);
-      else if (extra.stick) on.add('STICK');
-      else for (const button of (pressed.has('LT') && extra.aim) || extra.hold || []) on.add(button);
+    for (const { command } of held.values()) for (const button of command.hold ?? []) on.add(button);
+    if (taps.length) {
+      taps = taps.filter(({ until }) => now < until);
+      for (const { buttons } of taps) for (const button of buttons) on.add(button);
     }
     if (macros.length) {
       const [macro] = macros;
-      macro.start ??= now;
-      let at = now - macro.start;
-      const step = macro.steps.find(([, ms]) => { if (at < ms) return true; at -= ms; return false; });
+      macro.at ??= 0;
+      macro.since ??= now;
+      for (let step; (step = macro.steps[macro.at]); macro.at++) {
+        const [, ms, scene] = step;
+        if (scene && onScreen(scene, now)) macro.since = now;
+        else if (now - macro.since >= ms) macro.since += ms;
+        else break;
+      }
+      const step = macro.steps[macro.at];
+      if (open && step?.[0].includes('A')) used.pick = now;
       if (step) for (const button of step[0]) on.add(button);
-      else if (at > 50) macros.shift();       // a short gap, so repeats register separately
+      else if (now - macro.since > 50) macros.shift();     // a short gap, so repeats register separately
+    }
+    if (wheel) {
+      turnWheel(now);
+      if (wheel) on.add('LB');
     }
     if (steps.length) {
       const [step] = steps;
       step.start ??= now;
-      if (now < step.start + STEP_MS) on.add(step.action);
+      if (now < step.start + STEP_MS) on.add(step.button);
       else if (now > step.start + STEP_MS * 2) steps.shift();
     }
-    // On foot the pedals would be a weapon, so walk away from a vehicle, don't accelerate.
-    if (leaving()) {
-      if (on.delete('RT')) on.add('LS_UP');
-      if (on.delete('LT')) on.add('LS_DOWN');
-    }
-    if (cacheable) cachedActions = on;
+    if (cacheable) cached = on;
     return on;
   }
+
+  /**
+   * Hold the weapon wheel open and point at a slot until the picture shows it as chosen, or at least
+   * that the wheel is open: the world behind it goes blurred a while before the slots can be seen.
+   * Without a picture to go by, allow the usual time for each.
+   */
+  function turnWheel(now) {
+    const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 60 ? sight.slot : null;
+    if (wheel.turns && (seen !== null || now - wheel.from > 450)) {
+      // Go on from the weapon in hand, past places with nothing in them.
+      wheel.target ??= seen ?? wheel.guess;
+      for (const way = Math.sign(wheel.turns); wheel.turns; wheel.turns -= way) {
+        for (let i = 0; i < 8; i++) {
+          wheel.target = (wheel.target + way + 8) % 8;
+          if (sight.filled === undefined || sight.filled & (1 << wheel.target)) break;
+        }
+      }
+      wheel.pushed = now;
+    }
+    if (wheel.target === null) return;
+    if (seen !== null || now - wheel.from > WHEEL_MS) wheel.pushed ??= now;
+    const settled = now - wheel.last > wheel.linger;
+    const blurred = now - sight.blurAt < 100 && now - wheel.from > 400 && now - wheel.pushed > 140;
+    if (settled && wheel.pushed && (seen === wheel.target || blurred || now - wheel.pushed > 450)) {
+      lastSlot = wheel.target;
+      wheel = null;
+    }
+  }
+  let lastSlot = 2;               // empty hands
+  /** `slot` picks one, `turn` goes on by one from the weapon in hand. */
+  function useWheel({ slot = null, turn = 0 }) {
+    const now = performance.now();
+    if (!wheel) wheel = { target: null, turns: 0, from: now, last: now, linger: 0, guess: lastSlot, pushed: null };
+    wheel.last = now;
+    if (turn) { wheel.turns += turn; wheel.linger = 280; }
+    else Object.assign(wheel, { target: slot, turns: 0, linger: 0, pushed: null });
+    cached = null;
+  }
+
   function keyStick(on, prefix) {
     const x = on.has(`${prefix}_RIGHT`) - on.has(`${prefix}_LEFT`);
     const y = on.has(`${prefix}_DOWN`) - on.has(`${prefix}_UP`);
     const len = Math.hypot(x, y) || 1;
     return [x / len, y / len];
   }
+  function queueSteps() {
+    const travel = mouse.countsPerCm * STEP_CM;
+    const horizontal = Math.abs(mouse.dx) > Math.abs(mouse.dy);
+    const distance = horizontal ? mouse.dx : mouse.dy;
+    if (Math.abs(distance) < travel) return;
+    const button = horizontal ? (distance > 0 ? 'RIGHT' : 'LEFT') : (distance > 0 ? 'DOWN' : 'UP');
+    if (steps.length < 3) steps.push({ button });
+    mouse.dx = mouse.dy = 0;
+  }
+
   // In a lock, hold the right stick at the last angle. The wheel nudges it
   // and the arrows rotate it without sending a D-pad or weapon command.
-  const manualStick = () => !pointerMode && profile[layer].STICK?.some((code) => held.has(code));
+  const ROTATE = { ArrowLeft: -1, ArrowRight: 1 };
   function holdingStick() {
-    if (lockRing.active) expireRing(performance.now());
-    return lockRing.active || manualStick();
+    if (ring.on && (!looksForRing() || performance.now() - ring.last > 600)) setRing(false);     // or the pictures stopped
+    return ring.on || holding(({ stick }) => stick);
   }
   function turnStick(degrees) {
     const angle = (radial.x || radial.y ? Math.atan2(radial.y, radial.x) : -Math.PI / 2) + degrees * Math.PI / 180;
@@ -538,26 +490,112 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return direction;
   }
 
-  function lookScale(aiming) {
-    if (measuring || calibration) return 1;
-    if (layer === 'foot') return aiming ? profile.mouse.adsScale : 1;
-    if (leaving()) return 1;
-    return layer === 'fly' ? profile.mouse.flyScale : profile.mouse.driveScale;
+  /** What moving the mouse does now. */
+  function mouseRole() {
+    if (holdingStick()) return 'lock';
+    const scene = shown && !PLACES.includes(shown) ? shown : outside ? 'xbox' : open;
+    if (scene === 'menu' || scene === 'xbox') return 'steps';
+    if (scene === 'map') return 'pan';
+    if (holding(({ yoke }) => yoke)) return 'yoke';
+    const opener = [scene, ...[...held.values()].map(({ command }) => command.opens)].find((s) => s === 'weapons' || s === 'radio');
+    return opener ?? 'look';
   }
 
-  /** Add a mouse movement to the path the camera should follow. */
-  function moveLook(dx, dy, at) {
-    const m = profile.mouse;
-    const perCount = mouse.degreesPerCount * lookScale(look.aiming);
-    const x = dx * perCount;
-    const y = dy * perCount * m.vertical * (m.invertY ? -1 : 1);
-    const since = at - look.at;
-    if (since < 1) { look.stepX += x; look.stepY += y; } else {     // <1 ms: one movement in parts
-      if (since < 25) look.gap += (since - look.gap) * 0.1;
-      Object.assign(look, { stepX: x, stepY: y, at });
+  // ── Mouse -> stick ──
+  /**
+   * A stick sets a speed, a mouse gives a distance. Add up where the mouse wants to be, and give the
+   * stick the average speed over one frame of the game, so that the distance comes out right even
+   * when the web page polls much faster. What the game cannot follow is finished later, up to `carry`.
+   */
+  function follower() {
+    const s = {};
+    const reset = () => Object.assign(s, {
+      askedX: 0, askedY: 0,       // asked for so far
+      stepX: 0, stepY: 0, at: 0,  // the latest mouse event: its share, and when it happened
+      gap: s.gap ?? 8,            // usual time between mouse events, ms
+      givenX: 0, givenY: 0,       // passed on, which the game can only follow so fast
+      going: 0,                   // 0 to 1: how far the game has got up to speed
+      trail: [], polled: performance.now(), outX: 0, outY: 0,
+    });
+    reset();
+    return {
+      reset,
+      move(x, y, at) {
+        const since = at - s.at;
+        if (since < 1) { s.stepX += x; s.stepY += y; } else {     // <1 ms: one movement in parts
+          if (since < 25) s.gap += (since - s.gap) * 0.1;
+          Object.assign(s, { stepX: x, stepY: y, at });
+        }
+        s.askedX += x;
+        s.askedY += y;
+      },
+      /** Stick as fractions of the top speed. `ramp`: ms the game takes to move as fast as the stick says. */
+      stick(now, topX, topY, frame, { carry = CARRY_MS, smoothing = 0, ramp = 0 } = {}) {
+        const elapsed = now - s.polled;
+        if (elapsed > 0) {
+          s.polled = now;
+          if (ramp) {
+            // Until the game is up to speed it does less than the stick says. Ask for the rest again.
+            s.going = Math.hypot(s.outX, s.outY) > 0.005 ? Math.min(1, s.going + elapsed / ramp) : 0;
+            const lost = ((1 - s.going) * Math.min(elapsed, frame)) / 1000;
+            s.askedX += s.outX * topX * lost;
+            s.askedY += s.outY * topY * lost;
+          }
+          // The hand has moved on since the last event: assume it kept going until the next is due.
+          const since = now - s.at;
+          const ahead = since < s.gap * 1.5 ? Math.min(1, since / s.gap) : 0;
+          const x = s.askedX + s.stepX * ahead - s.givenX;
+          const y = s.askedY + s.stepY * ahead - s.givenY;
+          // Time the game needs for this at full stick. What does not fit now is finished later.
+          const timeFor = (dx, dy) => Math.hypot(dx / topX, dy / topY) * 1000;
+          const share = Math.min(1, Math.min(elapsed, frame) / (timeFor(x, y) || 1));
+          s.givenX += x * share;
+          s.givenY += y * share;
+          const left = [s.askedX - s.givenX, s.askedY - s.givenY];
+          const keep = Math.min(1, carry / (timeFor(...left) || 1));
+          s.askedX = s.givenX + left[0] * keep;
+          s.askedY = s.givenY + left[1] * keep;
+
+          const { trail } = s;
+          trail.push([now, s.givenX, s.givenY]);
+          while (trail.length > 2 && trail[1][0] <= now - frame) trail.shift();
+          const [from, to] = [trail[0], trail[1] ?? trail[0]];
+          const k = to === from ? 0 : Math.min(1, Math.max(0, (now - frame - from[0]) / (to[0] - from[0])));
+          const speed = (given, axis, top) => ((given - from[axis] - (to[axis] - from[axis]) * k) / frame) * 1000 / top;
+          const old = smoothing ** (elapsed / 8);
+          s.outX = s.outX * old + speed(s.givenX, 1, topX) * (1 - old);
+          s.outY = s.outY * old + speed(s.givenY, 2, topY) * (1 - old);
+        }
+        return [s.outX, s.outY];
+      },
+    };
+  }
+  const turning = follower();     // the camera, in degrees
+  const panning = follower();     // the map, in pixels
+  const flying = follower();      // an aircraft, in centimetres of mouse
+
+  let lastRole = 'look';
+  /** What the mouse does now. When that changes, movement for the old use is dropped. */
+  function currentRole() {
+    const role = mouseRole();
+    if (role !== lastRole) {
+      lastRole = role;
+      mouse.dx = mouse.dy = radial.x = radial.y = 0;
+      for (const path of [turning, panning, flying]) path.reset();
+      resetLook();
     }
-    look.askedX += x;
-    look.askedY += y;
+    return role;
+  }
+  /** How far the mouse turns the camera here, compared to walking. */
+  const lookScale = (aim) => (place === 'foot' ? (aim ? profile.mouse.adsScale : 1) : profile.mouse[`${place}Scale`]);
+  function movePath(role, dx, dy, at) {
+    if (role === 'pan') panning.move(dx / mouse.countsPerCm * PAN_PER_CM, dy / mouse.countsPerCm * PAN_PER_CM * PAN_TILT, at);
+    else if (role === 'yoke') flying.move(dx / mouse.countsPerCm, dy / mouse.countsPerCm, at);
+    else if (role === 'look' && !(profile.mouse.lowLatency && !measuring)) {
+      const m = profile.mouse;
+      const perCount = mouse.degreesPerCount * lookScale(aimingNow);
+      turning.move(dx * perCount, dy * perCount * m.vertical * (m.invertY ? -1 : 1), at);
+    }
   }
 
   // Remote Play may poll several times between two game frames. Expose a movement
@@ -607,67 +645,79 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     look.outY = look.outY * old + y * scale;
   }
 
-  /**
-   * Make the camera turn by the same angle per centimetre of mouse as on a PC.
-   *
-   * A stick sets a speed. Average over a game frame so that the angle depends
-   * on how far the mouse moved, even when the web page polls much faster.
-   *
-   * The game turns at  top * ((stick - deadzone) / (1 - deadzone)) ^ curve  deg/s,
-   * which we solve for `stick`.
-   */
-  function mouseStick(now, aiming) {
+  // ── What the game makes of the right stick, measured in the picture ──
+  /** 0 to 1 as x goes from one value to another, starting and ending gently. */
+  const ease = (x, from, to) => { const t = Math.min(1, Math.max(0, (x - from) / (to - from))); return t * t * (3 - 2 * t); };
+  // While aiming the camera follows another curve, which gets twice as steep past 60 % of the stick.
+  const aimCurve = (stick) => 0.5 * stick ** 2.3 * (1 + ease(stick, 0.6, 1));
+  const AIM_VERTICAL = 0.6;       // and up and down are slower still, compared to sideways
+  // The game pulls the stick towards level and upright: a direction close to one of those loses most
+  // of what it is off by. For each angle of the stick, 0 to 90 degrees, what is left of it.
+  const PULLED = Array.from({ length: 91 }, (_, angle) => {
+    const x = Math.cos((angle * Math.PI) / 180) * ease(90 - angle, 5, 25);
+    const y = Math.sin((angle * Math.PI) / 180) * ease(angle, 4.5, 13.5);
+    return { seen: Math.atan2(y, x), size: Math.hypot(x, y) };
+  });
+  /** The point where a rising list passes a value, as an index with a fraction. */
+  const whereIn = (count, valueAt, value) => {
+    let low = 0, high = count - 1;
+    while (high - low > 1) { const middle = (low + high) >> 1; if (valueAt(middle) < value) low = middle; else high = middle; }
+    const from = valueAt(low), to = valueAt(high);
+    return low + (to > from ? Math.min(1, Math.max(0, (value - from) / (to - from))) : 0);
+  };
+  /** How to hold the stick for a speed, given as fractions of the top speeds sideways and up or down. */
+  function stickFor(x, y, aim) {
+    const speed = Math.hypot(x, y);
+    if (speed < 0.0002) return [0, 0];
+    const angle = whereIn(91, (i) => PULLED[i].seen, Math.atan2(Math.abs(y), Math.abs(x)));
+    const { size } = PULLED[Math.round(angle)];
+    const { deadzone, curve } = profile.mouse;
+    const share = Math.min(1, speed / size);
+    const out = aim ? whereIn(201, (i) => aimCurve(i / 200), share) / 200 : deadzone + (1 - deadzone) * share ** (1 / curve);
+    const radians = (angle * Math.PI) / 180;
+    return [Math.sign(x) * Math.cos(radians) * out, Math.sign(y) * Math.sin(radians) * out];
+  }
+
+  /** Make the camera turn by the same angle per centimetre of mouse as on a PC. */
+  function mouseStick(now, aim) {
     const m = profile.mouse;
     const frame = 1000 / m.fps;
-    const topX = aiming ? m.adsTurn : m.maxTurn;
-    const topY = topX * m.verticalTurn;
-    const elapsed = now - look.polled;
+    const topX = aim ? m.adsTurn : m.maxTurn;
+    const topY = topX * m.verticalTurn * (aim ? AIM_VERTICAL : 1);
+    let x, y;
     if (m.lowLatency && !measuring) {
-      fastLook(now, aiming, frame, topX, topY);
-    } else if (elapsed > 0) {
-      look.polled = now;
-      look.aiming = aiming;
-      // The hand has moved on since the last event: assume it kept going until the next is due.
-      const since = now - look.at;
-      const ahead = since < look.gap * 1.5 ? Math.min(1, since / look.gap) : 0;
-      const x = look.askedX + look.stepX * ahead - look.givenX;
-      const y = look.askedY + look.stepY * ahead - look.givenY;
-      // Time the game needs for a turn at full stick. What does not fit now is finished later.
-      const timeFor = (dx, dy) => Math.hypot(dx / topX, dy / topY) * 1000;
-      const share = Math.min(1, Math.min(elapsed, frame) / (timeFor(x, y) || 1));
-      look.givenX += x * share;
-      look.givenY += y * share;
-      const left = [look.askedX - look.givenX, look.askedY - look.givenY];
-      const keep = Math.min(1, CARRY_MS / (timeFor(...left) || 1));
-      look.askedX = look.givenX + left[0] * keep;
-      look.askedY = look.givenY + left[1] * keep;
-
-      const { trail } = look;
-      trail.push([now, look.givenX, look.givenY]);
-      while (trail.length > 2 && trail[1][0] <= now - frame) trail.shift();
-      const [from, to] = [trail[0], trail[1] ?? trail[0]];
-      const k = to === from ? 0 : Math.min(1, Math.max(0, (now - frame - from[0]) / (to[0] - from[0])));
-      const speed = (given, axis, top) => ((given - from[axis] - (to[axis] - from[axis]) * k) / frame) * 1000 / top;
-      const old = m.smoothing ** (elapsed / 8);
-      look.outX = look.outX * old + speed(look.givenX, 1, topX) * (1 - old);
-      look.outY = look.outY * old + speed(look.givenY, 2, topY) * (1 - old);
-    }
-    const speed = Math.hypot(look.outX, look.outY);   // as a fraction of the top speed
-    if (speed < 0.0002) return [0, 0];
-    const out = m.deadzone + (1 - m.deadzone) * Math.min(1, speed) ** (1 / m.curve);
-    return [(look.outX / speed) * out, (look.outY / speed) * out];
+      fastLook(now, aim, frame, topX, topY);
+      [x, y] = [look.outX, look.outY];
+    } else [x, y] = turning.stick(now, topX, topY, frame, { smoothing: m.smoothing });
+    aimingNow = aim;
+    return stickFor(x, y, aim);
+  }
+  function resetLook() {
+    Object.assign(look, {
+      trail: [], polled: performance.now(), firstMove: null, lastMove: 0, lastEvent: 0, pendingAt: null,
+      outX: 0, outY: 0, aiming: false,
+    });
   }
 
   /**
    * Movement keys are all or nothing. On foot that is what we want, but a vehicle would jerk
    * from lock to lock, so there the stick rolls over quickly instead of jumping.
    */
-  function moveStick(now, on) {
+  function moveStick(now, on, role) {
     const target = keyStick(on, 'LS');
+    if ((role === 'pan' || role === 'yoke') && !target[0] && !target[1]) {
+      const pan = role === 'pan';
+      const [x, y] = pan ? panning.stick(now, PAN_SPEED, PAN_SPEED, 1000 / profile.mouse.fps, { carry: 400, ramp: PAN_RAMP })
+        : flying.stick(now, YOKE_SPEED, YOKE_SPEED, 80, { carry: 120 });
+      const size = Math.hypot(x, y);
+      if (size < 0.005) return [0, 0];
+      const out = pan ? PAN_DEADZONE + (1 - PAN_DEADZONE) * Math.min(1, size) : Math.min(1, size);
+      return [(x / size) * out, (y / size) * out];
+    }
     const elapsed = Math.min(now - steering.at, 50);
     steering.at = now;
     const roll = (value, goal) => {
-      if (layer === 'foot' || leaving()) return goal;
+      if (place === 'foot' || outside || (open && open !== 'phone')) return goal;
       if (goal && value / goal < STEER_START) return goal * STEER_START;     // react at once
       const step = elapsed / (goal ? STEER_IN_MS : STEER_OUT_MS);
       return value < goal ? Math.min(goal, value + step) : Math.max(goal, value - step);
@@ -748,16 +798,28 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const vibrationActuator = {
     type: 'dual-rumble',
     effects: ['dual-rumble'],
-    // The browser provides motor intensities, with no indication of the
-    // event that caused them. Count requests for diagnostics only.
-    playEffect: async (effect, params) => {
-      if (active && !blurred && !isTester && effect === 'dual-rumble' && params?.duration > 0 &&
-          (params.strongMagnitude > 0 || params.weakMagnitude > 0)) rumbleCount++;
+    // How strong, but not what for: only counted, to see in F6 whether any comes.
+    playEffect: async (_effect, { duration, strongMagnitude, weakMagnitude } = {}) => {
+      if (active && !isTester && duration > 0 && (strongMagnitude > 0 || weakMagnitude > 0)) rumbles += 1;
       return 'complete';
     },
     reset: async () => 'complete',
   };
 
+  /** Right stick, from whatever wants it most. */
+  function rightStick(now, role) {
+    if (wheel) {
+      if (!wheel.pushed) return [0, 0];
+      const angle = wheel.target * Math.PI / 4;
+      return [Math.sin(angle), -Math.cos(angle)];
+    }
+    if (role === 'lock' || role === 'weapons') return radialStick(role === 'lock', now);
+    if (role === 'radio') return [0, Math.round(radialStick(false, now)[1])];      // up and down through the rows
+    if (role !== 'steps' && !(role === 'look' && profile.mouse.lowLatency && !measuring)) mouse.dx = mouse.dy = 0;
+    return role === 'look' ? mouseStick(now, aiming()) : [0, 0];
+  }
+
+  let pressed = new Set();         // the buttons of the last snapshot
   // A fresh snapshot each time, as Chrome does, so callers can diff old vs new.
   function snapshot(index) {
     const now = performance.now();
@@ -771,29 +833,22 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       }
       look.pendingAt = null;
     }
-    let on;
-    let stick;                    // right stick
+    let on, right;
+    const role = currentRole();
     if (measuring?.buttons) {
       on = new Set(measuring.buttons);
-      stick = [measuring.x, measuring.y];
+      right = [measuring.x, measuring.y];
     } else if (calibration) {
       const c = calibrationPad(now);
       on = c.on;
-      stick = [c.x, 0];
+      right = [c.x, 0];
     } else {
-      on = activeActions(now);
-      const byKeys = keyStick(on, 'RS');
-      // LT means "aim" on foot but "brake" in a car.
-      if (lockRing.active) expireRing(now);
-      const lock = lockRing.active || on.has('STICK');
-      const wheelOpen = lock || (!macros.length && (profile.radial[layer] ?? []).some((button) => on.has(button)));
-      if (!wheelOpen) radial.x = radial.y = 0;
-      if (wheelOpen || pointerMode) resetLook();
-      else if (!profile.mouse.lowLatency || measuring) mouse.dx = mouse.dy = 0;
-      const byMouse = pointerMode ? [0, 0]
-        : wheelOpen ? radialStick(lock, now) : mouseStick(now, layer === 'foot' && on.has('LT'));
-      stick = byKeys[0] || byKeys[1] ? byKeys : byMouse;
+      on = activeButtons(now);
+      right = rightStick(now, measuring ? 'look' : role);
+      const keys = keyStick(on, 'RS');
+      if (keys[0] || keys[1]) right = keys;
     }
+    pressed = on;
     const pad = Object.create(Gamepad.prototype);
     function field(key, value) {
       Object.defineProperty(pad, key, { value, enumerable: true });
@@ -803,7 +858,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     field('connected', true);
     field('mapping', 'standard');
     field('timestamp', now);
-    field('axes', [...moveStick(now, on), ...stick]);
+    field('axes', [...moveStick(now, on, role), ...right]);
     field('buttons', BUTTONS.map((id) => {
       const pressed = on.has(id);
       return { pressed, touched: pressed, value: pressed ? 1 : 0 };
@@ -857,37 +912,32 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!document.pointerLockElement) wantLock = false;
     if (active === wantLock) return;
     active = wantLock;
-    presence = null;
-    rumbleCount = 0;
-    game.reset();
     rawMouse = false;
     calibration = measuring = null;
-    pointerMode = false;
-    setLayer(layer);
+    pinned = false;
+    open = region = null;
+    rumbles = 0;
+    forget();
+    releaseAll();
+    showLayer();
     if (active) announce();
     reportCapture(active);
     renderHud();
   }
   document.addEventListener('pointerlockchange', updateCapture);
-  window.addEventListener('blur', () => {
-    blurred = true;
-    presence = null;
-    game.reset();
-    releaseAll();
-    if (active) { renderStats(); syncPrompts(); }
-  });
-  window.addEventListener('focus', () => {
-    blurred = false;
-    if (active) syncPrompts();
-  });
-  // In games where Escape means "pause", the main process catches the key for us,
+  window.addEventListener('blur', () => { region = null; releaseAll(); });
+  // Escape means "pause" or "back" in the game. The main process catches the key for us,
   // because the browser would otherwise use it to release the mouse.
   onEscape(() => {
     if (!active) return;
     if (calibration || measuring) { stopCalibration(); return; }
-    setAutoStick(false);
-    macros.push({ steps: [[['MENU'], 100]] });
-    openedMenu();
+    const now = performance.now();
+    taps.push({ buttons: [open || outside ? 'B' : 'MENU'], until: now + 100 });
+    used.key = now;
+    setRing(false);
+    if (open) startClosing(now, 'B');
+    cached = null;
+    showPresses('Escape');
   });
 
   // ── Input ──
@@ -898,54 +948,56 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
   // While the settings page waits for a new key, keep our hands off.
   const paused = () => isTester && document.documentElement.dataset.rebinding === '1';
+  /** The labels over the game move with the keys. `notch`: one that does not tell when it is let go. */
+  function showPresses(notch) {
+    pressLabels([...down.keys(), notch].filter(Boolean).map(pictureOf));
+    if (notch) setTimeout(showPresses, TAP_MS);
+  }
   // Lets the tester show which physical key arrived, bound or not.
   const report = (code) => {
-    if (isTester) window.dispatchEvent(new CustomEvent('padinput', { detail: { code, action: actionOf.get(code) } }));
+    if (!isTester) { showPresses(down.has(code) ? undefined : code); return; }
+    const { id, label } = commandFor(code) ?? {};
+    window.dispatchEvent(new CustomEvent('padinput', { detail: { code, action: shortcuts.get(code), id, label } }));
   };
 
+  /** Changes made by hand, for when the picture was read wrong. */
+  function correct(nextPlace, nextOpen) {
+    if (isTester) { window.setPadLayer(nextOpen ?? nextPlace); return; }
+    pinned = !!nextOpen;
+    sight.refused = !!open && !nextOpen;             // stay out of what is on screen until it is gone
+    sure = true;
+    left = null;
+    asks = 0;
+    used.door = -Infinity;
+    change(nextPlace, nextOpen);
+  }
+  /** What the player picks stands until F, or until Z asks the game. Then it has to be found out again. */
+  const choose = (next) => { correct(next, null); byHand = true; sure = false; why = 'initial'; };
   function runAppAction(action) {
-    if (action === 'FOOT') {
-      const dismiss = lockRing.active || lockRing.dismissed || performance.now() - lockRing.last <= RING_TIMEOUT_MS;
-      chooseLayer('foot');
-      lockRing.dismissed = dismiss;
-      return true;
+    if (action === 'PLACE') {
+      if (ring.on) { setRing(false); ring.refused = true; flash('กลับไปใช้เมาส์หมุนกล้อง'); }
+      else choose(place === 'foot' ? 'drive' : 'foot');
+    }
+    if (action === 'FLY') choose(place === 'fly' ? 'foot' : 'fly');
+    if (action === 'POINTER') {
+      const on = isTester ? shown !== 'menu' : !open;
+      correct(place, on ? 'menu' : null);
+      flash(on ? 'โหมดเมนู ขยับเมาส์เพื่อเลือก คลิกซ้ายตกลง คลิกขวาย้อนกลับ กด WASD เพื่อกลับไปเล่น' : 'กลับสู่การเล่น');
     }
     if (action === 'PROMPTS') {
       promptMode = promptMode === 'auto' ? 'legend' : promptMode === 'legend' ? null : 'auto';
       syncPrompts();
       flash(promptMode === 'auto' ? 'แสดงปุ่ม PC ทับไอคอน' : promptMode ? 'แสดงแถบเทียบปุ่ม' : 'ซ่อนป้ายปุ่ม PC');
-      return true;
     }
-    if (action === 'LAYER' || action === 'FLY') {
-      const target = action === 'FLY' ? 'fly' : 'drive';
-      if (profile[target]) {
-        const back = action === 'FLY' ? layer === 'fly' : layer !== 'foot';
-        chooseLayer(back ? 'foot' : target);
-      }
-      return true;
+    if (action === 'OVERLAY') toggleOverlay();
+    if (action === 'STATS') { showStats = (showStats + 1) % 3; syncStats(); }
+    if (action === 'CALIBRATE' && !isTester) {
+      releaseAll();
+      measuring = {};
+      syncPrompts();
+      if (showOverlay) toggleOverlay();
+      measure();
     }
-    if (action === 'POINTER') {
-      pointerMode = !pointerMode;
-      game.reset();
-      setLayer(layer);
-      flash(pointerMode ? 'โหมดเมนู ขยับเมาส์เพื่อเลือก คลิกซ้ายตกลง คลิกขวาย้อนกลับ กด WASD เพื่อกลับไปเล่น' : 'กลับสู่โหมดเล่นเกม');
-      if (isTester) window.dispatchEvent(new CustomEvent('padpointer', { detail: pointerMode }));
-      return true;
-    }
-    if (action === 'OVERLAY') { toggleOverlay(); return true; }
-    if (action === 'STATS') { showStats = (showStats + 1) % 3; syncStats(); return true; }
-    if (action === 'CALIBRATE') {
-      if (!isTester) {
-        releaseAll();
-        game.reset();
-        measuring = {};
-        syncPrompts();
-        if (showOverlay) toggleOverlay();
-        measure();
-      }
-      return true;
-    }
-    return false;
   }
   function stopCalibration() {
     calibration = measuring = null;
@@ -954,69 +1006,93 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     flash('ยกเลิกการวัดแล้ว ใช้ค่าเดิม');
   }
 
-  /** A key, button or wheel notch bound to a control went down. */
-  function press(code, tapMs = 0) {
-    const action = actionOf.get(code);
-    const extra = extras.get(action);
-    if (lockRing.active && interruptsRing(action)) setAutoStick(false);
-    if (extra?.stick && !holdingStick()) {
-      resetStick();
+  /** What the game offers in the bottom right corner, the first line of it. */
+
+  /** A key, button or wheel notch went down. `ms`: it does not tell when it is let go. */
+  function press(code, ms = 0) {
+    const now = performance.now();
+    if (ROTATE[code] && holdingStick()) {
+      rotateStick(now);
+      radial.rotation = ROTATE[code];
+      return;
+    }
+    const command = commandFor(code);
+    if (!command) return;
+    sight.touched ??= now;
+    if (endsRing(command)) setRing(false);
+    if (open && closes(command)) startClosing(now, closes(command));
+    else if (closing(now)) { waiting.push(code); return; }
+    if (command.stick && !holdingStick()) {
+      radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
       flash('ค้างปุ่มนี้ไว้ ใช้เมาส์ชี้มุม หรือกด ← → หมุน แล้วใช้ล้อเมาส์ปรับละเอียด');
     }
-    if (rotateKeys[code] && (action === 'LEFT' || action === 'RIGHT') && holdingStick()) {
-      rotateStick(performance.now());
-      radial.rotation = rotateKeys[code];
-      return;
+    // Things the picture will answer; see saw().
+    if (command.id === 'HUD') byHand = false;
+    if (place === 'foot') { if (!open && command.hold?.includes('Y')) { used.door = now; byHand = false; } }
+    else if (command.id === 'VEHICLE' && !isTester) stepOut(now);
+    if (command.opens === 'phone') used.phone = now;
+    if (open || command.opens || command.steps || command.id === 'PAUSE' || command.id === 'VEHICLE') used.key = now;
+    if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
+
+    const does = command.aim && aiming() ? command.aim : command.undo && sight.bars ? command.undo : command;
+    const [first] = does.first ? prompts(now) : [];
+    const hold = first ? [first] : does.hold;
+    if (does.steps) { if (macros.length < 2) macros.push({ steps: does.steps, command }); }
+    else if (does.slot !== undefined || does.turn) useWheel(does);
+    else if (does.tap) taps.push({ command, buttons: does.tap, until: now + TAP_MS });
+    else if (!ms) setHeld(code, hold === does.hold ? command : { ...command, hold }, now);
+    else if (hold) {
+      // Notches of the wheel come faster than the game can tell presses apart: one step each in a
+      // list, and a longer press for anything that runs while it is pressed. No more than three wait.
+      // A notch back takes away a step that still waits, and ends the press: it has to work at once.
+      ms = Math.max(ms, command.least ?? 0);
+      const back = commandFor({ WheelUp: 'WheelDown', WheelDown: 'WheelUp' }[code]);
+      if (back) taps = taps.filter((tap) => tap.command !== back);
+      const last = taps.find((tap) => tap.command === command);
+      if (/^(UP|DOWN|LEFT|RIGHT)$/.test(hold[0])) {
+        const undone = steps.findLastIndex(({ button, start }) => !start && back?.hold?.includes(button));
+        if (undone >= 0) steps.splice(undone, 1);
+        else if (steps.length < 3) steps.push({ button: hold[0] });
+      } else if (last) last.until = Math.min(last.until + ms, now + 3 * ms);
+      else taps.push({ command, buttons: hold, until: now + ms });
     }
-    // On foot Y alone does more than open doors.
-    if (!pointerMode && (action === 'VEHICLE' || (action === 'Y' && layer !== 'foot'))) {
-      game.door(performance.now(), layer, lockRing.active);
-      cachedActions = null;
-      if (showStats === 2 || leaving()) renderStats();
-    }
-    if (OPENS.test(action)) openedMenu();
-    const aiming = extra?.aim && activeActions(performance.now()).has('LT');
-    if (extra?.steps && !aiming) {
-      if (macros.length < 2) macros.push({ steps: extra.steps });
-      return;
-    }
-    if (tapMs) tapUntil.set(code, performance.now() + tapMs);
-    else setHeld(code);
+    cached = null;
   }
   function release(code) {
-    if (radial.rotation && radial.rotation === rotateKeys[code]) {
+    if (down.delete(code)) showPresses();
+    if (radial.rotation && radial.rotation === ROTATE[code]) {
       rotateStick(performance.now());
       radial.rotation = 0;
     }
-    const down = held.get(code);
-    if (down === undefined) return;
+    const was = held.get(code);
+    if (!was) return;
     held.delete(code);
-    cachedActions = null;
-    if (extras.get(actionOf.get(code))?.stick) {
-      if (!holdingStick()) resetStick();
+    cached = null;
+    const { command, at } = was;
+    if (command.stick) {
+      if (!holdingStick()) radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
       return;
     }
-    const until = down + MIN_PRESS_MS;
-    if (performance.now() < until) tapUntil.set(code, until);
+    const until = at + Math.max(MIN_PRESS_MS, command.least ?? 0);
+    if (command.hold && performance.now() < until) taps.push({ command, buttons: command.hold, until });
   }
 
   listen('keydown', (e) => {
     if (paused()) return;
-    // GTA VI menus can close in the game without notifying the page. Resume
-    // gameplay on the first movement key, before looking up its binding.
-    if (active && pointerMode && !e.metaKey && !e.repeat &&
-        (profile.foot[movement[e.code]]?.includes(e.code) || profile[layer].STICK?.includes(e.code))) switchLayer(layer);
-    const action = actionOf.get(e.code);
+    const action = shortcuts.get(e.code);
     if (action === 'TOGGLE' && (active || !isTyping(e.target))) {
       swallow(e);
       if (e.repeat) return;
       if (active) { report(e.code); document.exitPointerLock(); } else startCapture();
       return;
     }
+    // The button for the key map names its key, and is only there while the mouse is free.
+    if (action === 'OVERLAY' && !active && !isTester && !isTyping(e.target)) { swallow(e); if (!e.repeat) toggleOverlay(); return; }
     // Release explicitly: Electron does not always do it for Escape as Chrome does.
     if (active && e.code === 'Escape') { swallow(e); document.exitPointerLock(); return; }
+    const caps = e.code === 'CapsLock' ? CAPS_TAP_MS : 0;
     // The tester lights up keys even before capture starts, without blocking the page.
-    if (isTester && !active && !e.metaKey && !isTyping(e.target) && action in profile[layer] && !e.repeat) press(e.code, e.code === 'CapsLock' ? CAPS_TAP_MS : 0);
+    if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) press(e.code, caps);
     if (!active || e.metaKey) return;
     if (calibration || measuring) {
       swallow(e);
@@ -1025,11 +1101,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       else if (action === 'CALIBRATE') stopCalibration();
       return;
     }
-    if (!action && !isTester) return;
+    // A menu opened by hand can close without the page knowing: walking means it is gone.
+    if (pinned && !e.repeat && tables[place].get(e.code)?.move) { down.set(e.code, performance.now()); correct(place, null); swallow(e); return; }
+    if (!action && !commandFor(e.code) && !(ROTATE[e.code] && holdingStick()) && !isTester) return;
     swallow(e);
     if (e.repeat) return;
-    if (runAppAction(action)) { report(e.code); return; }
-    if (action) press(e.code, e.code === 'CapsLock' ? CAPS_TAP_MS : 0);
+    if (action) runAppAction(action);
+    else {
+      if (!caps) down.set(e.code, performance.now());
+      press(e.code, caps);
+    }
     report(e.code);
   });
   listen('keyup', (e) => {
@@ -1037,8 +1118,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (e.key === 'Meta') releaseAll();
     release(e.code);
     // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off.
-    if (active && isMac && e.code === 'CapsLock' && actionOf.has(e.code)) press(e.code, CAPS_TAP_MS);
-    if (active && actionOf.has(e.code)) swallow(e);
+    if (active && isMac && e.code === 'CapsLock') { press(e.code, CAPS_TAP_MS); report(e.code); }
+    if (active && (shortcuts.has(e.code) || commandFor(e.code))) swallow(e);
   });
   // Normal mouse events are bundled once per screen frame. Raw ones arrive as the mouse sends
   // them, so use those where the browser has them.
@@ -1047,52 +1128,68 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!active || measuring || !(e.movementX || e.movementY)) return;
     if (e.type === 'pointerrawupdate') rawMouse = true;
     else if (rawMouse) return;
-    if (lockRing.active) expireRing(performance.now());
+    if (closing(performance.now())) return;
     moves += 1;
+    const role = currentRole();
+    const choosing = role === 'steps';
     look.lastEvent = e.timeStamp;
     // Time the oldest movement waiting for the next real getGamepads read.
-    if (showStats === 2 && statsRun && !pointerMode) {
+    if (showStats === 2 && statsRun && !choosing) {
       look.pendingAt ??= e.getCoalescedEvents?.()[0]?.timeStamp ?? e.timeStamp;
     }
     mouse.dx += e.movementX;
     mouse.dy += e.movementY;
-    if (pointerMode) queueSteps();
-    else if (!profile.mouse.lowLatency) moveLook(e.movementX, e.movementY, e.timeStamp);
+    if (choosing) queueSteps();
+    else movePath(role, e.movementX, e.movementY, e.timeStamp);
   }
   listen('pointerrawupdate', (e) => { moved(e); if (active) swallow(e); });
   listen('mousemove', (e) => { moved(e); if (active) swallow(e); });
   listen('mousedown', (e) => {
+    const code = `Mouse${e.button}`;
     if (!active) {
       // Tester: clicks on empty space light up too; clicks on controls stay normal clicks.
-      const code = `Mouse${e.button}`;
-      if (isTester && !paused() && actionOf.get(code) in profile[layer] &&
-          !e.target.closest('button, input, label, summary, [data-a]')) press(code);
+      if (isTester && !paused() && !e.target.closest('button, input, select, label, summary, [data-a]')) press(code);
       return;
     }
     swallow(e);
-    const code = `Mouse${e.button}`;
+    const action = shortcuts.get(code);
     if (calibration || measuring) return;
-    if (actionOf.get(code) === 'TOGGLE') { document.exitPointerLock(); return; }
-    if (runAppAction(actionOf.get(code))) { report(code); return; }
-    if (actionOf.has(code)) press(code);
+    if (action === 'TOGGLE') { document.exitPointerLock(); return; }
+    if (action) runAppAction(action);
+    else {
+      down.set(code, performance.now());
+      press(code);
+    }
     report(code);
   });
   listen('mouseup', (e) => {
     release(`Mouse${e.button}`);
     if (active) swallow(e);
   });
+  // Smooth scrolling and trackpads send some twenty small events for one roll, not one for each notch.
+  // The first of them counts at once, so that the game answers, and after it one for every GLIDE_PX.
+  const glide = { way: 0, at: -Infinity, px: 0 };
+  function isNotch({ deltaY, wheelDeltaY }) {
+    if (!(wheelDeltaY % 120) && wheelDeltaY !== -3 * deltaY) return true;      // 120 is a notch; macOS gives a gliding pixel 3
+    const now = performance.now(), way = Math.sign(deltaY);
+    glide.px = way !== glide.way || now - glide.at > 100 ? GLIDE_PX : glide.px + Math.abs(deltaY);
+    glide.way = way;
+    glide.at = now;
+    if (glide.px < GLIDE_PX) return false;
+    glide.px = 0;
+    return true;
+  }
   listen('wheel', (e) => {
     if (!active) return;
     swallow(e);
-    if (!e.deltaY) return;
+    if (!e.deltaY || !isNotch(e)) return;
     const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
     if (calibration || measuring) return;
     if (holdingStick()) {
       turnStick(Math.sign(e.deltaY) * 5);
       return;
     }
-    const action = actionOf.get(code);
-    if (action && !Object.hasOwn(profile.app, action)) press(code, WHEEL_TAP_MS);
+    if (!shortcuts.has(code)) press(code, TAP_MS);
     report(code);
   });
   for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu',
@@ -1101,60 +1198,90 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
 
   // ── On-page status (play window only; the settings page has its own UI) ──
-  let hud;
+  let hud, fadeHud;
   let hudTimer;
+  const BUTTON_CSS = 'position:fixed;z-index:2147483647;padding:10px 16px;border:0;border-radius:8px;' +
+    'font:15px/1.5 system-ui,"Leelawadee UI",Thonburi,sans-serif;color:#fff;cursor:pointer;transition:opacity .3s;';
+  /** A button on the page, and a function for how clear it is while the mouse is not on it. */
+  function makeButton(onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.tabIndex = -1;
+    button.addEventListener('click', () => { button.blur(); onClick(); });
+    let clear = 1, over = false;
+    const draw = () => { button.style.opacity = clear && over ? 1 : clear; };
+    button.addEventListener('mouseenter', () => { over = true; draw(); });
+    button.addEventListener('mouseleave', () => { over = false; draw(); });
+    return [button, (next) => { clear = next; draw(); }];
+  }
+  /** What only waits for a click is not to hide the game behind it. */
+  const seeThrough = () => (peers.size ? 0.3 : 1);
   const keyName = (code) => assets.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
-  const shortName = (code) => assets.keys.short[code] ?? keyName(code).slice(0, 4);
+  const pictureOf = (code) => assets.keys.pictures[code] ?? keyName(code);
   const keyLabel = (action) => (profile.app[action][0] ? keyName(profile.app[action][0]) : '');
 
-  function showHud(text, { background = '#33383f', hideAfter = 0, center = false } = {}) {
+  function showHud(text, { background = '#33383f', hideAfter = 0, center = false, clear = 1 } = {}) {
     if (isTester || !document.body) return;
-    if (!hud) {
-      hud = document.createElement('button');
-      hud.type = 'button';
-      hud.tabIndex = -1;
-      hud.addEventListener('click', () => { hud.blur(); startCapture(); });
-    }
-    hud.style.cssText = 'position:fixed;z-index:2147483647;padding:10px 16px;border:0;border-radius:8px;' +
-      'font:15px/1.5 system-ui,"Leelawadee UI",Thonburi,sans-serif;color:#fff;cursor:pointer;max-width:560px;' +
-      `transition:opacity .3s;background:${background};` +
+    if (!hud) [hud, fadeHud] = makeButton(startCapture);
+    hud.style.cssText = `${BUTTON_CSS}max-width:560px;background:${background};` +
       (center ? 'left:50%;top:32px;transform:translateX(-50%)' : 'left:24px;bottom:24px');
+    fadeHud(clear);
     hud.textContent = text;
     clearTimeout(hudTimer);
-    if (hideAfter) hudTimer = setTimeout(() => { hud.style.opacity = '0'; hud.style.pointerEvents = 'none'; }, hideAfter);
+    if (hideAfter) hudTimer = setTimeout(() => { fadeHud(0); hud.style.pointerEvents = 'none'; }, hideAfter);
     const parent = document.fullscreenElement || document.body;
     if (hud.parentNode !== parent) parent.appendChild(hud);
   }
   const stopKeys = () => profile.app.TOGGLE.map((c) => keyName(c)).join(' หรือ ');
   const flash = (text) => showHud(text, { background: '#1c6b3c', hideAfter: 1800 });
 
+  /** Keys to write over the pad's buttons that the game shows. */
+  let labelled = '';
+  function syncPrompts() {
+    if (isTester) return;
+    labelled = layers().join();
+    if (!active || !promptMode || outside || calibration || measuring) {
+      updatePrompts(null);
+      return;
+    }
+    const labelsOf = (from) => {
+      const keys = new Map(), owner = {}, hold = {}, tap = {};
+      for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
+      for (const [code, [layer, command]] of keys) {
+        const name = pictureOf(code);
+        // Pressing a button briefly can be another command than holding it, with a key of its own.
+        for (const [[button, ...more], into] of [[command.hold ?? [], hold], [command.tap ?? [], tap]]) {
+          // The keys of the whole stick, L, go together on one label.
+          if (!button || more.length || (button.startsWith('LS_') && name.length > 1)) continue;
+          const mark = command.first ? 'first' : button;
+          if ((owner[mark] ??= layer) === layer) into[mark] ??= name;
+        }
+      }
+      const labels = { ...tap, ...hold, tap };
+      if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
+      // The right stick is the mouse, except where that moves something else.
+      if (['foot', 'drive', 'fly'].includes(from.at(-1))) Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });
+      return labels;
+    };
+    const labels = labelsOf(layers());
+    // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
+    labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
+    if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));
+    updatePrompts(promptMode, labels);
+  }
+
   // ── Key map drawn over the game ──
   const OVERLAY_CSS = `
     :host { position: fixed; inset: 0; z-index: 2147483646; pointer-events: none; }
-    .face { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 3vw; padding: 3vh 3vw;
-      font: 15px/1.5 system-ui, "Leelawadee UI", Thonburi, sans-serif; color: #eceff1; }
-    /* Two copies: surfaces at 50% so the game shows through, and lettering at full strength on top. */
-    .surfaces { background: #101312; opacity: .5; }
-    .surfaces :is(text, ul) { visibility: hidden; }
-    .lettering svg :is(path, circle, rect):not(.icon) { visibility: hidden; }
-    svg { flex: 0 1 auto; width: min(74vw, 165vh); max-height: 94vh; }
-    :is(.body, .dish) { stroke: #9fb0a8; stroke-width: 1.5; }
-    .seam { fill: none; stroke: #7d8d86; stroke-width: 1.5; }
-    .p { stroke: #c3d0ca; stroke-width: 1.5; }
-    path.p, circle.p:not([fill]) { fill: #4a5852; }
-    .ring { fill: none; stroke: #101312; stroke-width: 2; }
-    .box { fill: #29302d; stroke: #c3d0ca; stroke-width: 1.5; }
-    .line { fill: none; stroke: #fff; stroke-width: 2; }
-    .dot { fill: #fff; }
-    .on :is(.p, .box) { fill: #45d483; stroke: #b9f5d2; }
-    .on .line { stroke: #45d483; stroke-width: 3; }
-    .on .dot { fill: #45d483; }
-    .icon { fill: none; stroke: #fff; stroke-width: 1.5; stroke-linejoin: round; stroke-linecap: round; }
-    text { fill: #fff; font-size: 16px; paint-order: stroke; stroke: #101312; stroke-width: 3px; stroke-linejoin: round; }
-    .n { font-weight: 600; } .full { text-anchor: end; } .short, .letter { text-anchor: middle; }
-    .short { font-size: 15px; } .letter { font-weight: 700; }
-    ul { flex: none; margin: 0; padding: 0; list-style: none; max-height: 94vh; text-shadow: 0 0 3px #101312, 0 0 3px #101312, 0 0 3px #101312; }
-    li { display: flex; gap: 12px; } b { min-width: 96px; text-align: right; }`;
+    :host > div { position: absolute; inset: 0; padding: 3.5vh 3vw 76px; overflow: hidden; background: rgb(16 19 18 / .5); color: #eceff1;
+      font: min(15px, 2.1vh)/1.55 system-ui, "Leelawadee UI", Thonburi, sans-serif; columns: 4 18em; column-gap: 2vw; column-fill: auto;
+      text-shadow: 0 0 3px #101312, 0 0 3px #101312, 0 0 2px #101312; }
+    h2 { margin: 0 0 .3em; font-size: 1.07em; color: #7be3a4; break-after: avoid; }
+    ul { margin: 0 0 1em; padding: 0; list-style: none; }
+    li { display: flex; gap: .7em; margin-bottom: .25em; break-inside: avoid; }
+    b { flex: none; width: 5em; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .25em; text-shadow: none; }
+    .on { color: #45d483; }
+    .on b > * { scale: .84; }`;
 
   function buildOverlay() {
     const host = document.createElement('div');
@@ -1162,55 +1289,49 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const sheet = new CSSStyleSheet();
     sheet.replaceSync(OVERLAY_CSS);
     root.adoptedStyleSheets = [sheet];
-    const drawing = new DOMParser().parseFromString(
-      assets.drawing.replace('<svg ', '<svg xmlns="http://www.w3.org/2000/svg" '), 'image/svg+xml').documentElement;
-    const faces = ['surfaces', 'lettering'].map((name) => {
-      const face = document.createElement('div');
-      face.className = `face ${name}`;
-      face.append(document.importNode(drawing, true), document.createElement('ul'));
-      root.append(face);
-      return face;
-    });
-    overlay = { host, faces };
+    overlay = { host, root, rows: [] };
   }
-  /** Write the keys of the current profile and layer onto the drawing. */
+  /** The keys of a command, as the labels over the game have them. Only where the left and the right Shift differ, it tells which. */
+  function keysOf(codes) {
+    const one = (code) => /^(Shift|Control|Alt)/.test(code) && !['Left', 'Right'].every((side) => codes.includes(code.replace(/Left$|Right$/, side)));
+    return [...new Set(codes.map((code) => (one(code) ? keyName(code) : pictureOf(code))))].map((name) => drawKey(name));
+  }
+  /** Write down what the keys do now. */
   function fillOverlay() {
     if (!overlay) return;
-    const extraRows = [];
-    for (const { id, label, set } of pointerMode ? [] : profile.extras[layer] ?? []) {
-      const codes = profile[layer][id];
-      const last = extraRows.at(-1);
-      if (set && last?.[1] === set && codes.length) last[0] = [last[0][0], codes[0]];
-      else extraRows.push([codes, set ?? label, !!set]);
-    }
-    const rows = [
-      ...extraRows,
-      ...assets.appActions
-        .filter(({ id }) => (id !== 'LAYER' || profile.drive) && (id !== 'FLY' || profile.fly))
-        .map(({ id, label }) => [profile.app[id], label]),
-    ].filter(([codes]) => codes?.length);
-    for (const face of overlay.faces) {
-      for (const node of face.querySelectorAll('[data-a]')) {
-        const code = [...actionOf].find(([, action]) => action === node.dataset.a)?.[0];
-        const full = node.querySelector('.full');
-        const short = node.querySelector('.short');
-        if (full) full.textContent = code ? keyName(code) : 'ว่าง';
-        if (short) short.textContent = code ? shortName(code) : '–';
-      }
-      face.querySelector('ul').replaceChildren(...rows.map(([codes, label, range]) => {
+    const page = document.createElement('div');
+    overlay.rows = [];
+    const list = (title, entries) => {
+      const heading = document.createElement('h2');
+      heading.textContent = title;
+      const ul = document.createElement('ul');
+      for (const { codes, label, command } of entries) {
+        if (!codes.length) continue;
         const row = document.createElement('li');
         const key = document.createElement('b');
-        key.textContent = codes.map(keyName).join(range ? ' – ' : ' / ');
+        key.append(...keysOf(codes));
         row.append(key, label);
-        return row;
-      }));
+        ul.append(row);
+        if (command) overlay.rows.push({ row, command });
+      }
+      if (ul.childElementCount) page.append(heading, ul);
+    };
+    for (const layer of layers()) {
+      for (const [title, commands] of Object.entries(assets.commands[layer].groups)) {
+        list(title, commands.map((command) => ({ codes: profile.keys[layer][command.id], label: command.label, command })));
+      }
     }
+    list('โปรแกรม', [{ codes: ['Escape'], label: 'เมนูของเกม หรือย้อนกลับ' }, ...assets.appActions.map(({ id, label }) => ({ codes: profile.app[id], label }))]);
+    overlay.root.replaceChildren(page);
   }
+  let overlayLayers = '';
   function lightOverlay() {
     if (!showOverlay) return;
     requestAnimationFrame(lightOverlay);
-    const on = activeActions(performance.now());
-    for (const node of overlay.faces[0].querySelectorAll('[data-a]')) node.classList.toggle('on', on.has(node.dataset.a));
+    const now = layers().join();                     // holding a wheel open brings up its own keys
+    if (now !== overlayLayers) { overlayLayers = now; fillOverlay(); }
+    const on = new Set([...held.values(), ...taps, ...macros].map(({ command }) => command?.id));
+    for (const { row, command } of overlay.rows) row.classList.toggle('on', on.has(command.id));
   }
   function toggleOverlay() {
     if (isTester) return;
@@ -1225,13 +1346,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!showOverlay) overlay?.host.remove();
     else if (overlay.host.parentNode !== parent) parent.appendChild(overlay.host);
     if (!overlayButton) {
-      overlayButton = document.createElement('button');
-      overlayButton.type = 'button';
-      overlayButton.tabIndex = -1;
-      overlayButton.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:10px 16px;border:0;border-radius:8px;' +
-        'font:15px/1.5 system-ui,"Leelawadee UI",Thonburi,sans-serif;color:#fff;background:#33383f;cursor:pointer';
-      overlayButton.addEventListener('click', () => { overlayButton.blur(); toggleOverlay(); });
+      [overlayButton, fadeOverlayButton] = makeButton(toggleOverlay);
+      overlayButton.style.cssText = `${BUTTON_CSS}background:#33383f;right:24px;bottom:24px`;
     }
+    fadeOverlayButton(seeThrough());
     const key = keyLabel('OVERLAY');
     overlayButton.textContent = `${showOverlay ? 'ซ่อน' : 'แสดง'}ผังปุ่ม${key ? ` (${key})` : ''}`;
     // While playing the mouse is captured, so the button could not be clicked anyway.
@@ -1242,7 +1360,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function renderHud() {
     renderOverlay();
     syncPrompts();
-    if (calibration) {
+    if (lost) {
+      showHud('ขาดการเชื่อมต่อกับ Xbox กด F5 เพื่อต่อใหม่', { background: '#8a4b12', center: true });
+    } else if (calibration) {
       const { step, startedAt } = calibration;
       const hint = startedAt ? 'กำลังวัด กด Space เมื่อถึงจุดที่บอก' : STEPS[step].text;
       showHud(`${step + 1}/${STEPS.length}  ${hint}`, { center: true });
@@ -1252,7 +1372,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         (profile.mouse.calibrated || !keyLabel('CALIBRATE') ? '' : ` กด ${keyLabel('CALIBRATE')} เพื่อวัดความเร็วกล้องของเกมนี้`),
       { background: '#1c6b3c', hideAfter: 4000 });
     } else {
-      showHud(`คลิกที่นี่ หรือกด ${keyLabel('TOGGLE')} เพื่อใช้คีย์บอร์ดและเมาส์ (${profile.name})`);
+      showHud(`คลิกที่นี่ หรือกด ${keyLabel('TOGGLE')} เพื่อใช้คีย์บอร์ดและเมาส์ (${profile.name})`, { clear: seeThrough() });
     }
   }
   // ── Connection stats: ping comes from the stream's own WebRTC connection ──
@@ -1299,14 +1419,67 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           if (this.connectionState === 'connected') { peers.add(this); tuneReceivers(this); }
           else peers.delete(this);
           syncStats();
+          watchStream();
         });
+      }
+      createDataChannel(label, ...options) {
+        const channel = super.createDataChannel(label, ...options);
+        if (label === 'message') {
+          channel.addEventListener('message', ({ data }) => heard(data));
+          channel.addEventListener('close', () => {
+            change(place, open, false);
+            // When the stream breaks off this can be the only event: the connection state may never change.
+            if (peers.delete(this)) { syncStats(); watchStream(); }
+          });
+        }
+        return channel;
       }
       close() {
         super.close();
-        if (peers.delete(this)) syncStats();
+        if (peers.delete(this)) { syncStats(); watchStream(); }
       }
     };
   }
+  /**
+   * The console tells the page which app is in front, as "titleinfo". Opening the guide or going
+   * Home takes the focus away from the game, so this switches the keys without a look at the picture.
+   */
+  let frontAt = -Infinity;
+  function heard(message) {
+    if (typeof message !== 'string' || !message.includes('/titleinfo')) return;
+    let title;
+    try { title = JSON.parse(JSON.parse(message).content); } catch { return; }
+    if (typeof title?.focused !== 'boolean') return;
+    const now = performance.now();
+    // Resuming from Home can send both at once, with the wrong one last. Nobody comes and goes that fast.
+    if (title.focused) frontAt = now;
+    else if (now - frontAt < 100) return;
+    if (title.focused === !outside) return;
+    sight.mapAt = sight.mapFrom = now;
+    change(place, null, !title.focused);
+    if (active) flash(`ชุดปุ่ม: ${assets.commands[layers()[0]].name}`);
+  }
+
+  /** When the connection breaks off, the site often just leaves the picture black. Say what to do. */
+  let streamed = false, lost = false;
+  let lostTimer;
+  function watchStream() {
+    clearTimeout(lostTimer);
+    if (peers.size) {
+      streamed = true;
+      lost = false;
+    } else if (streamed) {
+      lostTimer = setTimeout(() => {
+        // Not when the player went back to the list of consoles.
+        if (!document.querySelector('video') && !/\/remoteplay\/./.test(location.pathname)) return;
+        lost = true;
+        if (wantLock) document.exitPointerLock();                 // F5 is a key of the game until then
+        renderHud();
+      }, LOST_MS);
+    }
+    if (!active) renderHud();
+  }
+
   function syncStats() {
     look.pendingAt = null;
     if (statsRun?.frame) {
@@ -1404,44 +1577,40 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       (active && assets.nativeMouse && profile.mouse.uncoalesced ? '   AppKit' : '') +
       (run.samples ? `\nเมาส์ถึงอ่านจอย เฉลี่ย ${(run.wait / run.samples).toFixed(1)} ms   สูงสุด ${run.peak.toFixed(1)} ms` : '');
   }
+  /** What the app makes of the game: a state, how sure that is, and what it rests on. */
   function gameState() {
-    const now = performance.now();
-    let result = game.describe(now, layer);
-    if (!active || blurred || measuring || calibration) result = ['UNKNOWN', 'unknown', 'inactive'];
-    else if (pointerMode) result = ['MENU', 'manual', 'pointer'];
-    else if (!scenes[result[2]] && result[0] !== 'MENU') {
-      if (lockRing.active && now - lockRing.last <= RING_TIMEOUT_MS) result = ['BREAK_IN', 'high', 'ring'];
-      else if (layer === 'foot' && [...held.keys()].some((code) => actionOf.get(code) === 'LT')) {
-        result = ['AIMING', 'input', 'aim'];
-      }
-    }
-    const [state, confidence, reason] = result;
-    return { state, confidence, reason, layer, wHeld: !!shadowLabel && held.has('KeyW'), rumbleCount, text: freshText(now),
-      region: presence && now - presence.at < 45000 ? presence.region : null };
+    const now = performance.now(), read = wordsAt(now);
+    const settled = { foot: 'ON_FOOT', drive: 'IN_VEHICLE', fly: 'FLYING' }[place];
+    const tell = () => {
+      if (!active || outside || measuring || calibration) return ['UNKNOWN', 'unknown', 'inactive'];
+      if (open) return [open === 'phone' ? 'PHONE' : 'MENU', pinned ? 'manual' : 'high', pinned ? 'manual' : open === 'map' ? 'map' : 'prompts'];
+      if (SCENES[read?.cue]) return [SCENES[read.cue], 'high', read.cue];
+      if (ring.on) return ['BREAK_IN', 'high', 'ring'];
+      if (aiming()) return ['AIMING', 'input', 'aim'];
+      if (read?.cue === 'interaction' && place === 'foot') return ['INTERACTION', 'high', 'interaction'];
+      if (read?.cue === 'hotwire' && place !== 'foot') return ['HOTWIRE', 'medium', 'hotwire'];
+      if (byHand) return [settled, 'manual', 'manual'];
+      if (left && now - used.door < 4000) return ['EXITING_VEHICLE', 'pending', 'door'];
+      if (place === 'foot' && used.door !== used.out && now - used.door < 5000) return ['ENTERING_VEHICLE', 'pending', 'door'];
+      if (now - sight.lookedAt > FRESH_MS) return ['UNKNOWN', 'unknown', 'stale'];
+      return sure ? [settled, 'high', why] : ['UNKNOWN', 'unknown', left ? 'door' : why];
+    };
+    const [state, confidence, reason] = tell();
+    return { state, confidence, reason, layer: place, wHeld: !!observer && down.has('KeyW'), rumbleCount: rumbles, text: read, region: region && now - region.at < 45000 ? region.name : null };
   }
   function stateDetails() {
-    const { state, confidence, reason, rumbleCount, text, region } = gameState();
-    const levels = { high: 'มั่นใจสูง', medium: 'มั่นใจปานกลาง', manual: 'เลือกเอง',
-      input: 'จากปุ่ม', unknown: 'ยังไม่ทราบ', pending: 'รอยืนยัน' };
+    const { state, confidence, reason, text, region: where } = gameState();
+    const levels = { high: 'มั่นใจสูง', medium: 'มั่นใจปานกลาง', manual: 'เลือกเอง', input: 'จากปุ่ม', unknown: 'ยังไม่ทราบ', pending: 'รอยืนยัน' };
     const reasons = {
-      initial: 'ข้อมูลยังไม่พอ', stale: 'ไม่มีภาพใหม่ที่ใช้ได้', inactive: 'หยุดตรวจชั่วคราว',
-      manual: 'ล็อกผังปุ่ม', pointer: 'โหมดเมนู', prompts: 'ปุ่ม X A B', door: 'สั่งขึ้นหรือลงรถ',
-      ring: 'วงแหวนกลางจอ', aim: 'กดเล็ง', panel: 'เห็นป้ายคล้ายชื่อรถ', card: 'ป้ายชื่อรถ',
-      doorMap: 'แผนที่ปรากฏหลังสั่งขึ้นรถ', return: 'แผนที่กลับมา', exit: 'สั่งลงรถและป้ายหาย',
-      lostMap: 'แผนที่หายต่อเนื่อง', covered: 'แผนที่ถูกบัง', noMap: 'ไม่เห็นแผนที่',
-      map: 'เมนูแผนที่', menu: 'ข้อความเมนู', scan: 'ข้อมูลรถ', locked: 'รถล็อกอยู่',
-      wasted: 'เสียชีวิต', busted: 'ถูกจับ', interaction: 'มีคำสั่งให้โต้ตอบ', hotwire: 'คำแนะนำต่อสายไฟ',
-      aircraft: 'ยืนยันชื่ออากาศยานสองครั้ง',
+      initial: 'ข้อมูลยังไม่พอ', stale: 'ไม่มีภาพใหม่', inactive: 'หยุดตรวจชั่วคราว', manual: 'คงไว้จนกด F หรือ Z', door: 'สั่งขึ้นหรือลงรถ', exit: 'สั่งลงรถและแผนที่หาย',
+      card: 'ป้ายชื่อรถ', scale: 'มาตรวัดความสูง', aircraft: 'ชื่ออากาศยานตรงกันสองครั้ง', clock: 'มีเวลาแต่ไม่มีป้ายรถ', bars: 'กล้องภาพยนตร์',
+      lostMap: 'แผนที่หายต่อเนื่อง', noMap: 'ไม่เห็นแผนที่', noCard: 'ถามเกมแล้วไม่มีป้ายรถ', prompts: 'ป้าย BACK หรือ EXIT', map: 'หน้าแผนที่', menu: 'ข้อความเมนู',
+      ring: 'วงแหวนกลางจอ', aim: 'กดเล็ง', scan: 'ข้อมูลรถ', locked: 'รถล็อกอยู่', wasted: 'เสียชีวิต', busted: 'ถูกจับ', interaction: 'มีคำสั่งให้โต้ตอบ', hotwire: 'คำแนะนำต่อสายไฟ',
     };
-    const details = [];
-    if (profile.mouse.hudOCR && assets.ocrLayout) {
-      details.push(text ? `OCR ${text.ms} ms` : 'OCR …');
-      if (text?.action || text?.vehicle) details.push(text.action || text.vehicle);
-    }
-    if (region) details.push('Xbox · ' + region);
-    if (shadowLabel) details.push(shadowLabel);
-    return `${state} · ${levels[confidence]} · ${reasons[reason]} · คำสั่งสั่น ${rumbleCount}` +
-      (details.length ? '\n' + details.join('   ') : '');
+    const more = [
+      profile.mouse.hudOCR && assets.ocrLayout && (text ? `OCR ${text.ms} ms` : 'OCR …'), text?.action ?? text?.vehicle, where && `Xbox · ${where}`, observer,
+    ].filter(Boolean);
+    return `\n${state} · ${levels[confidence]} · ${reasons[reason]} · คำสั่งสั่น ${rumbles}${more.length ? `\n${more.join('   ')}` : ''}`;
   }
   function renderStats() {
     if (isTester || !document.body) return;
@@ -1451,16 +1620,23 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
-    const mode = !active ? '' : pointerMode ? 'เมนู' : lockRing.active ? 'Break In • อัตโนมัติ' :
-      leaving() ? 'กำลังลงรถ · เดิน' : profile.drive ? LAYER_NAMES[layer] : '';
-    let text = [mode, statsText].filter(Boolean).join('   ');
-    if (active && showStats === 2 && profile.drive) text += '\n' + stateDetails();
+    const mode = !active ? '' : ring.on ? 'Break In อัตโนมัติ' : assets.commands[outside ? 'xbox' : open ?? place].name;
+    const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
     statsBox.hidden = !showStats || !statsBox.textContent;
     const parent = document.fullscreenElement || document.body;
     if (statsBox.parentNode !== parent) parent.appendChild(statsBox);
   }
+
+  forget();
+  applyProfile(initialProfile);
+  onProfile((next) => {
+    applyProfile(next);
+    for (const peer of peers) tuneReceivers(peer);
+    reportCapture(active);
+    renderHud();
+  });
 
   document.addEventListener('fullscreenchange', () => { renderHud(); renderStats(); });
   window.addEventListener('load', () => {
@@ -1477,25 +1653,43 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   });
 
   if (isTester) Object.assign(window, {
-    startCapture, setPadLayer: setLayer, hasPendingPadInput: () => pending() || steering.moving,
+    startCapture,
+    setPadLayer(layer) {
+      shown = layer;
+      if (PLACES.includes(layer)) place = layer;
+      releaseAll();
+      showLayer();
+    },
+    hasPendingPadInput: () => pending() || steering.moving,
+    activeCommands: () => [...held.values(), ...taps, ...macros].map(({ command }) => command?.id),
   });
 
   // For the code that watches the picture, which runs outside the page.
   return {
-    /** Whether to look for signs of a vehicle now, and what was seen. */
-    watching: () => active && !blurred && !measuring && !calibration && !pointerMode,
-    saw, gameState,
-    stopShadow: () => { shadowLabel = null; },
-    presence: (region) => {
-      if (!active || blurred) return;
-      presence = region ? { at: performance.now(), region } : null;
-      if (showStats === 2) renderStats();
+    /** How long to wait between looks at the picture, ms; null when nobody needs to know. */
+    watching() {
+      if (!active || outside || measuring || calibration) return null;
+      const now = performance.now();
+      const changing = now - used.key < 3000 || now - used.door < 9000 || now - asked < 1500 || (!sure && !byHand) || now - ring.last < 300;
+      return changing || open || wheel || macros.length || aiming() ? 0 : 90;
     },
+    saw,
+    /** Whether the weapon wheel is, or should be, open. */
+    choosing: () => !!wheel || holding(({ opens }) => opens === 'weapons') || macros[0]?.steps.some(([, , scene]) => scene === 'weapons'),
+    pressing: () => [...pressed],
+    /** What else to look for: the ring of a lock, and words. */
+    looksFor: () => ({ ring: looksForRing(), words: active && !outside && !open && !measuring && !calibration && !!assets.ocrLayout && profile.mouse.hudOCR }),
+    gameState,
+    stopShadow: () => { observer = null; },
+    presence: (name) => { region = active && name ? { name, at: performance.now() } : null; renderStats(); },
     measuring: () => !!measuring,
     /** Hold the right stick and buttons; without arguments, the mouse path is in control. */
     hold: (x, y = 0, buttons = []) => { if (measuring) measuring = x === undefined ? {} : { x, y, buttons }; },
     /** Move the mouse path, as mouse counts. */
-    move: (dx, dy) => { if (measuring) moveLook(dx, dy, performance.now()); },
+    move: (dx, dy) => {
+      const m = profile.mouse;
+      if (measuring) turning.move(dx * mouse.degreesPerCount, dy * mouse.degreesPerCount * m.vertical * (m.invertY ? -1 : 1), performance.now());
+    },
     say: (text) => { if (measuring) showHud(text, { center: true }); },
     finish: (text) => { measuring = null; releaseAll(); syncPrompts(); flash(text); },
     byHand: () => { measuring = null; calibration = { step: 0, startedAt: 0, result: {} }; renderHud(); },
@@ -1637,38 +1831,7 @@ function cameraEye(pad, video) {
     return (1000 * points.reduce((a, p) => a + (p.time - t) * (p.angle - g), 0)) / points.reduce((a, p) => a + (p.time - t) ** 2, 0);
   }
 
-  /**
-   * How far the distant scenery slid between two pictures, in pixels, level or upright.
-   * Only the upper half counts: what is close moves more than the camera turns.
-   */
-  function slide(a, b, upright) {
-    const RANGE = upright ? 9 : 16;
-    const score = [];
-    for (let shift = -RANGE; shift <= RANGE; shift++) {
-      let ab = 0, aa = 0, bb = 0, ma = 0, mb = 0, n = 0;
-      const [dx, dy] = upright ? [0, shift] : [shift, 0];
-      for (let y = Math.max(0, -dy); y < Math.min(H, H - dy) && y < H * 0.55 + RANGE; y++) {
-        for (let x = Math.max(0, -dx); x < Math.min(W, W - dx); x++) {
-          const u = a[y * W + x], v = b[(y + dy) * W + x + dx];
-          ab += u * v; aa += u * u; bb += v * v; ma += u; mb += v; n += 1;
-        }
-      }
-      score.push((ab / n - (ma / n) * (mb / n)) / Math.sqrt((aa / n - (ma / n) ** 2) * (bb / n - (mb / n) ** 2) || 1));
-    }
-    const i = score.indexOf(Math.max(...score));
-    if (i === 0 || i === score.length - 1) return null;
-    const [l, m, r] = [score[i - 1], score[i], score[i + 1]];
-    return i - RANGE + (l - r) / (2 * (l + r - 2 * m) || 1);
-  }
-  /** Speed at which the scenery slides while the stick is held, in pixels per second. */
-  function slideSpeed(frames, upright) {
-    const points = frames.map((f) => ({ time: f.time, angle: slide(frames[0].image, f.image, upright) }));
-    const end = points.findIndex((p) => p.angle === null);
-    const used = end < 0 ? points : points.slice(0, end);
-    return used.length < 8 ? null : Math.abs(speedOf(used));
-  }
-
-  return { hold, after, average, turnTime, gameFrames, makeMap, track, speedOf, slideSpeed };
+  return { hold, after, average, turnTime, gameFrames, makeMap, track, speedOf };
 }
 
 /**
@@ -1695,7 +1858,7 @@ function fitStick(points) {
 
 /** Works out how the running game answers the right stick. Takes about 45 seconds. */
 async function measureCamera(pad, video) {
-  const { hold, after, average, turnTime, gameFrames, makeMap, track, speedOf, slideSpeed } = cameraEye(pad, video);
+  const { hold, after, average, turnTime, gameFrames, makeMap, track, speedOf } = cameraEye(pad, video);
   const say = (step) => pad.say(`กำลังวัดความเร็วกล้อง อย่าเพิ่งแตะเมาส์ กด F7 เพื่อยกเลิก (${step}/4)`);
   // From the stick moving to the picture following. Generous: 0.2 s is normal over a stream.
   const SETTLE = 450;
@@ -1734,190 +1897,26 @@ async function measureCamera(pad, video) {
   }
   if (points.length < 5) throw new Error('camera does not follow the stick');
   const { deadzone, curve, maxTurn, error } = fitStick(points);
-  const speedAt = (stick) => maxTurn * Math.max(0, (stick - deadzone) / (1 - deadzone)) ** curve;
 
-  // 4. Up and down against sideways, then a full turn while aiming.
+  // 4. A full turn while aiming.
   say(4);
-  const gentle = deadzone + (1 - deadzone) * (18 / maxTurn) ** (1 / curve);     // about 18 deg/s
-  const speeds = [];
-  for (const [x, y] of [[gentle, 0], [0, -gentle], [0, gentle], [-gentle, 0]]) {
-    await hold([0], 350);
-    speeds.push(slideSpeed(after(await hold([x, y], 750), 280), !x));
-  }
-  const [right, up, down, left] = speeds;
-  const across = [right, left].filter(Boolean), upright = [up, down].filter(Boolean);
-  const verticalTurn = across.length && upright.length
-    ? (upright.reduce((a, b) => a + b) / upright.length) / (across.reduce((a, b) => a + b) / across.length) : null;
-
   await hold([0, 0, ['LT']], 900);
   let turn = null;
-  await hold([0.8, 0, ['LT']], 15000, everyHalfSecond((f) => { turn = turnTime(after(f, 600), base); return turn; }));
+  await hold([1, 0, ['LT']], 12000, everyHalfSecond((f) => { turn = turnTime(after(f, 600), base); return turn; }));
   await hold([0], 300);
-  const adsTurn = turn ? (360000 / turn) * (maxTurn / speedAt(0.8)) : null;
+  const adsTurn = turn ? 360000 / turn : null;
 
-  return { deadzone, curve, maxTurn, adsTurn, verticalTurn, fps, error, points };
-}
-
-/**
- * GTA VI shows its small map in vehicles, with a card naming the vehicle when you get in.
- * Looks for both in the bottom-left corner: `grey` is 640 x 400 brightness values, at the
- * size they have in a 1080p picture. The map is known by its frame, a thin bright line around
- * a box. `known` is where the frame was before; the game's settings can move and resize it.
- */
-function findHud(grey, known) {
-  const W = 640, H = 400, BESIDE = 5, OVER = 3;
-  // A fade or blank video is not evidence that the player left a vehicle.
-  let low = 255, high = 0;
-  for (let i = 0; i < grey.length && high - low < 10; i += 127) {
-    low = Math.min(low, grey[i]);
-    high = Math.max(high, grey[i]);
-  }
-  if (high - low < 10) return { map: false, clock: false, card: false, unusable: true };
-  /**
-   * How much of a straight line, give or take 2, is part of a frame. `bright`: brighter than what
-   * is on both sides of it. `step`: on top of a white floor the frame does not show, but there
-   * one side of it is darker than the other, all along.
-   */
-  const line = (at, from, to, upright) => {
-    const [along, across, limit] = upright ? [W, 1, W] : [1, W, H];
-    let bright = 0, step = 0;
-    for (let k = Math.max(BESIDE, at - 2); k <= Math.min(limit - BESIDE - 1, at + 2); k++) {
-      let on = 0, up = 0, down = 0;
-      for (let i = from; i < to; i++) {
-        const v = grey[k * across + i * along] - OVER;
-        const before = grey[(k - BESIDE) * across + i * along], after = grey[(k + BESIDE) * across + i * along];
-        if (v > before && v > after) on += 1;
-        if (after - before > OVER + 1) up += 1; else if (before - after > OVER + 1) down += 1;
-      }
-      bright = Math.max(bright, on / (to - from));
-      step = Math.max(step, up / (to - from), down / (to - from));
-    }
-    return { bright, step };
-  };
-  /** The four sides of a box. The corners are round, so leave them out. */
-  const sides = ({ x, y, w, h }) => {
-    const c = Math.round(h * 0.09);
-    if (x < 0 || y < 0 || x + w >= W || y + h >= H) return [];
-    return [line(y, x + c, x + w - c), line(y + h, x + c, x + w - c), line(x, y + c, y + h - c, true), line(x + w, y + c, y + h - c, true)];
-  };
-
-  // On a bright street two edges can fade. In that case also require the
-  // player arrow, a white centre surrounded by a dark disc, at its usual spot.
-  const hasArrow = ({ x, y, w, h }) => {
-    const cx = Math.round(x + w / 2), cy = Math.round(y + h * 130 / 167);
-    const r = Math.round(h * 7 / 167);
-    const i = cy * W + cx;
-    return grey[i] > 160 && grey[i - r] < 90 && grey[i + r] < 90 &&
-      grey[i - r * W] < 90 && grey[i + r * W] < 90;
-  };
-  const frame = known ? sides(known) : [];
-  const solid = frame.filter(({ bright, step }) => bright > 0.41 || step > 0.66).length;
-  const faded = solid === 2 && frame.every(({ bright, step }) => bright > 0.27 || step > 0.55) && hasArrow(known);
-  let map = solid >= 3 || faded ? known : null;
-  if (!map) {
-    // Somewhere else: find level lines, and try the boxes that a pair of them could belong to.
-    const lines = [];
-    const hits = new Uint8Array(W);
-    for (let y = BESIDE; y < H - BESIDE; y++) {
-      const row = y * W, above = row - BESIDE * W, below = row + BESIDE * W;
-      let total = 0;
-      for (let x = 0; x < W; x += 2) total += hits[x] = grey[row + x] - OVER > grey[above + x] && grey[row + x] - OVER > grey[below + x] ? 1 : 0;
-      if (total < 60) continue;
-      let dense = 0, from = -1, last = -1;
-      const close = () => { if (from >= 0 && last - from > 120) lines.push({ y, from: from - 22, to: last }); from = -1; };
-      for (let x = 0; x < W; x += 2) {
-        dense += hits[x] - (x >= 24 ? hits[x - 24] : 0);        // hits among the last 12 samples
-        if (dense < 8) continue;
-        if (from >= 0 && x - last > 60) close();
-        if (from < 0) from = x;
-        last = x;
-      }
-      close();
-    }
-    let best = 0.5;
-    for (const top of lines) {
-      for (const bottom of lines) {
-        const h = bottom.y - top.y;
-        if (h < 80 || h > 300 || Math.abs(top.from - bottom.from) > 40 || Math.abs(top.to - bottom.to) > 40) continue;
-        const w = Math.round(h * 1.8);
-        const from = Math.min(top.from, bottom.from), to = Math.max(top.to, bottom.to);
-        if (to - from < w * 0.75 || to - from > w * 1.05) continue;
-        for (let x = from - Math.round(h * 0.09) - 8; x <= from + 8; x += 3) {
-          const box = { x, y: top.y, w, h };
-          const weakest = Math.min(...sides(box).map(({ bright }) => bright));
-          if (Number.isFinite(weakest) && weakest > best) { best = weakest; map = box; }
-        }
-      }
-    }
-  }
-  if (!map) return { map: false, clock: false, card: false };
-
-  // The rest is read at places given from the map's top-left corner, at its default size.
-  const unit = map.h / 167;
-  // Recover the upper median and fraction brighter than it + 60, without sorting pixels.
-  const bins = new Uint32Array(256);
-  const lettering = (x, y, w, h) => {
-    bins.fill(0);
-    const left = Math.max(0, Math.round(map.x + x * unit)), top = Math.max(0, Math.round(map.y + y * unit));
-    const right = Math.min(W, Math.ceil(map.x + (x + w) * unit)), bottom = Math.min(H, Math.ceil(map.y + (y + h) * unit));
-    if (right <= left || bottom <= top) return 0;
-    for (let j = top; j < bottom; j++) {
-      for (let i = j * W + left, end = j * W + right; i < end; i++) bins[grey[i]]++;
-    }
-    const n = (right - left) * (bottom - top);
-    let usual = 0, count = bins[0];
-    while (count <= (n >> 1)) count += bins[++usual];
-    let brighter = 0;
-    for (let k = usual + 61; k < bins.length; k++) brighter += bins[k];
-    return brighter / n;
-  };
-  /** Best share of a level line, give or take 2, below which it gets brighter, or just different. */
-  const edge = (at, brighter) => {
-    const from = Math.max(0, map.x + 6), to = Math.min(W, map.x + map.w - 6);
-    let best = 0;
-    for (let y = Math.max(3, Math.round(map.y + at * unit) - 2), end = y + 4; y <= Math.min(H - 4, end); y++) {
-      let on = 0;
-      for (let x = from; x < to; x++) {
-        const change = grey[(y + 3) * W + x] - grey[(y - 3) * W + x];
-        if ((brighter ? change : Math.abs(change)) > OVER) on += 1;
-      }
-      best = Math.max(best, on / (to - from));
-    }
-    return best;
-  };
-  /** Share of an area where neighbours are alike: a drawn surface, not the world. */
-  const smooth = (x, y, w, h) => {
-    let n = 0, on = 0;
-    for (let j = Math.max(0, Math.round(map.y + y * unit)); j < Math.min(H, map.y + (y + h) * unit); j++) {
-      for (let i = Math.max(0, Math.round(map.x + x * unit)); i < Math.min(W - 2, map.x + (x + w) * unit - 2); i++) {
-        n += 1; if (Math.abs(grey[j * W + i + 2] - grey[j * W + i]) < 4) on += 1;
-      }
-    }
-    return n ? on / n : 0;
-  };
-  // "9:08 am" spans the whole row. An isolated map icon can be just as bright.
-  const clock = [218, 234, 250, 266].every((x) => lettering(x, 11, 16, 18) > 0.055);
-  // The card sits on top of the map: white lettering on a dark panel, and under it a lighter strip
-  // with two dim icons. District names and GPS directions push it up by different amounts.
-  const card = [0, -48, -68].some((up) => {
-    const top = edge(up - 48, true);
-    if (top <= 0.4) return false;
-    const bottom = edge(up - 9);
-    if (bottom <= 0.72) return false;
-    // Require a more uniform strip when either edge blends into the background.
-    const minSmooth = top > 0.6 && bottom > 0.9 ? 0.75 : 0.9;
-    return smooth(20, up - 44, 260, 32) > minSmooth &&
-      lettering(20, up - 140, 260, 90) > 0.03 && lettering(20, up - 44, 260, 32) < 0.07;
-  });
-  return { map: true, clock, card, at: map };
+  return { deadzone, curve, maxTurn, adsTurn, fps, error, points };
 }
 
 const isSettings = location.protocol === 'file:';
 const isXbox = location.protocol === 'https:' && /(^|\.)xbox\.com$/.test(location.hostname);
 
-let pad, overlayAssets;
+let pad;                          // controls returned by installVirtualPad()
+let updatePrompts = () => {};
+let assets;
 if (isSettings || isXbox) {
-  overlayAssets = ipcRenderer.sendSync('overlay:get');
+  assets = ipcRenderer.sendSync('overlay:get');
   pad = contextBridge.executeInMainWorld({
     func: installVirtualPad,
     args: [
@@ -1927,27 +1926,27 @@ if (isSettings || isXbox) {
       (result) => { ipcRenderer.send('calibration:save', result); },
       (on) => { ipcRenderer.send('input:captured', !!on); },
       (callback) => { ipcRenderer.on('escape:pressed', () => callback()); },
-      overlayAssets,
+      assets,
       () => { calibrate(); },
-      (...options) => globalThis.updatePadPrompts?.(...options),
+      (mode, labels) => updatePrompts(mode, labels),
+      (names) => updatePrompts.press?.(names),
+      (name) => updatePrompts.key?.(name) ?? name,
     ],
   });
 }
 
 const playingVideo = () => [...document.querySelectorAll('video')].find((v) => v.videoWidth && !v.paused);
 
-if (isXbox && globalThis.startPadScanner) {
-  const recognition = overlayAssets.ocrLayout && {
-    layout: overlayAssets.ocrLayout,
-    read: (pixels) => ipcRenderer.invoke('game:ocr', pixels),
-  };
-  const shadow = overlayAssets.shadow && (async (pixels, baseline, stream) => {
-    const keep = await ipcRenderer.invoke('game:shadow', pixels, baseline, stream).catch(() => false);
-    if (keep === false) pad.stopShadow();
-    return keep;
+// screen.js and prompts.js are preload scripts of the play window only, and run before this one.
+if (isXbox && globalThis.watchScreen) {
+  const reader = assets.ocrLayout && { layout: assets.ocrLayout, read: (pixels) => ipcRenderer.invoke('game:ocr', pixels) };
+  const shadow = assets.shadow && (async (...sample) => {
+    const goOn = await ipcRenderer.invoke('game:shadow', ...sample).catch(() => false);
+    if (goOn === false) pad.stopShadow();
+    return goOn;
   });
-  globalThis.updatePadPrompts = globalThis.startPadScanner(pad, findHud, playingVideo, recognition, shadow);
-  if (overlayAssets.presence) ipcRenderer.on('game:presence', (_e, region) => pad.presence(region));
+  updatePrompts = globalThis.watchScreen(pad, playingVideo, ipcRenderer.sendSync('keys:get'), reader, shadow);
+  if (assets.presence) ipcRenderer.on('game:presence', (_e, name) => pad.presence(name));
 }
 
 async function calibrate() {

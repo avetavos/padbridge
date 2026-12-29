@@ -1,35 +1,63 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { sanitize } = require('../src/config');
+const { COMMANDS, LAYERS, changes, commandsOf, sanitize } = require('../src/config');
 
 /** What the app makes of a saved GTA VI profile. */
-const read = (profile) => sanitize({ profiles: { gta6: { rev: 3, ...profile } } }).profiles.gta6;
+const read = (profile) => sanitize({ profiles: { gta6: { rev: 4, ...profile } } }).profiles.gta6;
 
-test('every control has a key, and no key is used twice', () => {
+test('every command has a key, and no key is used twice in a situation', () => {
   const p = sanitize().profiles.gta6;
-  for (const layer of [p.foot, p.drive, p.fly]) {
-    for (const [action, codes] of Object.entries(layer)) assert.ok(codes.length, action);
-    const codes = [...Object.values(layer), ...Object.values(p.app)].flat();
+  for (const layer of LAYERS) {
+    for (const [id, codes] of Object.entries(p.keys[layer])) assert.ok(codes.length, `${layer} ${id}`);
+    const codes = [...Object.values(p.keys[layer]), ...Object.values(p.app)].flat();
     assert.deepEqual(codes.filter((c, i) => codes.indexOf(c) !== i), []);
+    const ids = commandsOf(layer).map(({ id }) => id);
+    assert.equal(new Set(ids).size, ids.length);
   }
+});
+test('every command does something PadBridge knows', () => {
+  const { BUTTONS } = require('../src/config');
+  const buttons = BUTTONS.map(({ id }) => id);
+  const pressed = ({ hold = [], tap = [], steps = [] }) => [...hold, ...tap, ...steps.flatMap(([on]) => on)];
+  for (const layer of LAYERS) {
+    for (const command of commandsOf(layer)) {
+      const all = [command, command.aim ?? {}, command.undo ?? {}].flatMap(pressed);
+      assert.ok(all.every((id) => buttons.includes(id)), command.id);
+      assert.ok(all.length || ['slot', 'turn', 'stick', 'yoke'].some((what) => what in command), command.id);
+      if (command.opens) assert.ok(command.opens in COMMANDS, command.id);
+    }
+  }
+  assert.deepEqual(buttons.filter((id) => !commandsOf('xbox').some((command) => pressed(command).includes(id))), [], 'outside the game, everything a controller has');
 });
 test('the preset survives sanitizing unchanged', () => {
   assert.deepEqual(sanitize(JSON.parse(JSON.stringify(sanitize()))), sanitize());
 });
+test('only what the player changed is saved, so that better defaults of a later version reach everybody', () => {
+  const plain = changes(sanitize()).profiles.gta6;
+  assert.deepEqual([...Object.values(plain.keys), plain.app, plain.mouse].flatMap(Object.keys), []);
+  const mine = sanitize(), { gta6 } = mine.profiles;
+  gta6.mouse.dpi = 1600;
+  gta6.app.STATS = ['F11'];
+  gta6.keys.foot.JUMP = [...gta6.keys.foot.RELOAD];                 // takes the key of another command
+  gta6.keys.foot.RELOAD = [];
+  const saved = JSON.parse(JSON.stringify(changes(sanitize(mine)))), { keys, app, mouse } = saved.profiles.gta6;
+  assert.deepEqual({ keys: keys.foot, app, mouse }, { keys: { JUMP: ['KeyR'], RELOAD: [] }, app: { STATS: ['F11'] }, mouse: { dpi: 1600 } });
+  assert.deepEqual(sanitize(saved), sanitize(mine), 'and it is read back as it was');
+});
 test('garbage falls back to defaults', () => {
-  for (const bad of [null, 5, 'x', [], { profiles: 3 }, { profiles: { gta6: { foot: 1, mouse: 'no', app: [] } }, active: 'toString' }]) {
+  for (const bad of [null, 5, 'x', [], { profiles: 3 }, { profiles: { gta6: { rev: 4, keys: 1, mouse: 'no', app: [] } }, active: 'toString' }]) {
     assert.deepEqual(sanitize(bad), sanitize());
   }
 });
 test('duplicates, reserved and invalid codes are dropped', () => {
-  const { foot } = read({ foot: { A: ['Digit0', 'Escape', '<b>', 7, 'F8'], B: ['Digit0', 'KeyX'] } });
-  assert.deepEqual(foot.A, ['Digit0']);
-  assert.deepEqual(foot.B, ['KeyX']);
+  const { foot } = read({ keys: { foot: { JUMP: ['Numpad0', 'Escape', '<b>', 7, 'F8'], RELOAD: ['Numpad0', 'KeyO'] } } }).keys;
+  assert.deepEqual(foot.JUMP, ['Numpad0']);
+  assert.deepEqual(foot.RELOAD, ['KeyO']);
 });
-test('a control can be left unbound, but the toggle cannot', () => {
-  const p = read({ foot: { A: [] }, app: { TOGGLE: [] } });
-  assert.deepEqual(p.foot.A, []);
+test('a command can be left without a key, but the toggle cannot', () => {
+  const p = read({ keys: { drive: { HORN: [] } }, app: { TOGGLE: [] } });
+  assert.deepEqual(p.keys.drive.HORN, []);
   assert.deepEqual(p.app.TOGGLE, ['F8', 'Backslash']);
 });
 test('mouse values are clamped', () => {
@@ -45,51 +73,52 @@ test('automatic Break In detection requires explicit opt-in and survives a saved
   assert.equal(read(JSON.parse(JSON.stringify(profile))).mouse.autoBreakIn, true);
 });
 test('new shortcuts never steal a key the user already bound', () => {
-  const p = read({ foot: { A: ['F3'] } });
-  assert.deepEqual(p.foot.A, ['F3']);
+  const p = read({ keys: { map: { MARKER: ['F3'] } } });
+  assert.deepEqual(p.keys.map.MARKER, ['F3']);
   assert.deepEqual(p.app.POINTER, []);
 });
-test('a file from 1.3.0 loses the other games and keeps GTA VI', () => {
-  const config = sanitize({ active: 'cod', profiles: { cod: { foot: { A: ['KeyN'] } }, gta6: { rev: 2, foot: { A: ['KeyU'] } } } });
-  assert.equal(config.active, 'gta6');
+test('from an older version the keys start over, and what is known about the mouse stays', () => {
+  const mouse = { dpi: 1600, cm360: 30, vertical: 1.2, adsScale: 1.35, smoothing: 0.4, lowLatency: true, maxTurn: 240, curve: 1.5, calibrated: true };
+  const badly = { adsTurn: 90, verticalTurn: 3 };                 // what older versions got wrong
+  const config = sanitize({ active: 'cod', profiles: { cod: { foot: { A: ['KeyN'] } }, gta6: { rev: 3, foot: { A: ['KeyU'] }, app: { POINTER: ['KeyN'] }, mouse: { ...mouse, ...badly } } } });
   assert.deepEqual(Object.keys(config.profiles), ['gta6']);
-  assert.deepEqual(config.profiles.gta6.foot.A, ['KeyU']);
+  const { keys, app, mouse: kept } = config.profiles.gta6;
+  const preset = sanitize().profiles.gta6;
+  assert.deepEqual([keys, app], [preset.keys, preset.app]);
+  assert.deepEqual(kept, { ...preset.mouse, ...mouse });
+  // Before revision 2 the numbers were tuned by eye against another engine.
+  const { mouse: old } = read({ rev: 1, mouse: { ...mouse, calibrated: false } });
+  assert.deepEqual([old.dpi, old.vertical, old.smoothing, old.maxTurn, old.curve], [1600, 1, 0, 218, 3]);
 });
-test('keys and numbers for the old engine are replaced, a calibration is kept', () => {
-  const mouse = { dpi: 1600, cm360: 30, vertical: 1.8, adsScale: 1.35, smoothing: 0.4, maxTurn: 240, curve: 1.5 };
-  const fresh = read({ rev: 1, foot: { Y: ['KeyF'] }, mouse });
-  assert.deepEqual(fresh.foot.VEHICLE, ['KeyF']);
-  assert.deepEqual([fresh.mouse.dpi, fresh.mouse.vertical, fresh.mouse.smoothing, fresh.mouse.maxTurn, fresh.mouse.curve], [1600, 1, 0, 218, 3]);
-  assert.equal(read({ rev: 1, mouse: { ...mouse, calibrated: true } }).mouse.maxTurn, 240);
-});
-
-test('revision 2 upgrades the old defaults, keeping custom bindings and mouse tuning', () => {
-  const old = {
-    rev: 2, app: { POINTER: ['KeyN'], STATS: ['F2'] },
-    foot: { X: ['KeyR', 'KeyO', 'KeyX'], Y: ['KeyE', 'KeyY'], RIGHT: ['ArrowRight'], RB: [], B: ['KeyU'] },
-    drive: { LS: ['KeyE', 'KeyG'], RIGHT: ['ArrowRight'] },
-    fly: { X: ['KeyA'], B: ['KeyD', 'Backspace'], LS_LEFT: ['Numpad4', 'ArrowLeft'] },
-    mouse: { dpi: 1600, cm360: 35, smoothing: 0.25, maxTurn: 271 },
-  };
-  const p = read(old);
-  assert.deepEqual(p.app.POINTER, ['F3']);
-  assert.deepEqual(p.app.STATS, ['F2']);
-  assert.deepEqual(p.drive.LS, ['KeyN', 'KeyG']);
-  assert.deepEqual(p.foot.RIGHT, ['KeyE', 'ArrowRight']);
-  assert.deepEqual(p.foot.SHOULDER, ['KeyX']);
-  assert.deepEqual(p.foot.RB, []);
-  assert.deepEqual(p.foot.B, ['KeyU']);
-  assert.deepEqual(p.fly.LS_LEFT, ['KeyA', 'Numpad4']);
-  assert.deepEqual([p.mouse.dpi, p.mouse.cm360, p.mouse.smoothing, p.mouse.maxTurn], [1600, 35, 0.25, 271]);
-  assert.deepEqual(old.app.POINTER, ['KeyN']);
-  assert.deepEqual(read(p), p);
-});
-test('current custom shortcuts and mouse options survive export and import', () => {
-  const p = read({ app: { POINTER: ['KeyN'] }, mouse: { lowLatency: true, uncoalesced: true } });
-  assert.deepEqual(p.app.POINTER, ['KeyN']);
-  assert.deepEqual(p.drive.LS, ['KeyG']);
+test('custom keys and mouse options survive export and import', () => {
+  const p = read({ app: { POINTER: ['KeyO'] }, keys: { foot: { JUMP: ['KeyU'] } }, mouse: { lowLatency: true, uncoalesced: true } });
+  assert.deepEqual(p.app.POINTER, ['KeyO']);
+  assert.deepEqual(p.keys.foot.JUMP, ['KeyU']);
   assert.equal(p.mouse.lowLatency, true);
   assert.equal(p.mouse.uncoalesced, true);
   assert.deepEqual(read(p), p);
   assert.equal(read({ mouse: { uncoalesced: 'true' } }).mouse.uncoalesced, false);
+});
+
+test('what GTA V has too is on the key it has there', () => {
+  // The keys of GTA V on a PC: github.com/citizenfx/fivem-docs, content/docs/game-references/controls.md
+  const V = {
+    foot: {
+      FORWARD: 'KeyW', BACK: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', SPRINT: 'ShiftLeft', JUMP: 'Space', CROUCH: 'ControlLeft', COVER: 'KeyQ',
+      VEHICLE: 'KeyF', INTERACT: 'KeyE', AIM: 'Mouse2', FIRE: 'Mouse0', RELOAD: 'KeyR', THROW: 'KeyG', WEAPONS: 'Tab', NEXT: 'WheelDown', PREV: 'WheelUp',
+      SLOT2: 'Digit1', SLOT5: 'Digit2', SLOT0: 'Digit6', FOCUS: 'CapsLock', LOOK_BACK: 'KeyC', CAMERA: 'KeyV', PHONE: 'ArrowUp', HUD: 'KeyZ', PARTNER: 'AltLeft', SWITCH: 'F5', PAUSE: 'KeyP',
+    },
+    drive: {
+      GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', LEAN_FORWARD: 'ShiftLeft', LEAN_BACK: 'ControlLeft', HANDBRAKE: 'Space', VEHICLE: 'KeyF', HORN: 'KeyE',
+      LIGHTS: 'KeyH', CINEMATIC: 'KeyR', FIRE: 'Mouse0', DRAW: 'Mouse2', DUCK: 'KeyX', RADIO: 'KeyQ', RADIO_NEXT: 'Period', RADIO_PREV: 'Comma', LOOK_BACK: 'KeyC', CAMERA: 'KeyV',
+    },
+    fly: { GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', PITCH_DOWN: 'Numpad8', PITCH_UP: 'Numpad5', ROLL_LEFT: 'Numpad4', ROLL_RIGHT: 'Numpad6', MOUSE_FLY: 'Mouse0', GEAR: 'KeyG', VEHICLE: 'KeyF' },
+    menu: {
+      UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space', OPTION2: 'Tab',
+      PREV_TAB: 'KeyQ', NEXT_TAB: 'KeyE', RT: 'PageUp', LT: 'PageDown', PAUSE: 'KeyP',
+    },
+    phone: { UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space', OPTION2: 'Delete' },
+  };
+  const { keys } = sanitize().profiles.gta6;
+  for (const [layer, wanted] of Object.entries(V)) assert.deepEqual(Object.fromEntries(Object.keys(wanted).map((id) => [id, keys[layer][id]?.[0]])), wanted, layer);
 });

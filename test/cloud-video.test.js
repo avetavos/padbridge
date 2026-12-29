@@ -80,7 +80,7 @@ test('three recent samples from one stream count as one request with the final b
   await sample(3300, 2, 7); // long gap
   await sample(3850, 2, 8);
   assert.deepEqual(clips, []);
-  const final = { state: 'ON_FOOT', layer: 'foot', reason: 'return', wHeld: false };
+  const final = { state: 'ON_FOOT', layer: 'foot', reason: 'exit', wHeld: false };
   assert.equal(await sample(4400, 2, 9, { ...final, text: 'private' }), false);
   assert.deepEqual(clips, [[7, 8, 9]]);
   const [{ at, ...row }] = records;
