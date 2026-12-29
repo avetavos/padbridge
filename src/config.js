@@ -53,7 +53,7 @@ const MOVING = [
   cmd('FOCUS', 'Focus', ['CapsLock', 'Mouse3'], { hold: ['LS', 'RS'] }),
   cmd('LOOK_BACK', 'มองหลัง / ซูมตอนเล็ง', ['KeyC'], { hold: ['RS'] }),
   cmd('CAMERA', 'เปลี่ยนมุมกล้อง', ['KeyV'], { hold: ['VIEW'] }),
-  cmd('STICK', 'ดันก้านขวาค้างด้วยเมาส์', ['KeyT'], { stick: true }),
+  cmd('STICK', 'ดันก้านขวาค้างด้วยเมาส์ / กดไกทีละนิด', ['KeyT'], { stick: true }),
 ];
 const ITEMS = [
   cmd('WEAPONS', 'วงล้ออาวุธ (แตะ = เก็บปืน)', ['Tab'], { hold: ['LB'], opens: 'weapons' }),
