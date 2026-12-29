@@ -326,6 +326,24 @@ test('between the map and the pause menu the keys of the game do not come up', a
   game.wait(500, note);
   assert.deepEqual(select, ['M1', '↵'], 'what selects on the map, then in the menu');
 });
+test('nor when a list over the map closes', async () => {
+  const { world, game } = await play();
+  game.tap('KeyM');
+  game.wait(2500);
+  const select = [], note = () => { if (select.at(-1) !== world.labels.A) select.push(world.labels.A); };
+  for (let i = 0; i < 2; i++) {                 // one soon after the other
+    game.go('list', 200);
+    game.wait(600, note);
+    game.tap('Backspace');
+    game.wait(700, note);
+  }
+  assert.deepEqual(select, ['M1', '↵', 'M1', '↵', 'M1']);
+  world.escape();
+  game.wait(1500);
+  world.escape();
+  game.wait(300);
+  assert.equal(game.keys(), 'foot', 'at once when it is the game that comes back');
+});
 test('the map moves as far as the mouse, over short ways too', async () => {
   for (const [speed, ms] of [[100, 800], [400, 800], [800, 500], [347, 300], [700, 300]]) {
     const { world, game } = await play();

@@ -91,7 +91,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
         game.done.push(`weapon ${game.weapon}`);
       }
     } else if (open) {
-      const back = { pause: null, map: 'pause', page: 'pause', phone: null, shop: null }[game.screen];
+      const back = { pause: null, map: 'pause', list: 'map', page: 'pause', phone: null, shop: null }[game.screen];
       if (pressed('B')) { game.done.push('back'); go(back, 230); }
       else if (pressed('MENU') && game.screen !== 'phone') { game.done.push('close'); go(null); }
       else if (pressed('A') && game.screen === 'pause') { game.done.push('map'); go('map', 630); }
