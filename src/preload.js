@@ -19,7 +19,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const OPEN_MS = 200;
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
-  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner'];      // keys laid over those of a place
+  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
   const CARRY_MS = 300;
@@ -99,7 +99,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (outside) return ['xbox'];
     if (open && open !== 'phone') return [open];
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
-    return [opener?.command.opens, open, place].filter(Boolean);
+    return [opener?.command.opens, open, (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
   }
   function commandFor(code) {
     // With a list over the map, the key that closes the map still does.
@@ -180,7 +180,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -217,6 +217,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     words = seen.text ?? null;
     sight.bars = seen.bars ?? sight.bars;                         // null: too dark to tell
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
+    if (seen.zoom) sight.zoomAt = now;
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
@@ -1049,7 +1050,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       const back = commandFor({ WheelUp: 'WheelDown', WheelDown: 'WheelUp' }[code]);
       if (back) taps = taps.filter((tap) => tap.command !== back);
       const last = taps.find((tap) => tap.command === command);
-      if (/^(UP|DOWN|LEFT|RIGHT)$/.test(hold[0])) {
+      if (!command.least && /^(UP|DOWN|LEFT|RIGHT)$/.test(hold[0])) {
         const undone = steps.findLastIndex(({ button, start }) => !start && back?.hold?.includes(button));
         if (undone >= 0) steps.splice(undone, 1);
         else if (steps.length < 3) steps.push({ button: hold[0] });
@@ -1264,6 +1265,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return labels;
     };
     const labels = labelsOf(layers());
+    // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
+    const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
+    if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
     // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
     if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));

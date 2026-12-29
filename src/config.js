@@ -103,8 +103,8 @@ const COMMANDS = {
       ],
       อาวุธและไอเทม: [
         ...ITEMS,
-        cmd('NEXT', 'อาวุธถัดไป / ซูมออกตอนเล็ง', ['WheelDown'], { turn: 1, aim: { tap: ['DOWN'] } }),
-        cmd('PREV', 'อาวุธก่อนหน้า / ซูมเข้าตอนเล็ง', ['WheelUp'], { turn: -1, aim: { tap: ['UP'] } }),
+        cmd('NEXT', 'อาวุธถัดไป', ['WheelDown'], { turn: 1 }),
+        cmd('PREV', 'อาวุธก่อนหน้า', ['WheelUp'], { turn: -1 }),
         // The numbers of GTA V's weapon types. The four kinds of long gun share the two places there are.
         slot(2, 'มือเปล่า', 'Digit1'), slot(5, 'อาวุธประชิด', 'Digit2'), slot(6, 'ปืนยาว 1', 'Digit3', 'Digit8'), slot(4, 'ปืนยาว 2', 'Digit4', 'Digit9'),
         slot(7, 'ระเบิด', 'Digit5'), slot(0, 'ปืนพก 1', 'Digit6'), slot(1, 'ปืนพก 2', 'Digit7'), slot(3, 'กล้องส่องทางไกล', 'Digit0'),
@@ -280,6 +280,15 @@ const COMMANDS = {
         cmd('SET', 'ตั้งเป็นจุดหมาย', ['Mouse0'], { hold: ['RS'] }),
         cmd('NEXT', 'หมุดชุดถัดไป', ['WheelDown', 'KeyE'], { tap: ['RB'] }), cmd('PREV', 'หมุดชุดก่อนหน้า', ['WheelUp', 'KeyQ'], { tap: ['LB'] }),
         cmd('DISTANCE', 'ระยะกล้อง 1 / 2 / 3', ['KeyV'], { hold: ['X'] }), cmd('CINEMATIC', 'กล้องภาพยนตร์', ['KeyR'], { hold: ['MENU'] }),
+      ],
+    },
+  },
+  scope: {
+    name: 'ส่องกล้อง',
+    when: 'สลับให้เองตอนเล็ง หรือเมื่อเกมขึ้นคำว่า ZOOM เช่นกล้องส่องทางไกล ปุ่มอื่นทำงานเหมือนเดิม',
+    groups: {
+      ส่องกล้อง: [
+        cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp', 'PageUp'], { hold: ['UP'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown', 'PageDown'], { hold: ['DOWN'], least: 150 }),
       ],
     },
   },

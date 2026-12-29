@@ -298,6 +298,38 @@ test('M closes the map right into the game and Escape goes back to the menu, but
   assert.deepEqual(world.using(), [], 'the keys of the map are gone with it');
   world.up('PageUp');
 });
+test('the wheel zooms while the game offers it, whatever the keys were, and aiming', async () => {
+  const { world, game } = await play();
+  const notch = (deltaY) => world.fire('wheel', { deltaY });
+  const zooms = (what) => {
+    notch(-100);
+    game.wait(120);
+    assert.deepEqual(world.using(), ['UP'], `in, ${what}`);
+    notch(100);
+    assert.deepEqual(world.using(), ['DOWN'], `out at once, ${what}`);
+    game.wait(200);
+    assert.deepEqual(world.using(), [], `and stops, ${what}`);
+  };
+  world.down('F1');
+  world.up('F1');
+  game.wait(300);
+  game.scope = true;                                          // binoculars, standing on a boat
+  game.wait(300);
+  zooms('binoculars');
+  game.scope = false;
+  game.wait(700);
+  notch(100);
+  game.wait(100);
+  assert.deepEqual(world.using(), ['LEFT'], 'the radio again');
+  game.wait(3000);
+  world.down('F1');
+  world.up('F1');
+  world.fire('mousedown', { button: 2 });
+  assert.deepEqual(world.using(), ['LT']);
+  notch(-100);
+  game.wait(120);
+  assert.deepEqual(world.using().sort(), ['LT', 'UP'], 'a gun, also without the words');
+});
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
   const notches = (n, deltaY, ms = 0) => { for (let i = 0; i < n; i++) { world.fire('wheel', { deltaY }); game.wait(ms); } };

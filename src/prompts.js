@@ -30,8 +30,8 @@ function createMatcher() {
   // The others, as large as in a 720p picture. # is lit, - is the dark outline or a letter, + is the grey of
   // the arrows that are not meant, and . can be anything.
   const arrows = (lit) => {
-    const arm = (name) => (name === lit ? '#' : '+').repeat(5);
-    const side = (name) => (name === lit ? '######' : '++++++');
+    const arm = (name) => (lit.includes(name) ? '#' : '+').repeat(5);
+    const side = (name) => (lit.includes(name) ? '######' : '++++++');
     return [
       ...Array(5).fill(`......-${arm('UP')}-......`), '------.+++++.------',
       ...Array(5).fill(`-${side('LEFT').slice(1)}.+++++.${side('RIGHT').slice(1)}-`),
@@ -79,7 +79,7 @@ function createMatcher() {
       '-######.-##--#######-', '-######.-##.-.#####.-', '-.#####..###..#####..', '.-################.-.', '...####.----.#####-..', '..-.####.---.####.-..',
       '...-.####...###.-....', '.....-..#####..-.....', '.......--...--.......',
     ],
-    UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'),
+    UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'),
   };
   const shapes = Object.entries(drawings).map(([button, rows]) => {
     // The search starts from a lit point with the outline to its left, in the middle of the left edge.
