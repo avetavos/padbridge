@@ -53,6 +53,12 @@ test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(matchPrompts(new Uint8ClampedArray(100 * 100 * 4).fill(90), 100, 100), []);
 });
 
+test('tells a button that cannot be used, which the game draws grey', () => {
+  for (const [light, dim] of [[250, false], [103, true]]) {
+    assert.deepEqual(detect('XABY', 18, light).map((hit) => hit.dim), Array(4).fill(dim), `a disc of ${light}`);
+  }
+});
+
 test('tells a button to hold from one to press', () => {
   const W = 120, H = 60, d = Math.hypot;
   /** An A at 80, 30, with what `ink(x, y)` gives around it. */
@@ -135,6 +141,13 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   assert.deepEqual(inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent), ['E', 'Tab', 'Tab'], 'the keys that are down');
   label.press([]);
   assert.ok(inOrder().every(({ children: [cap] }) => cap.style.scale === 1));
+  label(labels, video, hits);
+  const dimmed = () => inOrder().filter(({ style }) => style.filter?.startsWith('brightness')).map(({ children: [cap] }) => cap.textContent);
+  assert.deepEqual(dimmed(), []);
+  label(labels, video, hits.map((hit) => ({ ...hit, dim: hit.button === 'LB' && hit.y > 90 })));
+  assert.deepEqual(dimmed(), ['Tab'], 'grey like the button of the game');
+  label(labels, video, hits);
+  assert.deepEqual(dimmed(), [], 'and white again when it can be used');
   label(labels, video, hits.slice(2));
   assert.deepEqual(texts(), ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
   const before = made;

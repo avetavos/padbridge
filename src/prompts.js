@@ -214,6 +214,14 @@ function createMatcher() {
       if (end >= 36 && row >= 4) told.said = said();
       return told;
     }
+    /** Whether the button cannot be used: the game draws it grey, 103 instead of 250 at 720p. */
+    function greyed({ x, y, size, wide }) {
+      // Only the middle of it, where what is behind does not show.
+      for (let v = Math.round(y - size * 0.3); v <= y + size * 0.3; v++) {
+        for (let u = Math.round(x - wide * 0.3); u <= x + wide * 0.3; u++) if (gray(u, v) > 176) return false;
+      }
+      return true;
+    }
     /** Of several matches in one place, keep the best. Buttons do not overlap. */
     function add(match) {
       const { x, y, size, wide, score } = match;
@@ -245,7 +253,7 @@ function createMatcher() {
         }
       }
     }
-    return matches.map(({ score, ...match }) => ({ ...match, ...hold(match) }));
+    return matches.map(({ score, ...match }) => ({ ...match, dim: greyed(match), ...hold(match) }));
   }
   return matchPrompts;
 }
@@ -336,7 +344,7 @@ function createLabels(file) {
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
-    for (const { x, y, size, wide, button, first, ring, held = 0, said } of hits) {
+    for (const { x, y, size, wide, button, first, ring, held = 0, said, dim = false } of hits) {
       const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js.
       const name = (first && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
@@ -349,18 +357,19 @@ function createLabels(file) {
       const width = Math.round(Math.max(least, Math.min(least * 1.2, (picture(name)?.shape ?? 9) * height)));
       const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
       const top = Math.round(y0 + (y + 0.5) * unit - height / 2);
-      next.push({ name, button, left, top, width, height, edge, held });
+      next.push({ name, button, left, top, width, height, edge, held, dim });
     }
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
     const free = shown;
-    shown = next.map(({ name, button, left, top, width, height, edge, held }) => {
+    shown = next.map(({ name, button, left, top, width, height, edge, held, dim }) => {
       const at = free.findIndex((key) => key.name === name);
       const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button };
       Object.assign(key.node.style, {
         translate: `${left - edge}px ${top - edge}px`, width: `${width + 2 * edge}px`, height: `${height + 2 * edge}px`, padding: `${edge}px`,
         background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
+        filter: dim ? 'brightness(.42)' : 'none',          // white becomes the grey of the game's button
       });
       key.cap.style.boxShadow = edge ? `0 0 0 ${edge * 0.35}px #111` : '0 0 0 1px #0008';
       if (!picture(name)) Object.assign(key.cap.style, { lineHeight: `${height}px`, fontSize: `${Math.min(0.58, 2 / name.length) * height}px` });
