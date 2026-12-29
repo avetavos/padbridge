@@ -1314,12 +1314,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
    * The console tells the page which app is in front, as "titleinfo". Opening the guide or going
    * Home takes the focus away from the game, so this switches the keys without a look at the picture.
    */
+  let frontAt = -Infinity;
   function heard(message) {
     if (typeof message !== 'string' || !message.includes('/titleinfo')) return;
     let title;
     try { title = JSON.parse(JSON.parse(message).content); } catch { return; }
     if (typeof title?.focused !== 'boolean') return;
     const now = performance.now();
+    // Resuming from Home can send both at once, with the wrong one last. Nobody comes and goes that fast.
+    if (title.focused) frontAt = now;
+    else if (now - frontAt < 100) return;
     if (title.focused === !outside) return;
     sight.mapAt = sight.mapFrom = now;
     change(place, null, !title.focused);

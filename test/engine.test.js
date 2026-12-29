@@ -427,6 +427,19 @@ test('outside the game the keys are those for the Xbox itself', async () => {
   assert.ok(game.done.includes('ask'), 'makes sure where the player is');
 });
 
+test('coming back to the game counts, also when the console takes it back in the same breath', async () => {
+  const { world, game } = await play({ place: 'car' });
+  const front = (focused) => world.message({ focused, titleid: '1234' });
+  front(false);
+  game.wait(1000);
+  front(true);
+  front(false);                                                   // seen when a paused game was resumed from Home
+  game.wait(1500);
+  assert.equal(game.keys(), 'vehicle');
+  front(false);
+  assert.equal(world.api.watching(), null, 'really gone this time');
+});
+
 test('steering rolls over quickly on wheels, and at once on foot', async () => {
   const world = await makeWorld();
   world.down('KeyD');
