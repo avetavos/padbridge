@@ -1296,7 +1296,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         const channel = super.createDataChannel(label, ...options);
         if (label === 'message') {
           channel.addEventListener('message', ({ data }) => heard(data));
-          channel.addEventListener('close', () => change(place, open, false));
+          channel.addEventListener('close', () => {
+            change(place, open, false);
+            // When the stream breaks off this can be the only event: the connection state may never change.
+            if (peers.delete(this)) { syncStats(); watchStream(); }
+          });
         }
         return channel;
       }

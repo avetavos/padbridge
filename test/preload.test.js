@@ -307,6 +307,32 @@ test('a stream that broke off lets go of the keyboard and says how to start agai
   assert.doesNotMatch(text(), /F5/);
 });
 
+for (const [how, end] of [
+  ['the console closing the message channel', (peer, channel) => channel.dispatchEvent(new Event('close'))],
+  ['the page closing the connection', (peer) => peer.close()],
+]) {
+  test(`${how} counts as a broken stream, without a connectionstatechange`, (t) => {
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    class Peer extends EventTarget {
+      connectionState = 'connected';
+      getStats() { return new Promise(() => {}); }
+      createDataChannel() { return new EventTarget(); }
+      close() {}
+    }
+    const p = page({ Peer, videos: [{}] });
+    p.capture();
+    const peer = new p.window.RTCPeerConnection();
+    const channel = peer.createDataChannel('message');
+    peer.dispatchEvent(new Event('connectionstatechange'));
+    end(peer, channel);
+    t.mock.timers.tick(4000);
+    assert.ok(p.document.pointerLockElement);
+    t.mock.timers.tick(1000);
+    assert.equal(p.document.pointerLockElement, null);
+    assert.match(p.elements.button.textContent, /ขาดการเชื่อมต่อ.*F5/);
+  });
+}
+
 test('a late WebRTC read cannot overwrite a newer sample or restart polling', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pending = Promise.withResolvers();
