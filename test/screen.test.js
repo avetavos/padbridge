@@ -246,7 +246,7 @@ test('every frame is looked at while something is changing, one at a time', asyn
   await s.frame();
   assert.equal(s.work.length, 1, 'the first is still being read');
   await s.finish();
-  assert.deepEqual(s.reads, [640, 240, 1280], 'one frame feeds everything');
+  assert.deepEqual(s.reads, [640, 292, 1280], 'one frame feeds everything');
   assert.deepEqual({ ...s.seen[0], hits: [...s.seen[0].hits] }, { ui: null, ...NOTHING, bars: null, blank: true, hits: [] });
   await s.tick(16);
   await s.frame();
@@ -284,7 +284,7 @@ test('a blocked worker switches to reading here, without trying the worker again
   assert.equal(s.work.length, 0);
   assert.equal(s.closed, 1);
   assert.equal(s.seen.length, 2);
-  assert.deepEqual(s.reads, [640, 240, 1280, 640, 240, 1280]);
+  assert.deepEqual(s.reads, [640, 292, 1280, 640, 292, 1280]);
 });
 test('a stalled worker gets one fresh start before that', async (t) => {
   const s = watcher(t);
@@ -314,7 +314,8 @@ test('a button on something in the world is found and followed, and forgotten wh
   };
   const matcher = () => (data, w, h) => {
     const at = target && { x: target.x - source.x, y: target.y - source.y };
-    return at && at.x > 9 && at.y > 9 && at.x < w - 9 && at.y < h - 9 ? [{ button: 'Y', size: 18, wide: 18, ...target, ...at }] : [];
+    const room = at && Math.min(at.x, at.y, w - at.x, h - at.y);
+    return room > 9 ? [{ button: 'Y', size: 18, wide: 18, ...target, ...at, ring: room > 15 }] : [];
   };
   try {
     const scan = createScan(PARTS, matcher);
@@ -340,6 +341,10 @@ test('a button on something in the world is found and followed, and forgotten wh
     assert.equal(seen.marks.length, 1);
     assert.equal(seen.marks[0].first, true);
     assert.equal(seen.hits[0].button, 'Y');
+    for (const [x, y] of [[1030, 600], [1036, 600], [1044, 600], [1050, 600], [1100, 470], [1100, 484], [1100, 490]]) {
+      target = { x, y };
+      assert.deepEqual(until(6).marks.map((mark) => [mark.x, mark.y, mark.ring]), [[x, y, true]], `with all that is around it, at ${x}, ${y}`);
+    }
     // The page with the controls always has View here. The heading over the controller says what they are for.
     target = { x: 664, y: 176, button: 'VIEW' };
     for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [80, undefined]]) {

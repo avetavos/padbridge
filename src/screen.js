@@ -309,7 +309,7 @@ function createScan(parts, matcher) {
 
     /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
     const search = (x, y, w, h) => {
-      area ??= context(1280, 240);
+      area ??= context(1280, 256);
       area.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
       return matchPrompts(area.getImageData(0, 0, w, h).data, w, h).map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
     };
@@ -368,7 +368,9 @@ function createScan(parts, matcher) {
       Object.assign(seen, findSlot(wheel.grey));
     }
     if (prompts) {
-      corner = search(1040, 480, 240, 240).map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 1)))
+      // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
+      corner = search(988, 464, 292, 256).filter(({ x, y }) => x >= 1040 && y >= 480)
+        .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 1)))
         .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
       seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
       if (seen.hits[0]) seen.hits[0].first = true;
