@@ -212,8 +212,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (next === 'phone') used.phone = now;
       pinned = false;
       change(place, next);
-    } else if (open && !pinned && now - sight.uiAt > (now - used.close < 2000 ? 40 : now - used.pick < 2000 ? 800 : 300)) {
-      change(place, null);        // pages follow one another with a gap, unless the player is on the way out
+    } else if (open && !pinned) {
+      // Pages follow one another with a gap, unless the player is on the way out. Behind the map there is always
+      // the pause menu, which comes up out of the dark.
+      const out = now - used.close < 2000 && open !== 'map' && !seen.blank;
+      if (now - sight.uiAt > (out ? 40 : now - used.pick < 2000 ? 800 : 300)) change(place, null);
     }
     if (!seen.blank) sight.blank = null; else sight.blank ??= now;
     if (seen.ui || (open && open !== 'phone')) sight.mapAt = sight.mapFrom = sight.hiddenAt = now;

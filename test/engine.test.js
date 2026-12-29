@@ -283,6 +283,19 @@ test('only Escape leaves the map, so a stray click does not', async () => {
   game.wait(500);
   assert.equal(game.screen, 'pause');
 });
+test('between the map and the pause menu the keys of the game do not come up', async () => {
+  const { world, game } = await play();
+  game.tap('KeyM');
+  game.wait(2500);
+  const select = [], note = () => { if (select.at(-1) !== world.labels.A) select.push(world.labels.A); };
+  world.escape();
+  game.wait(700, note);
+  game.blank = true;                            // the menu comes up out of the dark
+  game.wait(130, note);
+  game.blank = false;
+  game.wait(500, note);
+  assert.deepEqual(select, ['M1', '↵'], 'what selects on the map, then in the menu');
+});
 test('the map moves as far as the mouse, over short ways too', async () => {
   for (const [speed, ms] of [[100, 800], [400, 800], [800, 500], [347, 300], [700, 300]]) {
     const { world, game } = await play();

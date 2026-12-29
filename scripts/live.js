@@ -85,6 +85,8 @@ function after() {
     },
     /** Keys go by KeyboardEvent.code. What is still down at the end is let go. */
     async key(code, ms = 80) { steps.down(code); await wait(ms); steps.up(code); },
+    /** Escape: the app takes it from the system, not from the page. */
+    esc() { live.note('does', 'Escape'); ipcRenderer.emit('escape:pressed'); },
     down(code) { fire(KeyboardEvent, 'keydown', { code, key: code }); down.add(code); },
     up(code) { down.delete(code); fire(KeyboardEvent, 'keyup', { code, key: code }); },
     /** Buttons of the mouse: 0 left, 1 middle, 2 right. */
