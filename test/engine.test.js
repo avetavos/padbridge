@@ -270,18 +270,33 @@ test('menus get menu keys the moment they show, and the game its own when they a
   game.wait(800);
   assert.equal(game.screen, 'pause');
 });
-test('only Escape leaves the map, so a stray click does not', async () => {
+test('M closes the map right into the game and Escape goes back to the menu, but a stray click does nothing', async () => {
   const { world, game } = await play();
   game.tap('KeyM');
   game.wait(2500);
   world.fire('mousedown', { button: 2 }); game.wait(60); world.fire('mouseup', { button: 2 });
-  for (const key of ['Backspace', 'KeyM', 'KeyP']) game.tap(key);
+  for (const key of ['Backspace', 'KeyP']) game.tap(key);
   game.wait(800);
   assert.equal(game.screen, 'map');
-  assert.equal(world.labels.B, 'Esc', 'on the EXIT of the game');
+  assert.equal(world.labels.B, 'M', 'on the EXIT of the game');
   world.escape();
   game.wait(500);
   assert.equal(game.screen, 'pause');
+  world.escape();
+  for (const list of [false, true]) {
+    game.wait(1000);
+    game.tap('KeyM');
+    game.wait(2500);
+    if (list) { game.go('list', 200); game.wait(600); }
+    assert.equal(game.screen, list ? 'list' : 'map');
+    game.tap('KeyM');
+    game.wait(300);
+    assert.equal(game.screen, null);
+    assert.equal(game.keys(), 'foot', 'at once');
+  }
+  world.down('PageUp');
+  assert.deepEqual(world.using(), [], 'the keys of the map are gone with it');
+  world.up('PageUp');
 });
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();

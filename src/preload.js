@@ -94,7 +94,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return [opener?.command.opens, open, place].filter(Boolean);
   }
   function commandFor(code) {
-    for (const layer of layers()) {
+    // With a list over the map, the key that closes the map still does.
+    for (const layer of open === 'menu' && sight.overMap ? [...layers(), 'map'] : layers()) {
       const command = tables[layer].get(code);
       if (command) return command;
     }
@@ -217,9 +218,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       change(place, next);
     } else if (open && !pinned) {
       // Pages follow one another with a gap, unless the player is on the way out. Behind the map there is always
-      // the pause menu, which comes up out of the dark, and behind a list over the map the map.
-      const more = open === 'map' || sight.overMap;
-      const out = now - used.close < 2000 && !more && !seen.blank;
+      // the pause menu, which comes up out of the dark, and behind a list over the map the map. Only the Menu
+      // button goes from there right into the game.
+      const closed = now - used.close < 2000;
+      const more = (open === 'map' || sight.overMap) && !(closed && used.menu);
+      const out = closed && !more && !seen.blank;
       if (now - sight.uiAt > (out ? 40 : more || now - used.pick < 2000 ? 800 : 300)) change(place, null);
     }
     if (!seen.blank) sight.blank = null; else sight.blank ??= now;
@@ -295,9 +298,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
    * up in a menu would bring up the phone in the game, so until then nothing else is passed on.
    */
   const closing = (now) => !!open && open !== 'phone' && now - used.close < 400;
-  const closes = (command) => !!command.hold?.some((button) => button === 'B' || button === 'MENU');
-  function startClosing(now) {
+  const closes = (command) => command.hold?.find((button) => button === 'B' || button === 'MENU');
+  function startClosing(now, button) {
     used.close = now;
+    used.menu = button === 'MENU';
     used.pick = -Infinity;
     steps = [];
     for (const [code, { command }] of held) if (!closes(command)) { held.delete(code); waiting.push(code); }
@@ -870,7 +874,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const now = performance.now();
     taps.push({ buttons: [open || outside ? 'B' : 'MENU'], until: now + 100 });
     used.key = now;
-    if (open) startClosing(now);
+    if (open) startClosing(now, 'B');
     cached = null;
     showPresses('Escape');
   });
@@ -949,7 +953,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const command = commandFor(code);
     if (!command) return;
     sight.touched ??= now;
-    if (open && closes(command)) startClosing(now);
+    if (open && closes(command)) startClosing(now, closes(command));
     else if (closing(now)) { waiting.push(code); return; }
     if (command.stick && !holdingStick()) {
       radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
@@ -1192,7 +1196,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return labels;
     };
     const labels = labelsOf(layers());
-    labels[open ? 'B' : 'MENU'] ??= pictureOf('Escape');           // it always does that; see onEscape()
+    // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
+    labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
     if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));
     updatePrompts(promptMode, labels);
   }

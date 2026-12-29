@@ -1,6 +1,7 @@
 'use strict';
 // What the app reads from a picture of the game, with its own code, in a hidden window.
 //   npm run look -- drive a.jpg b.png      what it sees; the pictures with the labels on them go to dist/look
+//                                          (foot, drive, fly, menu or map: whose keys are on the labels)
 //   npm run look -- foot LT a.jpg b.jpg    the same while LT is held; the pictures follow one another, as in a video
 //   npm run look                           the same with a scene drawn here, for when there is no picture of the game
 //   npm run bench:read                     how long that takes in a video, in scenes drawn here
@@ -155,7 +156,8 @@ app.whenReady().then(async () => {
   await run(setUp);
   if (mode === 'look') {
     const world = await makeWorld(), [place = 'foot', ...down] = words;
-    world.tap({ foot: 'F8', drive: 'F1', fly: 'F2', menu: 'F3' }[place]);
+    if (place === 'map') world.api.saw({ ui: 'map' });
+    else world.tap({ foot: 'F8', drive: 'F1', fly: 'F2', menu: 'F3' }[place]);
     if (place === 'foot') world.tap('F8');
     fs.mkdirSync(path.join(root, 'dist/look'), { recursive: true });
     for (const file of files.length ? files : [null]) {
