@@ -179,6 +179,23 @@ test('the black bars of the cinematic camera', () => {
   assert.equal(read((x, y) => (y < 540 ? 1 : world(x, y))), false, 'a black sky');
 });
 
+test('a video frame is drawn once, because each draw converts all of it again', () => {
+  const video = {};
+  let draws = 0;
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) { Object.assign(this, { width, height }); }
+    getContext() {
+      return {
+        canvas: this, drawImage(from) { if (from === video) draws += 1; },
+        getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
+      };
+    }
+  };
+  try { createScan(PARTS, () => () => [])(video, { width: 1920, height: 1080, wheel: true, prompts: true }); }
+  finally { delete globalThis.OffscreenCanvas; }
+  assert.equal(draws, 1);
+});
+
 // ── Reading the stream ──
 const sources = ['prompts', 'screen'].map((name) => readFileSync(require.resolve(`../src/${name}`), 'utf8'));
 /** Run the generated worker on demand, so that the stream can change in the middle of a read. */
@@ -190,8 +207,9 @@ function watcher(t, blocked = false) {
   const s = { video, work, seen, reads, wait: 0, get closed() { return closed; } };
   const pad = { watching: () => s.wait, choosing: () => false, saw: (result) => seen.push(result) };
   class OffscreenCanvas {
+    constructor(width, height) { Object.assign(this, { width, height }); }
     getContext() {
-      return { drawImage() {}, getImageData(x, y, w, h) { reads.push(w); return { data: new Uint8ClampedArray(w * h * 4) }; } };
+      return { canvas: this, drawImage() {}, getImageData(x, y, w, h) { reads.push(w); return { data: new Uint8ClampedArray(w * h * 4) }; } };
     }
   }
   class Worker {

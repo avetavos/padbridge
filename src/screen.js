@@ -289,12 +289,16 @@ function createScan(parts, matcher) {
   const paint = context(640, 512);
   const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
-  let wheel, icons;
+  let whole, wheel, icons;
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
-  return (frame, { width, height, known, wheel: wantWheel, prompts }) => {
+  return (video, { width, height, known, wheel: wantWheel, prompts }) => {
     const u = width / 1920, v = height / 1080;
+    // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
+    if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
+    whole.drawImage(video, 0, 0, width, height);
+    const frame = whole.canvas;
     for (const { from: [x, y, w, h], to, exact } of parts) {
       paint.imageSmoothingEnabled = !exact;
       paint.drawImage(frame, x * u, y * v, w * u, h * v, ...to);
