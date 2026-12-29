@@ -309,6 +309,32 @@ test('a stream that broke off lets go of the keyboard and says how to start agai
   assert.doesNotMatch(text(), /F5/);
 });
 
+test('in front of the game the buttons of the app are faint, until the mouse is on them', () => {
+  class Peer extends EventTarget {
+    getStats() { return new Promise(() => {}); }
+    turn(state) { this.connectionState = state; this.dispatchEvent(new Event('connectionstatechange')); }
+  }
+  const p = page({ Peer }), buttons = new Set(), { body } = p.document, add = body.appendChild;
+  body.appendChild = function (node) { if (node.tag === 'button') buttons.add(node); add.call(this, node); };
+  const clear = () => [...buttons].map(({ style }) => +style.opacity);
+  p.window.dispatchEvent(new Event('load'));
+  assert.deepEqual([...buttons].map(({ textContent }) => /F8|ผังปุ่ม/.exec(textContent)?.[0]), ['ผังปุ่ม', 'F8']);
+  assert.deepEqual(clear(), [1, 1], 'where there is no game yet');
+  const peer = new p.window.RTCPeerConnection();
+  peer.turn('connected');
+  assert.deepEqual(clear(), [0.3, 0.3]);
+  for (const button of buttons) button.dispatchEvent(new Event('mouseenter'));
+  assert.deepEqual(clear(), [1, 1]);
+  for (const button of buttons) button.dispatchEvent(new Event('mouseleave'));
+  assert.deepEqual(clear(), [0.3, 0.3]);
+  p.capture();
+  assert.equal(clear()[1], 1, 'what to press to stop');
+  p.capture();
+  assert.deepEqual(clear(), [0.3, 0.3], 'waiting again');
+  peer.turn('closed');
+  assert.deepEqual(clear(), [1, 1], 'back at the list of consoles');
+});
+
 for (const [how, end] of [
   ['the console closing the message channel', (peer, channel) => channel.dispatchEvent(new Event('close'))],
   ['the page closing the connection', (peer) => peer.close()],

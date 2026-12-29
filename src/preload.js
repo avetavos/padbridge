@@ -75,7 +75,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let showStats = 1;              // 0 hidden, 1 short, 2 with details
   let showOverlay = false;
   let overlay = null;             // { host, root } once built
-  let overlayButton;
+  let overlayButton, fadeOverlayButton;
   let statsBox;
   let statsText = '';
   let statsColor = '';
@@ -1095,27 +1095,37 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
 
   // ── On-page status (play window only; the settings page has its own UI) ──
-  let hud;
+  let hud, fadeHud;
   let hudTimer;
+  const BUTTON_CSS = 'position:fixed;z-index:2147483647;padding:10px 16px;border:0;border-radius:8px;' +
+    'font:15px/1.5 system-ui,"Leelawadee UI",Thonburi,sans-serif;color:#fff;cursor:pointer;transition:opacity .3s;';
+  /** A button on the page, and a function for how clear it is while the mouse is not on it. */
+  function makeButton(onClick) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.tabIndex = -1;
+    button.addEventListener('click', () => { button.blur(); onClick(); });
+    let clear = 1, over = false;
+    const draw = () => { button.style.opacity = clear && over ? 1 : clear; };
+    button.addEventListener('mouseenter', () => { over = true; draw(); });
+    button.addEventListener('mouseleave', () => { over = false; draw(); });
+    return [button, (next) => { clear = next; draw(); }];
+  }
+  /** What only waits for a click is not to hide the game behind it. */
+  const seeThrough = () => (peers.size ? 0.3 : 1);
   const keyName = (code) => assets.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
   const pictureOf = (code) => assets.keys.pictures[code] ?? keyName(code);
   const keyLabel = (action) => (profile.app[action][0] ? keyName(profile.app[action][0]) : '');
 
-  function showHud(text, { background = '#33383f', hideAfter = 0, center = false } = {}) {
+  function showHud(text, { background = '#33383f', hideAfter = 0, center = false, clear = 1 } = {}) {
     if (isTester || !document.body) return;
-    if (!hud) {
-      hud = document.createElement('button');
-      hud.type = 'button';
-      hud.tabIndex = -1;
-      hud.addEventListener('click', () => { hud.blur(); startCapture(); });
-    }
-    hud.style.cssText = 'position:fixed;z-index:2147483647;padding:10px 16px;border:0;border-radius:8px;' +
-      'font:15px/1.5 system-ui,"Leelawadee UI",Thonburi,sans-serif;color:#fff;cursor:pointer;max-width:560px;' +
-      `transition:opacity .3s;background:${background};` +
+    if (!hud) [hud, fadeHud] = makeButton(startCapture);
+    hud.style.cssText = `${BUTTON_CSS}max-width:560px;background:${background};` +
       (center ? 'left:50%;top:32px;transform:translateX(-50%)' : 'left:24px;bottom:24px');
+    fadeHud(clear);
     hud.textContent = text;
     clearTimeout(hudTimer);
-    if (hideAfter) hudTimer = setTimeout(() => { hud.style.opacity = '0'; hud.style.pointerEvents = 'none'; }, hideAfter);
+    if (hideAfter) hudTimer = setTimeout(() => { fadeHud(0); hud.style.pointerEvents = 'none'; }, hideAfter);
     const parent = document.fullscreenElement || document.body;
     if (hud.parentNode !== parent) parent.appendChild(hud);
   }
@@ -1231,13 +1241,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!showOverlay) overlay?.host.remove();
     else if (overlay.host.parentNode !== parent) parent.appendChild(overlay.host);
     if (!overlayButton) {
-      overlayButton = document.createElement('button');
-      overlayButton.type = 'button';
-      overlayButton.tabIndex = -1;
-      overlayButton.style.cssText = 'position:fixed;right:24px;bottom:24px;z-index:2147483647;padding:10px 16px;border:0;border-radius:8px;' +
-        'font:15px/1.5 system-ui,"Leelawadee UI",Thonburi,sans-serif;color:#fff;background:#33383f;cursor:pointer';
-      overlayButton.addEventListener('click', () => { overlayButton.blur(); toggleOverlay(); });
+      [overlayButton, fadeOverlayButton] = makeButton(toggleOverlay);
+      overlayButton.style.cssText = `${BUTTON_CSS}background:#33383f;right:24px;bottom:24px`;
     }
+    fadeOverlayButton(seeThrough());
     const key = keyLabel('OVERLAY');
     overlayButton.textContent = `${showOverlay ? 'ซ่อน' : 'แสดง'}ผังปุ่ม${key ? ` (${key})` : ''}`;
     // While playing the mouse is captured, so the button could not be clicked anyway.
@@ -1260,7 +1267,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         (profile.mouse.calibrated || !keyLabel('CALIBRATE') ? '' : ` กด ${keyLabel('CALIBRATE')} เพื่อวัดความเร็วกล้องของเกมนี้`),
       { background: '#1c6b3c', hideAfter: 4000 });
     } else {
-      showHud(`คลิกที่นี่ หรือกด ${keyLabel('TOGGLE')} เพื่อใช้คีย์บอร์ดและเมาส์ (${profile.name})`);
+      showHud(`คลิกที่นี่ หรือกด ${keyLabel('TOGGLE')} เพื่อใช้คีย์บอร์ดและเมาส์ (${profile.name})`, { clear: seeThrough() });
     }
   }
   // ── Connection stats: ping comes from the stream's own WebRTC connection ──
@@ -1355,7 +1362,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     clearTimeout(lostTimer);
     if (peers.size) {
       streamed = true;
-      if (lost) { lost = false; renderHud(); }
+      lost = false;
     } else if (streamed) {
       lostTimer = setTimeout(() => {
         // Not when the player went back to the list of consoles.
@@ -1365,6 +1372,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         renderHud();
       }, LOST_MS);
     }
+    if (!active) renderHud();
   }
 
   function syncStats() {
