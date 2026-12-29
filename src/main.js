@@ -6,6 +6,16 @@ const { pathToFileURL } = require('node:url');
 const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize, changes } = require('./config');
 
 const KEY_NAMES = require('./keynames');
+const { layout, createRecognizer } = require('./recognition');
+const { createPresence } = require('./presence');
+const readPresence = createPresence(process.env);
+delete process.env.PADBRIDGE_HA_TOKEN;
+const collectClips = !app.isPackaged && process.argv.includes('--collect-clips');
+const cloudMode = !app.isPackaged && !collectClips && process.argv.includes('--cloud');
+const videoMode = collectClips || (cloudMode && process.argv.includes('--video'));
+const skipLocalOCR = videoMode || process.argv.includes('--no-local-ocr');
+let shadow;
+let recognize, presenceTimer, presenceInFlight = false, nextPresenceAt = 0;
 
 const PLAY_URL = 'https://www.xbox.com/remoteplay';
 const PLAY_PARTITION = 'persist:xbox';
@@ -76,7 +86,27 @@ function watchForProblems(webContents) {
 // so take the key from the system instead, only while the game window is focused and captured.
 let nativeMouse;
 let captured = false;
+function watchingGame() {
+  return captured && playWindow?.isFocused() && /^https:\/\/(?:[a-z0-9-]+\.)*xbox\.com\//i.test(playWindow.webContents.getURL());
+}
+// Only ask an explicitly configured provider while playing. Coarse location
+// is diagnostic, never an input to the movement state machine.
+async function pollPresence() {
+  if (!readPresence || !watchingGame() || presenceInFlight) return;
+  const target = playWindow;
+  if (Date.now() >= nextPresenceAt) {
+    nextPresenceAt = Date.now() + 30000;
+    presenceInFlight = true;
+    const region = await readPresence().catch(() => null);
+    presenceInFlight = false;
+    if (target === playWindow && watchingGame()) target.webContents.send('game:presence', region);
+  }
+  if (watchingGame()) presenceTimer = setTimeout(pollPresence, Math.max(1000, nextPresenceAt - Date.now()));
+}
 function updateInput() {
+  clearTimeout(presenceTimer);
+  if (shadow && !watchingGame()) shadow.cancel();
+  if (readPresence) pollPresence();
   const playing = captured && !!playWindow?.isFocused();
   const uncoalesced = playing && activeProfile().mouse.uncoalesced;
   const applied = nativeMouse?.setUncoalesced(uncoalesced);
@@ -160,7 +190,19 @@ function openPlay() {
 // ── IPC ──
 ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
 ipcMain.on('overlay:get', (e) => {
-  e.returnValue = { keys: KEY_NAMES, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse };
+  e.returnValue = { keys: KEY_NAMES, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse,
+    ocrLayout: recognize ? layout : null, presence: !!readPresence,
+    shadow: e.sender === playWindow?.webContents && e.senderFrame === e.sender.mainFrame ? shadow?.label : null };
+});
+ipcMain.handle('game:shadow', (e, pixels, baseline, stream) => {
+  if (!shadow || !watchingGame() || e.sender !== playWindow.webContents ||
+      e.senderFrame !== e.sender.mainFrame) return null;
+  return shadow.sample(pixels, baseline, stream);
+});
+ipcMain.handle('game:ocr', (e, pixels) => {
+  if (!recognize || !watchingGame() || !activeProfile().mouse.hudOCR ||
+      e.sender !== playWindow.webContents || e.senderFrame !== e.sender.mainFrame) return null;
+  return recognize(pixels);
 });
 ipcMain.on('keys:get', (e) => { e.returnValue = KEY_PICTURES; });
 ipcMain.on('input:captured', (e, on) => {
@@ -190,7 +232,7 @@ function handle(channel, fn) {
 }
 handle('settings:init', () => ({
   config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
-  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse,
+  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize,
 }));
 handle('settings:save', (next) => setConfig(next));
 handle('settings:reset', (id) => {
@@ -229,11 +271,28 @@ if (!app.requestSingleInstanceLock()) {
   app.on('second-instance', openSettings);
   app.whenReady().then(() => {
     config = loadConfig();
+    if (!skipLocalOCR && process.platform === 'darwin' && fs.existsSync(path.join(__dirname, 'native/ocr.node'))) {
+      try { recognize = createRecognizer(require('./native/ocr.node')); }
+      catch { console.warn('Apple Vision OCR unavailable'); }
+    }
     if (process.platform === 'darwin' && fs.existsSync(path.join(__dirname, 'native/mouse.node'))) {
       try { nativeMouse = require('./native/mouse.node'); }
       catch (err) { console.warn('AppKit mouse option unavailable:', err.message); }
     }
     fs.writeFileSync(logPath(), `PadBridge ${app.getVersion()} ${process.platform} ${process.arch}\n`);
+    if (cloudMode || collectClips) {
+      const provider = process.argv.find((arg) => arg.startsWith('--provider='))?.slice('--provider='.length);
+      const channel = collectClips ? 'clips' : 'cloud';
+      const status = (message) => { log(channel, message); console.log(channel, message); };
+      try {
+        const { startShadow, startCollector } = require('./shadow');
+        shadow = collectClips ? startCollector(status) : startShadow(provider, status, videoMode);
+        app.once('will-quit', () => shadow.cancel());
+      } catch {
+        status(collectClips ? 'disabled, check output directory' : 'disabled, check provider and API key configuration');
+      }
+    }
+    if (activeProfile().mouse.hudOCR) log('ocr', skipLocalOCR ? 'disabled for this session' : recognize ? 'Vision ready' : 'Vision unavailable');
     if (activeProfile().mouse.uncoalesced) log('mouse', nativeMouse ? 'AppKit ready' : 'AppKit unavailable');
     // Windows/Linux: no menu, so Ctrl+W and friends can't close the game.
     Menu.setApplicationMenu(process.platform === 'darwin'

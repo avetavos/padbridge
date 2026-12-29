@@ -60,10 +60,14 @@
         <label>ระยะหมุนครบรอบ (cm/360°) <input type="number" data-m="cm360" step="0.5"></label>
         <label>ความไวตอนเล็ง <input type="range" data-m="adsScale" step="0.05"><output></output></label>
         <label>ความไวแนวตั้ง <input type="range" data-m="vertical" step="0.05"><output></output></label>
+        <label title="เทียบกับความไวตอนเดินเท้า">ความไวตอนขับรถ <input type="range" data-m="driveScale" step="0.05"><output></output></label>
+        <label title="เทียบกับความไวตอนเดินเท้า">ความไวตอนบิน <input type="range" data-m="flyScale" step="0.05"><output></output></label>
         <label>ลดการสั่น (เพิ่มดีเลย์) <input type="range" data-m="smoothing" step="0.05"><output></output></label>
         <label class="check"><input type="checkbox" data-m="lowLatency"> ลดดีเลย์เมาส์และบัฟเฟอร์ภาพ</label>
         <label class="check" id="nativeMouse" hidden title="ปิดตัวเลือกนี้ถ้าเมาส์ความถี่สูงทำให้เกมกระตุก"><input type="checkbox" data-m="uncoalesced"> รับเมาส์โดยไม่รวมเหตุการณ์บน Mac (ทดลอง)</label>
         <label class="check"><input type="checkbox" data-m="invertY"> กลับแกนแนวตั้ง</label>
+        <label class="check" title="เมื่อเห็นวงแหวนก้านขวากลางจอตอนเดินเท้า ใช้เมาส์หมุนได้เลย กด F1 เพื่อยกเลิก"><input type="checkbox" data-m="autoBreakIn"> ตรวจจับวงแหวน Break In อัตโนมัติ (ทดลอง)</label>
+        <label class="check" id="hudOCR" hidden title="อ่านคำสั่งภาษาอังกฤษ เมนู และชื่อยานพาหนะด้วย Apple Vision ในเครื่อง เมื่อตรวจพบชื่อเครื่องบินหรือเฮลิคอปเตอร์ที่รองรับสองครั้งจะเลือกผังบิน"><input type="checkbox" data-m="hudOCR"> อ่านข้อความในเกมและตรวจจับโหมดบิน (OCR บน Mac)</label>
         <details>
           <summary id="calSummary"></summary>
           <p>กด <kbd data-key="CALIBRATE"></kbd> ระหว่างเล่นเพื่อวัดค่าเหล่านี้จากเกมจริง หรือแก้เองได้</p>

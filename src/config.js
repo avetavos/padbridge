@@ -20,7 +20,7 @@ const APP_ACTIONS = [
   { id: 'FLY', label: 'แก้เอง: เครื่องบิน', keys: ['F2'] },
   { id: 'POINTER', label: 'แก้เอง: เมนู', keys: ['F3'] },
   { id: 'PROMPTS', label: 'ป้ายปุ่ม PC บนภาพ / แถบเทียบปุ่ม / ปิด', keys: ['F4'] },
-  { id: 'STATS', label: 'แสดง / ซ่อน ping', keys: ['F6'] },
+  { id: 'STATS', label: 'แสดง / ซ่อน ping และสถานะเกม', keys: ['F6'] },
   { id: 'CALIBRATE', label: 'วัดความเร็วกล้อง', keys: ['F7'] },
 ];
 
@@ -303,10 +303,12 @@ const LAYERS = Object.keys(COMMANDS);
 // Curve Standard and right deadzone 0. In-game calibration replaces them with the player's own, but
 // for `verticalTurn`: up and down are always that much slower than sideways.
 const MOUSE = {
-  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false,
+  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, driveScale: 1, flyScale: 1, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false,
+  autoBreakIn: false, hudOCR: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 148, verticalTurn: 0.65, fps: 30, calibrated: false,
 };
 const LIMITS = {
+  driveScale: [0.25, 3], flyScale: [0.25, 3],
   dpi: [100, 12800], cm360: [8, 100], vertical: [0.3, 3], adsScale: [0.2, 2], smoothing: [0, 0.8],
   deadzone: [0, 0.5], maxTurn: [40, 1500], curve: [0.5, 4], adsTurn: [10, 1500], verticalTurn: [0.2, 3], fps: [20, 120],
 };
@@ -361,7 +363,7 @@ function sanitizeProfile(input) {
     if (['verticalTurn', 'adsTurn'].includes(key) && rev < REV) continue;   // used to be measured, badly
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
-  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
+  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'autoBreakIn', 'hudOCR']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse };
 }

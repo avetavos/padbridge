@@ -14,7 +14,7 @@ function load(name) {
 }
 
 /** `keys` presses and releases by KeyboardEvent.code; `pad` is what the Xbox page would read. */
-async function makeWorld(mouse = {}) {
+async function makeWorld(mouse = {}, { shadow = false } = {}) {
   const profile = sanitize().profiles.gta6;
   Object.assign(profile.mouse, mouse);
   let now = 1000;
@@ -52,7 +52,8 @@ async function makeWorld(mouse = {}) {
   const install = new Function(...Object.keys(globals), `return (${load('installVirtualPad')})`)(...Object.values(globals));
   const nothing = () => {};
   let escape, labels;
-  const api = install(profile, nothing, false, nothing, nothing, (fn) => { escape = fn; }, assets, nothing, (mode, next) => { labels = next; });
+  const more = { shadow, ocrLayout: mouse.hudOCR && require('../src/recognition').layout };
+  const api = install(profile, nothing, false, nothing, nothing, (fn) => { escape = fn; }, { ...assets, ...more }, nothing, (mode, next) => { labels = next; });
   new window.RTCPeerConnection().createDataChannel('message');
 
   const world = {

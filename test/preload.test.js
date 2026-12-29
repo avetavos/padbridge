@@ -653,3 +653,20 @@ test('the labels hear which keys are down, by the names that they have', (t) => 
   p.window.dispatchEvent(new Event('blur'));
   assert.deepEqual(p.pressed, []);
 });
+
+test('F6 tells the keys in use from what the app makes of the game, and what that rests on', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  const box = p.elements.div;
+  const press = (code) => { p.down(code); p.up(code); p.look(); return box.textContent; };
+  assert.match(press('F6'), /UNKNOWN/);
+  await p.poll()[0].vibrationActuator.playEffect('dual-rumble', { duration: 20, strongMagnitude: 0.5 });
+  assert.match(press('KeyF'), /^เดินเท้า\nENTERING_VEHICLE · รอยืนยัน .*คำสั่งสั่น 1$/);
+  assert.match(press('F1'), /^รถและเรือ\nIN_VEHICLE · เลือกเอง/);
+  assert.match(press('KeyF'), /^เดินเท้า\nEXITING_VEHICLE/);
+  press('F2');
+  assert.match(press('F1'), /^เดินเท้า\nON_FOOT · เลือกเอง/);
+  press('F6');
+  assert.equal(box.hidden, true);
+});

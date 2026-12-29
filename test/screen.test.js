@@ -4,7 +4,9 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const { setImmediate } = require('node:timers/promises');
-const { findHud, findExit, findSlot, createScan, PARTS } = require('../src/screen');
+const { findHud, findExit, findSlot, findRing, createScan, PARTS } = require('../src/screen');
+const { layout } = require('../src/recognition');
+const { makeWorld } = require('./world');
 
 // ── What is found in a picture ──
 const NOTHING = { map: false, clock: false, card: false, panel: false, air: false };
@@ -81,6 +83,29 @@ test('the map, its clock, the vehicle card and the scale of an aircraft are foun
   }
 });
 
+test('on a bright street two sides of the map can fade, if the player is on it', () => {
+  const usual = { x: 33, y: 284, w: 300, h: 167 };
+  const grey = corner({ map: true });
+  const fill = (x, y, w, h, level) => { for (let j = y; j < y + h; j++) grey.fill(level, 640 * j + x, 640 * j + x + w); };
+  for (const x of [32, 333]) fill(x - 10, 350, 20, 94, 185);
+  assert.equal(findHud(grey, usual).map, false);
+  fill(174, 405, 18, 18, 36);
+  fill(181, 412, 4, 4, 232);
+  assert.equal(findHud(grey, usual).map, true);
+});
+test('one bright icon is not the time, on a map of any size', () => {
+  const size = 1.2, known = { x: 33, y: 240, w: 361, h: 200 };
+  const clock = (lit, wide) => {
+    const grey = corner({ map: true, y: 240, size });
+    const fill = (x, y, w, h, level) => { for (let j = Math.round(240 + y * size); j < 240 + (y + h) * size; j++) grey.fill(level, 640 * j + Math.round(32 + x * size), 640 * j + Math.round(32 + (x + w) * size)); };
+    fill(183, 8, 112, 30, 64);
+    for (const x of lit) fill(x, 13, wide, 16, 245);
+    return findHud(grey, known).clock;
+  };
+  assert.equal(clock([254], 20), false);
+  assert.equal(clock([214, 220, 226, 232, 238, 244, 250, 256, 262, 268, 274, 280], 2), true);
+});
+
 // Capital letters as narrow as in the game, 9 high.
 const LETTERS = {
   A: '..##..|..##..|..##..|.####.|.####.|.#..#.|.####.|######|##..##',
@@ -151,6 +176,25 @@ test('the weapon wheel: which place is chosen, and which have something in them'
   assert.equal(findSlot(draw(null, [1])).slot, null, 'still fading in');
 });
 
+/** The middle of a picture with the ring of a lock: a shaded track, and a marker with lettering on it. */
+function lock({ track = true, marker = true, ink = true, offset = 0 } = {}) {
+  const data = new Uint8ClampedArray(96 * 96 * 4);
+  for (let y = 0; y < 96; y++) {
+    for (let x = 0; x < 96; x++) {
+      const radius = Math.hypot(x - 48, y - 48), dx = x - 48 - offset, dy = y - 48;
+      let color = [28, 28, 28, 255];
+      if (track && radius >= 27 && radius <= 34) color = [138, 94, 150, 255];
+      if (marker && Math.hypot(dx, dy) <= 11) color = ink && Math.abs(dx) <= 2 && Math.abs(dy) <= 6 ? [20, 20, 20, 255] : [240, 219, 230, 255];
+      data.set(color, (y * 96 + x) * 4);
+    }
+  }
+  return data;
+}
+test('the ring of a lock has a track, a bright marker and dark lettering', () => {
+  for (const offset of [0, 17, -17]) assert.equal(findRing(lock({ offset })), true, `pushed ${offset}`);
+  for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), false, `no ${missing}`);
+});
+
 test('the black bars of the cinematic camera', () => {
   /** Reads a 1080p picture given as brightness at (x, y). */
   const read = (picture) => {
@@ -203,27 +247,39 @@ test('a video frame is drawn once, because each draw converts all of it again', 
 // ── Reading the stream ──
 const sources = ['prompts', 'screen'].map((name) => readFileSync(require.resolve(`../src/${name}`), 'utf8'));
 /** Run the generated worker on demand, so that the stream can change in the middle of a read. */
-function watcher(t, blocked = false) {
+function watcher(t, blocked = false, recognition, report) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const work = [], seen = [], reads = [], frames = [];
   let closed = 0, now = 0;
-  const video = { videoWidth: 1920, videoHeight: 1080, requestVideoFrameCallback: (fn) => { frames.push(fn); } };
-  const s = { video, work, seen, reads, wait: 0, get closed() { return closed; } };
-  const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], saw: (result) => seen.push(result) };
+  const video = { videoWidth: 1920, videoHeight: 1080, srcObject: { active: true, getVideoTracks: () => [{}] }, requestVideoFrameCallback: (fn) => { frames.push(fn); } };
+  const s = { video, work, seen, reads, wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
+  const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], looksFor: () => s.also, gameState: () => s.state(), saw: (result) => { seen.push(result); s.saw?.(result); } };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
     getContext() {
-      return { canvas: this, drawImage() {}, getImageData(x, y, w, h) { reads.push(w); return { data: new Uint8ClampedArray(w * h * 4) }; } };
+      return {
+        canvas: this, clearRect() {}, drawImage(_frame, ...to) { if (this.canvas.width === 96) s.ringFrom = to; },
+        getImageData(x, y, w, h) {
+          reads.push(w);
+          if (w === 96) return { data: lock() };
+          if (w === 512 && s.broken) throw new Error('not allowed');
+          const data = new Uint8ClampedArray(w * h * 4);
+          if (report && w === 640) data.fill(200, 4 * (480 * w + 120), 4 * (480 * w + 122));       // not a blank picture
+          return { data };
+        },
+      };
     }
   }
   class Worker {
     constructor(script) {
-      this.self = { postMessage: (data) => this.onmessage({ data }) };
+      if (blocked) { work.push(() => this.onerror()); return; }
+      this.self = { postMessage: (data) => queueMicrotask(() => this.onmessage({ data })) };
       runInNewContext(script, { self: this.self, OffscreenCanvas });
     }
     postMessage(data, transfer) {
+      assert.equal(blocked, false, 'a blocked worker never gets a frame, which it could not give back');
       assert.equal(transfer[0], data.frame);
-      work.push(() => (blocked ? this.onerror() : this.self.onmessage({ data })));
+      work.push(() => this.self.onmessage({ data }));
     }
     terminate() {}
   }
@@ -235,10 +291,12 @@ function watcher(t, blocked = false) {
     VideoFrame: class { close() { closed++; } },
   };
   runInNewContext(sources.join('\n').replaceAll("'use strict';", ''), world);
-  s.label = world.watchScreen(pad, () => s.video);
+  s.label = world.watchScreen(pad, () => s.video, undefined, recognition, report);
   s.tick = async (ms) => { now += ms; t.mock.timers.tick(ms); await setImmediate(); };
   s.frame = async () => { for (const fn of frames.splice(0)) fn(); await setImmediate(); };
   s.finish = async () => { work.shift()(); await setImmediate(); };
+  /** One picture, `ms` after the last one, from arriving to what comes of it. */
+  s.picture = async (ms = 100) => { await s.tick(ms); await s.frame(); if (work.length) await s.finish(); };
   return s;
 }
 
@@ -304,6 +362,139 @@ test('a stalled worker gets one fresh start before that', async (t) => {
   assert.equal(s.closed, 2);
   assert.equal(s.work.length, 2);
   assert.equal(s.seen.length, 1);
+});
+
+test('the ring of a lock is looked for in the middle, only when asked', async (t) => {
+  const s = watcher(t);
+  await s.picture(500);
+  assert.equal('breakIn' in s.seen[0], false);
+  s.also.ring = true;
+  await s.picture();
+  assert.equal(s.seen[1].breakIn, true);
+  assert.deepEqual(s.ringFrom, [902.4, 482.4, 115.2, 115.2, 0, 0, 96, 96]);
+});
+
+test('reading words holds nothing up, and tells only about the pictures right after', async (t) => {
+  const replies = [];
+  const s = watcher(t, false, { layout, read(pixels) {
+    assert.equal(pixels.byteLength, layout.width * layout.height * 4);
+    return new Promise((resolve) => replies.push(resolve));
+  } });
+  const answer = async (words) => { replies.shift()(words); await setImmediate(); };
+  await s.picture(500);
+  await s.picture(480);
+  assert.equal(s.seen.length, 2);
+  assert.equal(replies.length, 1, 'one at a time');
+  await answer({ cue: 'locked' });
+  await s.picture(60);
+  assert.deepEqual({ ...s.seen[2].text }, { cue: 'locked', sampled: 500, ms: 480 });
+  assert.equal('pixels' in s.seen[2], false, 'the pixels stay here');
+  assert.equal(replies.length, 1);
+  s.video.srcObject = { ...s.video.srcObject };
+  await s.picture(60);
+  await answer({ cue: 'menu' });
+  await s.picture(60);
+  assert.deepEqual([s.seen[3].text, s.seen[4].text], [undefined, undefined], 'nor about another stream');
+  await s.picture(460);
+  await s.tick(700);
+  await answer({ cue: 'menu' });
+  await s.picture(20);
+  assert.equal(s.seen.at(-1).text, undefined, 'too late');
+  const crops = s.reads.filter((w) => w === layout.width).length;
+  s.also.words = false;
+  await s.picture(500);
+  assert.equal(s.reads.filter((w) => w === layout.width).length, crops);
+});
+
+// ── What a developer can compare with a model in the cloud: when pictures may be taken for it ──
+const unclear = { state: 'ENTERING_VEHICLE', reason: 'door', layer: 'foot', wHeld: true };
+const copies = (s) => s.reads.filter((w) => w === 512).length;
+
+test('no picture is taken of an ordinary video, a dead stream, or before somebody plays', async (t) => {
+  const s = watcher(t, false, undefined, assert.fail);
+  const stream = s.video.srcObject;
+  s.state = () => ({ state: 'UNKNOWN', reason: 'initial', layer: 'foot', wHeld: false });
+  await s.picture(500);
+  s.state = () => unclear;
+  for (const srcObject of [null, { ...stream, active: false }, { active: true, getVideoTracks: () => [] }]) {
+    s.video.srcObject = srcObject;
+    await s.picture(600);
+  }
+  assert.equal(s.seen.length, 4);
+  assert.equal(copies(s), 0);
+});
+
+test('comparing takes one picture at a time, and neither waits for it nor changes what W does', async (t) => {
+  const w = await makeWorld({}, { shadow: true });
+  const requests = [];
+  const s = watcher(t, false, undefined, (pixels, said) => new Promise((resolve) => requests.push({ pixels, said: { ...said }, resolve })));
+  s.state = w.api.gameState;
+  s.saw = w.api.saw;
+  w.down('KeyW');
+  w.tap('KeyF');
+  for (const ms of [500, 600, 600]) { w.advance(ms); await s.picture(ms); }
+  assert.equal(s.seen.length, 3);
+  assert.equal(s.closed, 3, 'no frame is kept back');
+  assert.equal(requests.length, 1);
+  assert.equal(copies(s), 1);
+  assert.equal(requests[0].pixels.length, 512 * 288 * 4);
+  assert.deepEqual(requests[0].said, unclear);
+  assert.equal('shadowPixels' in s.seen[0], false);
+  requests[0].resolve({ state: 'IN_VEHICLE', layer: 'drive' });
+  await s.tick(16);
+  assert.deepEqual(w.using(), ['LY']);
+});
+
+test('what is compared is what the same picture made of it, for a second after it became clear', async (t) => {
+  const reports = [];
+  const s = watcher(t, false, undefined, (_pixels, said) => { reports.push({ ...said }); });
+  let now = { state: 'ON_FOOT', reason: 'noMap', layer: 'foot', wHeld: false };
+  s.state = () => ({ ...now, text: 'private', region: 'private' });
+  await s.picture(500);
+  assert.equal(reports.length, 0, 'clear all along');
+  now = { state: 'UNKNOWN', reason: 'lostMap', layer: 'foot', wHeld: true };
+  s.saw = () => { now = { state: 'IN_VEHICLE', reason: 'card', layer: 'drive', wHeld: false }; };
+  await s.picture(200);
+  await s.picture(200);
+  await s.picture(400);
+  await s.picture(700);
+  assert.deepEqual(reports, [
+    { state: 'IN_VEHICLE', reason: 'card', layer: 'drive', wHeld: true },
+    { state: 'IN_VEHICLE', reason: 'card', layer: 'drive', wHeld: false },
+  ]);
+  assert.equal(copies(s), 2);
+});
+
+test('nothing is sent of a stream that is gone, or once the player stopped, and one failure ends it all', async (t) => {
+  let reports = 0;
+  const s = watcher(t, false, undefined, () => { reports += 1; return false; });
+  s.state = () => ({ ...unclear, state: 'EXITING_VEHICLE' });
+  await s.tick(500);
+  s.video.srcObject = { ...s.video.srcObject };
+  await s.finish();
+  await s.tick(600);
+  await s.frame();
+  s.wait = null;
+  await s.finish();
+  s.wait = 0;
+  assert.deepEqual([s.seen.length, reports], [0, 0]);
+  s.broken = true;
+  await s.picture(600);
+  assert.deepEqual([s.seen.length, reports], [1, 0], 'the game is read all the same');
+  s.broken = false;
+  for (let i = 0; i < 3; i++) await s.picture(600);
+  assert.deepEqual([s.seen.length, reports], [4, 1]);
+});
+
+test('a new stream is told apart, so that a clip never has pictures of two', async (t) => {
+  const streams = [];
+  const s = watcher(t, false, undefined, (_pixels, _said, stream) => { streams.push(stream); });
+  s.state = () => unclear;
+  for (const ms of [500, 600, 200, 400]) {
+    if (ms === 200) s.video.srcObject = { ...s.video.srcObject };
+    await s.picture(ms);
+  }
+  assert.deepEqual(streams, [1, 1, 2]);
 });
 
 test('a button on something in the world is found and followed, and forgotten when it is gone', () => {

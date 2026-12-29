@@ -575,6 +575,17 @@ test('holding T keeps the right stick where the mouse pushed it', async () => {
   world.wait(200);
   assert.equal(Math.hypot(...world.pad().axes.slice(2)), 0);
 });
+test('the arrows turn a held stick on foot too, where they do nothing else', async () => {
+  const world = await makeWorld();
+  world.down('KeyT');
+  for (const [key, side] of [['ArrowRight', 1], ['ArrowLeft', -1]]) {
+    for (let i = 0; i < 2; i++) { world.down(key); world.wait(400); world.up(key); }       // from the top, then back past it
+    assert.ok(world.pad().axes[2] * side > (side > 0 ? 0.8 : -0.1), `${key} ${world.pad().axes}`);
+  }
+  world.up('KeyT');
+  world.down('ArrowRight');
+  assert.deepEqual(world.using(), []);
+});
 
 test('the stick model is recovered from measured speeds', () => {
   const fitStick = new Function(`return (${load('fitStick')})`)();

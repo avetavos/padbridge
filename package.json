@@ -8,6 +8,13 @@
   "main": "src/main.js",
   "scripts": {
     "start": "node scripts/start.js .",
+    "cloud": "node scripts/start.js . --cloud --play",
+    "cloud:replay": "node scripts/cloud-replay.js",
+    "cloud:video": "node scripts/start.js . --cloud --play --video",
+    "cloud:video:replay": "node scripts/video-replay.js",
+    "cloud:video:report": "node scripts/shadow-report.js .shadow/video.jsonl",
+    "clips:collect": "node scripts/start.js . --play --collect-clips",
+    "cloud:report": "node scripts/shadow-report.js .shadow/cloud.jsonl",
     "build:mouse": "node scripts/build-mouse.js",
     "bench:look": "node scripts/bench-look.js",
     "bench:read": "electron scripts/read.js bench",
