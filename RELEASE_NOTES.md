@@ -11,6 +11,10 @@
 
 แอปยังไม่ได้เซ็นใบรับรอง ครั้งแรกระบบจะเตือน: บน Mac ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway ส่วน Windows กด More info > Run anyway
 
+## แก้หลัง 2.0.0
+
+- ป้าย SKIP ในฉากเนื้อเรื่องขึ้นเป็น Space ซึ่งข้ามได้ทุกครั้ง เดิมขึ้นเป็น E ซึ่งใช้ได้ต่อเมื่อป้ายขึ้นมาก่อนแล้ว
+
 ## ใหม่ตั้งแต่ 1.3.0
 
 - **รองรับ GTA VI เกมเดียว** ถ้ายังใช้กับเกมอื่น ให้ใช้ [1.3.0](https://github.com/avetavos/padbridge/releases/tag/v1.3.0) ต่อ
