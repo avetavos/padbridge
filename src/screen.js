@@ -167,13 +167,15 @@ function findHud(grey, known) {
     ? likeness(grey, W, M, map.x + 262, map.y + 18, { reach: 2 }) > 0.6
     : [218, 234, 250, 266].every((x) => lettering(x, 11, 16, 18).share > 0.055);     // all along: an icon can be as bright
   // The card sits on top of the map: lines of white text, 28 apart, right in the middle of a dark panel,
-  // and under them a strip with two dim icons. The name of a district and the next turn go between card
-  // and map. `panel`: something like it, `card`: the lines are where they belong, with nothing between them.
+  // and under them a strip with two icons and nothing else. Dim, the icons hardly count; lit green, as on a
+  // boat or in a plane, they are 0.084 of the strip at most. The name of a district and the next turn go
+  // between card and map. `panel`: something like it, `card`: the lines are where they belong, with nothing
+  // between them.
   let panel = false, card = false;
   for (const up of [0, -48, -73, -121]) {
     const { share, behind, middle, rows } = lettering(2, up - 120, 296, 70);
     if (share < 0.03 || share > 0.22 || behind > 74 || Math.abs(middle - 0.5) > 0.02
-      || lettering(20, up - 44, 260, 32).share > 0.07 || smooth(20, up - 44, 260, 32) < 0.7) continue;
+      || lettering(20, up - 44, 260, 32).share > 0.12 || smooth(20, up - 44, 260, 32) < 0.7) continue;
     panel = true;
     const part = (from, to) => rows.slice(Math.round(from * unit), Math.round(to * unit));
     const empty = (...at) => part(...at).filter((n) => n > 1).length < 2;
