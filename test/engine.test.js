@@ -645,6 +645,28 @@ test('the stick model is recovered from measured speeds', () => {
   assert.ok(Math.abs(fit.maxTurn - 218) < 2 && Math.abs(fit.curve - 2.6) < 0.05 && Math.abs(fit.deadzone - 0.08) < 0.01, JSON.stringify(fit));
 });
 
+test('beside a pushed axis the left stick is not exactly 0, and let go it is', async () => {
+  const world = await makeWorld();
+  const left = () => [...world.pad().axes].slice(0, 2);
+  assert.deepEqual(left(), [0, 0]);
+  world.down('KeyW');
+  let [x, y] = left();
+  assert.equal(y, -1);
+  assert.ok(x !== 0 && Math.abs(x) < 0.01, `beside forward ${x}`);
+  world.up('KeyW');
+  world.wait(100);
+  world.down('KeyD');
+  [x, y] = left();
+  assert.equal(x, 1);
+  assert.ok(y !== 0 && Math.abs(y) < 0.01, `beside right ${y}`);
+  world.down('KeyS');
+  [x, y] = left();
+  assert.ok(Math.abs(x - Math.SQRT1_2) < 1e-9 && Math.abs(y - Math.SQRT1_2) < 1e-9, `two keys are left as they are: ${x}, ${y}`);
+  world.up('KeyD');
+  world.up('KeyS');
+  world.wait(100);
+  assert.deepEqual(left(), [0, 0], 'a stick let go is exactly in the middle');
+});
 test('while the stick key is held the triggers are pressed a little at a time, everywhere else at once', async () => {
   const world = await makeWorld();
   const rt = () => world.pad().buttons[7].value;

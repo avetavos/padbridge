@@ -27,6 +27,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const STEER_START = 0.25;
   const STEER_IN_MS = 160;
   const STEER_OUT_MS = 80;
+  // A stick in a hand is never exactly 0 on one axis while the other is pushed, and the game takes
+  // an exact 0 there as no push at all when the cue ball is placed at pool.
+  const BESIDE = 0.005;
   const LOST_MS = 5000;           // without a connection this long, the stream is not coming back
   const STEP_CM = 0.4;            // mouse travel per menu step
   const STEP_MS = 60;             // how long a step is pressed, and the pause after it
@@ -921,7 +924,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     field('connected', true);
     field('mapping', 'standard');
     field('timestamp', now);
-    field('axes', [...moveStick(now, on, role), ...right]);
+    const left = moveStick(now, on, role);
+    if (left[0] && !left[1]) left[1] = BESIDE;
+    else if (left[1] && !left[0]) left[0] = BESIDE;
+    field('axes', [...left, ...right]);
     field('buttons', BUTTONS.map((id) => {
       const value = squeeze[id] ?? +on.has(id);
       return { pressed: value > 0, touched: value > 0, value };

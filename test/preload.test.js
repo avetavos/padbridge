@@ -91,7 +91,7 @@ test('polls preserve real controller slots and return independent virtual snapsh
   assert.equal(held.buttons[0].value, 1);
   assert.deepEqual([...held.axes], [1 / Math.SQRT2, -1 / Math.SQRT2, 0, 0]);
   assert.equal(released.buttons[0].value, 0);
-  assert.deepEqual([...released.axes], [0, -1, 0, 0]);
+  assert.deepEqual([...released.axes], [0.005, -1, 0, 0]);     // never exactly 0 beside a pushed axis
   assert.equal(released.timestamp - held.timestamp, 34);
   p.input('blur');
   assert.deepEqual([...p.poll()[1].axes], [0, 0, 0, 0]);
@@ -107,7 +107,7 @@ test('repeated polls keep held input private and give it a new meaning in a vehi
   pad.axes[1] = 0;
   pad.buttons[10].pressed = false;
   const [held] = p.poll(50);
-  assert.deepEqual([...held.axes], [0, -1, 0, 0]);
+  assert.deepEqual([...held.axes], [0.005, -1, 0, 0]);
   assert.equal(held.buttons[10].pressed, true);
   p.up('ShiftLeft');
   p.down('F1');
@@ -453,7 +453,7 @@ test('F3 brings up the menu keys, and the first WASD press goes back to walking 
     p.input('mousedown', { button: 0 });
     p.down(code);
     const [pad] = p.poll(50);                    // a click just before is still passed on
-    assert.deepEqual([...pad.axes], [x, y, 0, 0]);
+    assert.deepEqual([...pad.axes], [x || 0.005, y || 0.005, 0, 0]);
     assert.ok(pad.buttons.every((button) => !button.pressed));
     assert.equal(p.elements.div.textContent, 'เดินเท้า');
     p.input('mouseup', { button: 0 });
