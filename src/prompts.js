@@ -243,31 +243,51 @@ function createMatcher() {
 
 /**
  * Writes the player's keys over those buttons. Only the labels cross the bridge from the page;
- * video pixels stay here, outside it.
+ * video pixels stay here, outside it. `file`: the text of keys.svg, with a picture for each key.
  */
-function createLabels() {
+function createLabels(file) {
   const box = document.createElement('div');
   box.style.cssText = 'position:fixed;inset:0;z-index:2147483646;pointer-events:none;color:white;' +
     'font:600 14px/1.3 system-ui,sans-serif;text-align:center;overflow:hidden';
-  let previous = '';
+  let previous = '', shown = [];
 
-  // Drawn like the keys in the prompts of GTA V on PC: flat, white and black. The part of the mouse to use is filled.
-  const MOUSE = 'M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7Z', BUTTONS = 'M5 10h14M12 2v8', WHEEL = 'M12 4.5v4';
-  const PRESS = {
-    M1: ['M12 2v8H5V9a7 7 0 0 1 7-7Z'], M2: ['M12 2v8h7V9a7 7 0 0 0-7-7Z'], M3: ['M10 4h4v5h-4Z'],
-    'ล้อ↑': ['M10 4h4v5h-4Z', 'M22 11l3.5-6 3.5 6Z'], 'ล้อ↓': ['M10 4h4v5h-4Z', 'M22 13l3.5 6 3.5-6Z'],
-    'เมาส์': ['M2 8l-6 4 6 4Z', 'M22 8l6 4-6 4Z'], 'เมาส์↕': ['M22 10l3.5-6 3.5 6Z', 'M22 14l3.5 6 3.5-6Z'],
-  };
-  function mouse(name) {
-    const make = (tag, attributes) => {
-      const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
-      for (const [key, value] of Object.entries(attributes)) node.setAttribute(key, value);
-      return node;
-    };
-    const [x, w] = name === 'เมาส์' ? [-5, 34] : /[↑↓↕]/.test(name) ? [4, 26] : [3, 18];
-    const svg = make('svg', { viewBox: `${x} 0 ${w} 24`, style: 'display:block;height:86%;margin:auto;position:relative;top:7%' });
-    svg.append(make('path', { d: MOUSE + BUTTONS + WHEEL, fill: 'none', stroke: '#111', 'stroke-width': 1.8 }), make('path', { d: PRESS[name].join(''), fill: '#111' }));
-    return svg;
+  // Read once. From then on every label is a copy, sharp at any size, and one that moves is not made again.
+  const sheet = file && new DOMParser().parseFromString(file, 'image/svg+xml').documentElement;
+  const keys = new Map(Array.from(sheet?.children ?? [], (key) => [key.id, key]));
+  const pictures = new Map();
+  /** The picture of a key, and how wide it is for its height; null without one. A few letters go side by side. */
+  function picture(name) {
+    if (pictures.has(name)) return pictures.get(name);
+    const parts = (keys.has(name) ? [name] : [...name]).map((part) => keys.get(part)?.cloneNode(true));
+    let made = null;
+    if (parts.every(Boolean)) {
+      const svg = sheet.cloneNode(false);
+      let wide = 0;
+      for (const part of parts) {
+        part.removeAttribute('id');
+        part.setAttribute('x', wide);
+        part.setAttribute('y', 0);
+        wide += Number(part.getAttribute('width'));
+        svg.append(part);
+      }
+      svg.setAttribute('viewBox', `0 0 ${wide} 28`);
+      svg.style.cssText = 'display:block;width:100%;height:100%';
+      made = { svg, shape: wide / 28 };
+    }
+    pictures.set(name, made);
+    return made;
+  }
+  /** A white key, as in the prompts of GTA V on PC. */
+  function make(name) {
+    const node = document.createElement('kbd');
+    node.style.cssText = 'position:absolute;left:0;top:0;will-change:transform;border-radius:8%;background:#f7f7f7;color:#111;' +
+      'box-shadow:0 0 0 1px #0008;white-space:nowrap;font:700 1em system-ui,sans-serif';
+    node.ariaLabel = name;
+    const drawn = picture(name);
+    if (drawn) node.append(drawn.svg.cloneNode(true));
+    else node.textContent = name;
+    box.append(node);
+    return { name, node };
   }
 
   function mount() {
@@ -283,6 +303,7 @@ function createLabels() {
       'white-space:pre;background:#10151ee6';
     line.textContent = text;
     box.replaceChildren(line);
+    shown = [{ node: line }];
     previous = text;
   }
 
@@ -295,43 +316,42 @@ function createLabels() {
     if (fit === 'contain' || fit === 'cover') sx = sy = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
     const x0 = rect.left + (rect.width - w * sx) / 2;
     const y0 = rect.top + (rect.height - h * sy) / 2;
-    const drawn = [];
+    const next = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
     for (const { x, y, size, wide, button, first, ring, said } of hits) {
-      const keys = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
+      const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js.
-      const name = (first && labels.first) || (!ring && !said && keys.tap?.[button]) || keys[button];
+      const name = (first && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
       if (!name) continue;
-      const d = Math.max(17, Math.round((size + 4) * sy * h / 720));
-      const least = Math.max(d, Math.round((wide + 4) * sx * w / 1280));
-      const left = Math.round(x0 + (x + 0.5) * sx * w / 1280);
-      const top = Math.round(y0 + (y + 0.5) * sy * h / 720 - d / 2);
-      drawn.push({ left, top, d, least, name });
+      const height = Math.max(17, Math.round((size + 4) * sy * h / 720));
+      const least = Math.max(height, Math.round((wide + 4) * sx * w / 1280));
+      // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
+      const width = Math.round(Math.max(least, Math.min(least * 1.2, (picture(name)?.shape ?? 9) * height)));
+      const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
+      const top = Math.round(y0 + (y + 0.5) * sy * h / 720 - height / 2);
+      next.push({ name, transform: `translate(${left}px,${top}px)`, width, height });
     }
-    const id = innerWidth + JSON.stringify(drawn);
+    const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
-    // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
-    box.replaceChildren(...drawn.map(({ left, top, d, least, name }) => {
-      const key = document.createElement('kbd');
-      const font = Math.min(0.58, (/^[A-Z]{4}$/.test(name) ? 1.8 : /^[↑←↓→]{4}$/.test(name) ? 1.4 : name.length > 4 ? 2 : 2.3) / name.length) * d;
-      key.style.cssText = `position:absolute;box-sizing:border-box;border-radius:${(d * 0.1).toFixed(1)}px;padding:0 ${name.length > 4 ? 1 : 2}px;white-space:nowrap;letter-spacing:${name.length > 4 ? -0.03 : 0}em;transform:translateX(-50%);` +
-        'background:#f7f7f7;color:#111;box-shadow:0 0 0 1px #0008;' +
-        `left:${left}px;top:${top}px;min-width:${least}px;height:${d}px;font:700 ${font.toFixed(1)}px/${d}px system-ui,sans-serif`;
-      if (PRESS[name]) {
-        key.ariaLabel = name;
-        key.append(mouse(name));
-      } else key.textContent = name;
+    const free = shown;
+    shown = next.map(({ name, transform, width, height }) => {
+      const at = free.findIndex((key) => key.name === name);
+      const key = at < 0 ? make(name) : free.splice(at, 1)[0];
+      Object.assign(key.node.style, { transform, width: `${width}px`, height: `${height}px` });
+      if (!picture(name)) Object.assign(key.node.style, { lineHeight: `${height}px`, fontSize: `${Math.min(0.58, 2 / name.length) * height}px` });
       return key;
-    }));
+    });
+    for (const { node } of free) node.remove();
   }
 
   return (labels, video, hits, about) => {
     if (!labels || hits?.length === 0) {
       if (!previous) return;
       previous = '';
+      shown = [];
       box.replaceChildren();
       box.remove();
       return;

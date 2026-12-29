@@ -18,4 +18,11 @@ const SHORT = {
   ShiftLeft: 'Shf', ShiftRight: 'Shf', ControlLeft: 'Ctl', ControlRight: 'Ctl', AltLeft: 'Alt', AltRight: 'Alt',
 };
 
-module.exports = { full: FULL, short: SHORT };
+// The pictures in keys.svg go by these names, or else by the full one.
+const PICTURES = {
+  Mouse0: 'M1', Mouse1: 'M3', Mouse2: 'M2', Mouse3: 'M4', Mouse4: 'M5', WheelUp: 'ล้อ↑', WheelDown: 'ล้อ↓',
+  Enter: '↵', Backspace: '⌫', PageUp: 'PgUp', PageDown: 'PgDn', CapsLock: 'Caps',
+  ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt',
+};
+
+module.exports = { full: FULL, short: SHORT, pictures: PICTURES };

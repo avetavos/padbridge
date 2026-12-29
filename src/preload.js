@@ -1124,17 +1124,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       updatePrompts(null);
       return;
     }
-    const names = {
-      Backspace: '⌫', Enter: '↵', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→',
-      Mouse0: 'M1', Mouse2: 'M2', Mouse1: 'M3', Mouse3: 'M4', Mouse4: 'M5',
-      WheelUp: 'ล้อ↑', WheelDown: 'ล้อ↓', PageUp: 'PgUp', PageDown: 'PgDn', AltLeft: 'Alt', AltRight: 'Alt', CapsLock: 'Caps',
-      ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl',
-    };
     const labelsOf = (from) => {
       const keys = new Map(), owner = {}, hold = {}, tap = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       for (const [code, [layer, command]] of keys) {
-        const name = names[code] ?? keyName(code);
+        const name = assets.keys.pictures[code] ?? keyName(code);
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[command.hold ?? [], hold], [command.tap ?? [], tap]]) {
           // The keys of the whole stick, L, go together on one label.
@@ -1779,7 +1773,7 @@ if (isSettings || isXbox) {
 const playingVideo = () => [...document.querySelectorAll('video')].find((v) => v.videoWidth && !v.paused);
 
 // screen.js and prompts.js are preload scripts of the play window only, and run before this one.
-if (isXbox && globalThis.watchScreen) updatePrompts = globalThis.watchScreen(pad, playingVideo);
+if (isXbox && globalThis.watchScreen) updatePrompts = globalThis.watchScreen(pad, playingVideo, ipcRenderer.sendSync('keys:get'));
 
 async function calibrate() {
   try {

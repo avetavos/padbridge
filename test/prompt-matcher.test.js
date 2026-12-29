@@ -1,7 +1,10 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { readFileSync } = require('node:fs');
 const { matchPrompts, createLabels } = require('../src/prompts');
+const { COMMANDS } = require('../src/config');
+const names = require('../src/keynames');
 
 // Draw independent vector strokes at arbitrary scales, without storing game frames.
 const strokes = {
@@ -97,8 +100,13 @@ test('finds the arrow that is meant, and the triggers', () => {
 });
 
 test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
-  let shown;
-  const document = { createElement: () => ({ style: {}, remove() {}, replaceChildren: (...keys) => { shown = keys.map(({ textContent }) => textContent); } }), body: { appendChild() {} } };
+  // Only what the labels need of a page: which nodes are in the box, and where.
+  const nodes = new Set();
+  let made = 0;
+  const createElement = (tag) => { made += tag === 'kbd'; const node = { style: {}, append: (child) => nodes.add(child), remove: () => nodes.delete(node), replaceChildren: () => nodes.clear() }; return node; };
+  const document = { createElement, body: { appendChild() {} } };
+  const place = ({ style }) => style.transform.match(/\d+/g).map(Number);
+  const texts = () => [...nodes].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]).map(({ textContent }) => textContent);
   const page = { document, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: 1280 };
   Object.assign(globalThis, page);
   t.after(() => { for (const name of Object.keys(page)) delete globalThis[name]; });
@@ -108,9 +116,27 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { foot: { A: 'Space', LB: 'Tab' }, drive: { A: 'Space', LB: 'Tab', RB: 'N', tap: { LB: 'R' } } } };
   const hits = [at('LB', 32, 62), at('RB', 680, 62), at('A', 900, 300), at('LB', 900, 340), at('RB', 900, 380), at('A', 1150, 691), at('B', 1244, 691)];
   label(labels, video, hits);
-  assert.deepEqual(shown, ['Q', 'E', 'Space', 'Tab', '↵', '⌫'], 'and nothing where the game has no key for it');
+  assert.deepEqual(texts(), ['Q', 'E', 'Space', 'Tab', '↵', '⌫'], 'and nothing where the game has no key for it');
   label(labels, video, [...hits, at('LB', 900, 420, { ring: true }), at('LB', 900, 460, { said: true })], 'drive');
-  assert.deepEqual(shown, ['Q', 'E', 'Space', 'R', 'N', '↵', '⌫', 'Tab', 'Tab'], 'the keys of a car, and another one to hold than to press');
+  assert.deepEqual(texts(), ['Q', 'E', 'Space', 'R', 'N', 'Tab', 'Tab', '↵', '⌫'], 'the keys of a car, and another one to hold than to press');
   label(labels, video, hits.slice(2));
-  assert.deepEqual(shown, ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
+  assert.deepEqual(texts(), ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
+  const before = made;
+  label(labels, video, hits.slice(2).map((hit) => ({ ...hit, x: hit.x - 30 })));
+  assert.equal(made, before, 'a label that moves is the same one');
+  assert.equal(texts().length, 5);
+  label(null);
+  assert.equal(nodes.size, 0);
+});
+
+test('there is a picture for every key that a command has', () => {
+  const file = readFileSync(require.resolve('../src/keys.svg'), 'utf8');
+  const pictures = new Set(Array.from(file.matchAll(/<svg id="([^"]+)" x="\d+" y="\d+" width="\d+" height="28"/g), ([, id]) => id));
+  const codes = Object.values(COMMANDS).flatMap(({ groups }) => Object.values(groups).flat().flatMap(({ keys }) => keys));
+  assert.ok(codes.length > 100);
+  for (const code of codes) {
+    const name = names.pictures[code] ?? names.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
+    assert.ok(pictures.has(name), `${code}: ${name}`);
+  }
+  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕']) assert.ok(pictures.has(name), name);
 });

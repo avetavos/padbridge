@@ -449,12 +449,13 @@ function createReader(matcher) {
 
 /**
  * Looks at frames as they arrive: every one while something is changing, fewer otherwise, as told by
- * `pad.watching()`. Returns the function that sets which labels go over the game's prompts.
+ * `pad.watching()`. `keys` is the text of keys.svg. Returns the function that sets which labels go over the
+ * game's prompts.
  */
-function watchScreen(pad, playingVideo) {
+function watchScreen(pad, playingVideo, keys) {
   const { createMatcher, createLabels } = globalThis.padPrompts;
   const read = createReader(createMatcher);
-  const label = createLabels();
+  const label = createLabels(keys);
   let known = { x: 33, y: 284, w: 300, h: 167 };                // where the small map is by default
   let mode = null, labels = null;
   let video = null, busy = false, last = -Infinity, loose = false;

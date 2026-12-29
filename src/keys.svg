@@ -1,0 +1,116 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 455 474" font-family="system-ui, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#111">
+  <!-- What the labels over the game show for each key, after the prompts of GTA V on PC. Read once, when the
+       app starts; see createLabels() in prompts.js. The id is the name of the key. All are 28 high. Keys
+       without a picture of their own, such as another four than WASD, are put together from their letters. -->
+  <rect width="100%" height="100%" fill="#f7f7f7"/>
+  <svg id="A" x="8" y="6" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">A</text></svg>
+  <svg id="B" x="34" y="6" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">B</text></svg>
+  <svg id="C" x="60" y="6" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">C</text></svg>
+  <svg id="D" x="86" y="6" width="15" height="28" viewBox="0 0 15 28"><text x="7.5" y="19.7">D</text></svg>
+  <svg id="E" x="113" y="6" width="13" height="28" viewBox="0 0 13 28"><text x="6.5" y="19.7">E</text></svg>
+  <svg id="F" x="138" y="6" width="12" height="28" viewBox="0 0 12 28"><text x="6" y="19.7">F</text></svg>
+  <svg id="G" x="162" y="6" width="15" height="28" viewBox="0 0 15 28"><text x="7.5" y="19.7">G</text></svg>
+  <svg id="H" x="189" y="6" width="15" height="28" viewBox="0 0 15 28"><text x="7.5" y="19.7">H</text></svg>
+  <svg id="I" x="216" y="6" width="9" height="28" viewBox="0 0 9 28"><text x="4.5" y="19.7">I</text></svg>
+  <svg id="J" x="237" y="6" width="12" height="28" viewBox="0 0 12 28"><text x="6" y="19.7">J</text></svg>
+  <svg id="K" x="261" y="6" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">K</text></svg>
+  <svg id="L" x="287" y="6" width="12" height="28" viewBox="0 0 12 28"><text x="6" y="19.7">L</text></svg>
+  <svg id="M" x="311" y="6" width="17" height="28" viewBox="0 0 17 28"><text x="8.5" y="19.7">M</text></svg>
+  <svg id="N" x="8" y="42" width="15" height="28" viewBox="0 0 15 28"><text x="7.5" y="19.7">N</text></svg>
+  <svg id="O" x="35" y="42" width="15" height="28" viewBox="0 0 15 28"><text x="7.5" y="19.7">O</text></svg>
+  <svg id="P" x="62" y="42" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">P</text></svg>
+  <svg id="Q" x="88" y="42" width="15" height="28" viewBox="0 0 15 28"><text x="7.5" y="19.7">Q</text></svg>
+  <svg id="R" x="115" y="42" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">R</text></svg>
+  <svg id="S" x="141" y="42" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">S</text></svg>
+  <svg id="T" x="167" y="42" width="13" height="28" viewBox="0 0 13 28"><text x="6.5" y="19.7">T</text></svg>
+  <svg id="U" x="192" y="42" width="15" height="28" viewBox="0 0 15 28"><text x="7.5" y="19.7">U</text></svg>
+  <svg id="V" x="219" y="42" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">V</text></svg>
+  <svg id="W" x="245" y="42" width="19" height="28" viewBox="0 0 19 28"><text x="9.5" y="19.7">W</text></svg>
+  <svg id="X" x="276" y="42" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">X</text></svg>
+  <svg id="Y" x="302" y="42" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">Y</text></svg>
+  <svg id="Z" x="328" y="42" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">Z</text></svg>
+  <svg id="0" x="8" y="78" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">0</text></svg>
+  <svg id="1" x="34" y="78" width="11" height="28" viewBox="0 0 11 28"><text x="5.5" y="19.7">1</text></svg>
+  <svg id="2" x="57" y="78" width="13" height="28" viewBox="0 0 13 28"><text x="6.5" y="19.7">2</text></svg>
+  <svg id="3" x="82" y="78" width="13" height="28" viewBox="0 0 13 28"><text x="6.5" y="19.7">3</text></svg>
+  <svg id="4" x="107" y="78" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">4</text></svg>
+  <svg id="5" x="133" y="78" width="13" height="28" viewBox="0 0 13 28"><text x="6.5" y="19.7">5</text></svg>
+  <svg id="6" x="158" y="78" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">6</text></svg>
+  <svg id="7" x="184" y="78" width="12" height="28" viewBox="0 0 12 28"><text x="6" y="19.7">7</text></svg>
+  <svg id="8" x="208" y="78" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">8</text></svg>
+  <svg id="9" x="234" y="78" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">9</text></svg>
+  <svg id="\" x="260" y="78" width="9" height="28" viewBox="0 0 9 28"><text x="4.5" y="19.7">\</text></svg>
+  <svg id="/" x="281" y="78" width="9" height="28" viewBox="0 0 9 28"><text x="4.5" y="19.7">/</text></svg>
+  <svg id="." x="302" y="78" width="9" height="28" viewBox="0 0 9 28"><text x="4.5" y="19.7">.</text></svg>
+  <svg id="," x="8" y="114" width="9" height="28" viewBox="0 0 9 28"><text x="4.5" y="19.7">,</text></svg>
+  <svg id=";" x="29" y="114" width="9" height="28" viewBox="0 0 9 28"><text x="4.5" y="19.7">;</text></svg>
+  <svg id="'" x="50" y="114" width="9" height="28" viewBox="0 0 9 28"><text x="4.5" y="19.7">'</text></svg>
+  <svg id="`" x="71" y="114" width="11" height="28" viewBox="0 0 11 28"><text x="5.5" y="19.7">`</text></svg>
+  <svg id="[" x="94" y="114" width="10" height="28" viewBox="0 0 10 28"><text x="5" y="19.7">[</text></svg>
+  <svg id="]" x="116" y="114" width="10" height="28" viewBox="0 0 10 28"><text x="5" y="19.7">]</text></svg>
+  <svg id="-" x="138" y="114" width="10" height="28" viewBox="0 0 10 28"><text x="5" y="19.7">-</text></svg>
+  <svg id="=" x="160" y="114" width="13" height="28" viewBox="0 0 13 28"><text x="6.5" y="19.7">=</text></svg>
+  <svg id="↑" x="8" y="150" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M12 21V9" fill="none" stroke="#111" stroke-width="2"/><path d="M12 2.5l5 8H7Z"/></g></svg>
+  <svg id="↓" x="44" y="150" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M12 3v12" fill="none" stroke="#111" stroke-width="2"/><path d="M12 21.5l5-8H7Z"/></g></svg>
+  <svg id="←" x="80" y="150" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M21 12H9" fill="none" stroke="#111" stroke-width="2"/><path d="M2.5 12l8-5v10Z"/></g></svg>
+  <svg id="→" x="116" y="150" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M3 12h12" fill="none" stroke="#111" stroke-width="2"/><path d="M21.5 12l-8-5v10Z"/></g></svg>
+  <svg id="↵" x="152" y="150" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M20 5.5v9.2H9" fill="none" stroke="#111" stroke-width="2"/><path d="M2.5 14.7l8-5v10Z"/></g></svg>
+  <svg id="⌫" x="188" y="150" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M8.6 5H21.5v14H8.6L2.5 12ZM11.5 9l6 6M17.5 9l-6 6" fill="none" stroke="#111" stroke-width="2"/></g></svg>
+  <svg id="WASD" x="224" y="150" width="30" height="28" viewBox="0 0 30 28"><text x="15" y="12.2" font-size="14.5">W</text><text x="5.6" y="25.6" font-size="14.5">A</text><text x="15" y="25.6" font-size="14.5">S</text><text x="24.4" y="25.6" font-size="14.5">D</text></svg>
+  <svg id="↑←↓→" x="266" y="150" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M12 1.5l4 6H8ZM12 22.5l-4-6h8ZM1.5 12l6-4v8ZM22.5 12l-6-4v8Z"/></g></svg>
+  <svg id="M1" x="8" y="186" width="18" height="28" viewBox="0 0 18 28"><g transform="translate(-3 2)"><path d="M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7ZM5 10h14M12 2v8M12 4.5v4" fill="none" stroke="#111" stroke-width="2"/><path d="M12 2v8H5V9a7 7 0 0 1 7-7Z"/></g></svg>
+  <svg id="M2" x="38" y="186" width="18" height="28" viewBox="0 0 18 28"><g transform="translate(-3 2)"><path d="M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7ZM5 10h14M12 2v8M12 4.5v4" fill="none" stroke="#111" stroke-width="2"/><path d="M12 2v8h7V9a7 7 0 0 0-7-7Z"/></g></svg>
+  <svg id="M3" x="68" y="186" width="18" height="28" viewBox="0 0 18 28"><g transform="translate(-3 2)"><path d="M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7ZM5 10h14M12 2v8M12 4.5v4" fill="none" stroke="#111" stroke-width="2"/><path d="M10 4h4v5h-4Z"/></g></svg>
+  <svg id="ล้อ↑" x="98" y="186" width="26" height="28" viewBox="0 0 26 28"><g transform="translate(-4 2)"><path d="M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7ZM5 10h14M12 2v8M12 4.5v4" fill="none" stroke="#111" stroke-width="2"/><path d="M10 4h4v5h-4ZM22 11l3.5-6 3.5 6Z"/></g></svg>
+  <svg id="ล้อ↓" x="136" y="186" width="26" height="28" viewBox="0 0 26 28"><g transform="translate(-4 2)"><path d="M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7ZM5 10h14M12 2v8M12 4.5v4" fill="none" stroke="#111" stroke-width="2"/><path d="M10 4h4v5h-4ZM22 13l3.5 6 3.5-6Z"/></g></svg>
+  <svg id="เมาส์" x="174" y="186" width="34" height="28" viewBox="0 0 34 28"><g transform="translate(5 2)"><path d="M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7ZM5 10h14M12 2v8M12 4.5v4" fill="none" stroke="#111" stroke-width="2"/><path d="M2 8l-6 4 6 4ZM22 8l6 4-6 4Z"/></g></svg>
+  <svg id="เมาส์↕" x="220" y="186" width="26" height="28" viewBox="0 0 26 28"><g transform="translate(-4 2)"><path d="M12 2a7 7 0 0 1 7 7v6a7 7 0 0 1-14 0V9a7 7 0 0 1 7-7ZM5 10h14M12 2v8M12 4.5v4" fill="none" stroke="#111" stroke-width="2"/><path d="M22 10l3.5-6 3.5 6ZM22 14l3.5 6 3.5-6Z"/></g></svg>
+  <svg id="Space" x="8" y="222" width="46" height="28" viewBox="0 0 46 28"><text x="23" y="19.7" textLength="42.0" lengthAdjust="spacingAndGlyphs">Space</text></svg>
+  <svg id="Shift" x="66" y="222" width="41" height="28" viewBox="0 0 41 28"><text x="20.5" y="19.7" textLength="36.6" lengthAdjust="spacingAndGlyphs">Shift</text></svg>
+  <svg id="Ctrl" x="119" y="222" width="33" height="28" viewBox="0 0 33 28"><text x="16.5" y="19.7" textLength="28.9" lengthAdjust="spacingAndGlyphs">Ctrl</text></svg>
+  <svg id="Alt" x="164" y="222" width="26" height="28" viewBox="0 0 26 28"><text x="13" y="19.7" textLength="22.1" lengthAdjust="spacingAndGlyphs">Alt</text></svg>
+  <svg id="Tab" x="202" y="222" width="32" height="28" viewBox="0 0 32 28"><text x="16" y="19.7" textLength="28.0" lengthAdjust="spacingAndGlyphs">Tab</text></svg>
+  <svg id="Caps" x="246" y="222" width="42" height="28" viewBox="0 0 42 28"><text x="21" y="19.7" textLength="37.8" lengthAdjust="spacingAndGlyphs">Caps</text></svg>
+  <svg id="PgUp" x="8" y="258" width="43" height="28" viewBox="0 0 43 28"><text x="21.5" y="19.7" textLength="39.0" lengthAdjust="spacingAndGlyphs">PgUp</text></svg>
+  <svg id="PgDn" x="63" y="258" width="43" height="28" viewBox="0 0 43 28"><text x="21.5" y="19.7" textLength="38.8" lengthAdjust="spacingAndGlyphs">PgDn</text></svg>
+  <svg id="Home" x="118" y="258" width="45" height="28" viewBox="0 0 45 28"><text x="22.5" y="19.7" textLength="40.9" lengthAdjust="spacingAndGlyphs">Home</text></svg>
+  <svg id="End" x="175" y="258" width="34" height="28" viewBox="0 0 34 28"><text x="17" y="19.7" textLength="29.5" lengthAdjust="spacingAndGlyphs">End</text></svg>
+  <svg id="M4" x="221" y="258" width="29" height="28" viewBox="0 0 29 28"><text x="14.5" y="19.7" textLength="24.9" lengthAdjust="spacingAndGlyphs">M4</text></svg>
+  <svg id="M5" x="262" y="258" width="28" height="28" viewBox="0 0 28 28"><text x="14" y="19.7" textLength="24.5" lengthAdjust="spacingAndGlyphs">M5</text></svg>
+  <svg id="F1" x="8" y="294" width="21" height="28" viewBox="0 0 21 28"><text x="10.5" y="19.7" textLength="17.1" lengthAdjust="spacingAndGlyphs">F1</text></svg>
+  <svg id="F2" x="41" y="294" width="23" height="28" viewBox="0 0 23 28"><text x="11.5" y="19.7" textLength="19.1" lengthAdjust="spacingAndGlyphs">F2</text></svg>
+  <svg id="F3" x="76" y="294" width="24" height="28" viewBox="0 0 24 28"><text x="12" y="19.7" textLength="19.6" lengthAdjust="spacingAndGlyphs">F3</text></svg>
+  <svg id="F4" x="112" y="294" width="24" height="28" viewBox="0 0 24 28"><text x="12" y="19.7" textLength="19.8" lengthAdjust="spacingAndGlyphs">F4</text></svg>
+  <svg id="F5" x="148" y="294" width="24" height="28" viewBox="0 0 24 28"><text x="12" y="19.7" textLength="19.6" lengthAdjust="spacingAndGlyphs">F5</text></svg>
+  <svg id="F6" x="184" y="294" width="24" height="28" viewBox="0 0 24 28"><text x="12" y="19.7" textLength="19.6" lengthAdjust="spacingAndGlyphs">F6</text></svg>
+  <svg id="F7" x="220" y="294" width="23" height="28" viewBox="0 0 23 28"><text x="11.5" y="19.7" textLength="18.6" lengthAdjust="spacingAndGlyphs">F7</text></svg>
+  <svg id="F8" x="255" y="294" width="24" height="28" viewBox="0 0 24 28"><text x="12" y="19.7" textLength="19.9" lengthAdjust="spacingAndGlyphs">F8</text></svg>
+  <svg id="F9" x="291" y="294" width="24" height="28" viewBox="0 0 24 28"><text x="12" y="19.7" textLength="19.9" lengthAdjust="spacingAndGlyphs">F9</text></svg>
+  <svg id="F10" x="327" y="294" width="32" height="28" viewBox="0 0 32 28"><text x="16" y="19.7" textLength="27.8" lengthAdjust="spacingAndGlyphs">F10</text></svg>
+  <svg id="F11" x="371" y="294" width="29" height="28" viewBox="0 0 29 28"><text x="14.5" y="19.7" textLength="25.0" lengthAdjust="spacingAndGlyphs">F11</text></svg>
+  <svg id="F12" x="412" y="294" width="31" height="28" viewBox="0 0 31 28"><text x="15.5" y="19.7" textLength="27.1" lengthAdjust="spacingAndGlyphs">F12</text></svg>
+  <svg id="Num 0" x="8" y="330" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.4" lengthAdjust="spacingAndGlyphs">Num 0</text></svg>
+  <svg id="Num 1" x="67" y="330" width="46" height="28" viewBox="0 0 46 28"><text x="23" y="19.7" textLength="42.0" lengthAdjust="spacingAndGlyphs">Num 1</text></svg>
+  <svg id="Num 2" x="125" y="330" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.0" lengthAdjust="spacingAndGlyphs">Num 2</text></svg>
+  <svg id="Num 3" x="184" y="330" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.2" lengthAdjust="spacingAndGlyphs">Num 3</text></svg>
+  <svg id="Num 4" x="243" y="330" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.4" lengthAdjust="spacingAndGlyphs">Num 4</text></svg>
+  <svg id="Num 5" x="8" y="366" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.2" lengthAdjust="spacingAndGlyphs">Num 5</text></svg>
+  <svg id="Num 6" x="67" y="366" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.4" lengthAdjust="spacingAndGlyphs">Num 6</text></svg>
+  <svg id="Num 7" x="126" y="366" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="42.8" lengthAdjust="spacingAndGlyphs">Num 7</text></svg>
+  <svg id="Num 8" x="185" y="366" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.5" lengthAdjust="spacingAndGlyphs">Num 8</text></svg>
+  <svg id="Num 9" x="244" y="366" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.4" lengthAdjust="spacingAndGlyphs">Num 9</text></svg>
+  <svg id="Insert" x="8" y="402" width="27" height="28" viewBox="0 0 27 28"><text x="13.5" y="19.7" textLength="23.3" lengthAdjust="spacingAndGlyphs">Ins</text></svg>
+  <svg id="Delete" x="47" y="402" width="29" height="28" viewBox="0 0 29 28"><text x="14.5" y="19.7" textLength="25.4" lengthAdjust="spacingAndGlyphs">Del</text></svg>
+  <svg id="Num Add" x="88" y="402" width="47" height="28" viewBox="0 0 47 28"><text x="23.5" y="19.7" textLength="43.2" lengthAdjust="spacingAndGlyphs">Num +</text></svg>
+  <svg id="Num Subtract" x="147" y="402" width="46" height="28" viewBox="0 0 46 28"><text x="23" y="19.7" textLength="41.8" lengthAdjust="spacingAndGlyphs">Num -</text></svg>
+  <svg id="Num Multiply" x="205" y="402" width="46" height="28" viewBox="0 0 46 28"><text x="23" y="19.7" textLength="41.8" lengthAdjust="spacingAndGlyphs">Num *</text></svg>
+  <svg id="Num Divide" x="263" y="402" width="45" height="28" viewBox="0 0 45 28"><text x="22.5" y="19.7" textLength="40.6" lengthAdjust="spacingAndGlyphs">Num /</text></svg>
+  <svg id="Num Decimal" x="320" y="402" width="45" height="28" viewBox="0 0 45 28"><text x="22.5" y="19.7" textLength="40.7" lengthAdjust="spacingAndGlyphs">Num .</text></svg>
+  <svg id="NumLock" x="8" y="438" width="49" height="28" viewBox="0 0 49 28"><text x="24.5" y="19.7" textLength="45.4" lengthAdjust="spacingAndGlyphs">NumLk</text></svg>
+  <svg id="ScrollLock" x="69" y="438" width="44" height="28" viewBox="0 0 44 28"><text x="22" y="19.7" textLength="40.4" lengthAdjust="spacingAndGlyphs">ScrLk</text></svg>
+  <svg id="PrintScreen" x="125" y="438" width="44" height="28" viewBox="0 0 44 28"><text x="22" y="19.7" textLength="39.6" lengthAdjust="spacingAndGlyphs">PrtSc</text></svg>
+  <svg id="Pause" x="181" y="438" width="46" height="28" viewBox="0 0 46 28"><text x="23" y="19.7" textLength="41.5" lengthAdjust="spacingAndGlyphs">Pause</text></svg>
+  <svg id="ContextMenu" x="239" y="438" width="44" height="28" viewBox="0 0 44 28"><text x="22" y="19.7" textLength="39.5" lengthAdjust="spacingAndGlyphs">Menu</text></svg>
+  <svg id="IntlBackslash" x="295" y="438" width="29" height="28" viewBox="0 0 29 28"><text x="14.5" y="19.7" textLength="24.7" lengthAdjust="spacingAndGlyphs">&lt; &gt;</text></svg>
+  <svg id="Num Enter" x="336" y="438" width="50" height="28" viewBox="0 0 50 28"><text x="25" y="19.7" textLength="45.6" lengthAdjust="spacingAndGlyphs">Num ↵</text></svg>
+</svg>

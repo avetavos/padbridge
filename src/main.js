@@ -12,6 +12,7 @@ const PLAY_PARTITION = 'persist:xbox';
 const SETTINGS_FILE = path.join(__dirname, 'settings', 'index.html');
 const SETTINGS_URL = pathToFileURL(SETTINGS_FILE).href;
 const DRAWING = fs.readFileSync(path.join(__dirname, 'controller.svg'), 'utf8');
+const KEY_PICTURES = fs.readFileSync(path.join(__dirname, 'keys.svg'), 'utf8');
 const PRELOAD = path.join(__dirname, 'preload.js');
 // Hosts that may load inside the play window; anything else opens in the normal browser.
 const ALLOWED_HOSTS = ['xbox.com', 'live.com', 'microsoft.com', 'microsoftonline.com', 'xboxlive.com'];
@@ -161,6 +162,7 @@ ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
 ipcMain.on('overlay:get', (e) => {
   e.returnValue = { keys: KEY_NAMES, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse };
 });
+ipcMain.on('keys:get', (e) => { e.returnValue = KEY_PICTURES; });
 ipcMain.on('input:captured', (e, on) => {
   if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) setCaptured(on === true);
 });
