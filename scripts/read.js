@@ -130,7 +130,8 @@ async function bench(versions, files) {
           run.read.push(performance.now() - start);
           frame.close();
           if (placed) run.placed.push(placed);
-          run.found = Math.max(run.found, marks.length);
+          // At the start of a turn the moving button is suddenly elsewhere, and still known where it was.
+          if (end - performance.now() < 1200) run.found = Math.max(run.found, marks.length);
           run.followed += marks.some(({ button }) => button === 'Y');
         }
       }
