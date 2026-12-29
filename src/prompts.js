@@ -5,7 +5,8 @@
  * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held,
  * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
  * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
- * down, `down`, it can only be told by that. For pictures at 720p. Self-contained: it also runs in a worker.
+ * down, `down`, it can only be told by that, or by being in a line of text: `along`, how far it may be to
+ * either side. For pictures at 720p. Self-contained: it also runs in a worker.
  */
 function createMatcher() {
   // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
@@ -118,7 +119,7 @@ function createMatcher() {
     }
 
     const grid = new Float32Array(64);
-    function classify(x, y, size) {
+    function classify(x, y, size, only) {
       let sum = 0, squares = 0;
       for (let i = 0; i < grid.length; i++) {
         const value = sample(x + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18);
@@ -138,19 +139,20 @@ function createMatcher() {
           button = mask.button;
         }
       }
-      // An upright line can resemble an L, and the lines of the menu button are thin.
-      if (score < ({ L: 0.93, MENU: 0.78 }[button] ?? 0.87)) return;
+      // An upright line can resemble an L, and the lines of the menu button are thin. Where the same button just
+      // was, 0.8 will do: of 16,000 places without one, 4 at most come to that.
+      if (score < ({ L: 0.93, MENU: 0.78 }[button] ?? (only ? 0.8 : 0.87)) || (only && button !== only)) return;
       add({ button, x, y, size, wide: size, score });
     }
 
-    function isDisc(x, y, size) {
+    function isDisc(x, y, size, known) {
       let lo = 255, hi = 0, light = 0;
       for (const [dx, dy] of ring) {
         const value = gray(Math.round(x + dx * size * 0.39), Math.round(y + dy * size * 0.39));
         lo = Math.min(lo, value);
         hi = Math.max(hi, value);
         if (lo < 43 || hi - lo > hi * 0.42) return false;
-        if (value - gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56)) <= 20 && ++light > 4) return false;
+        if (!known && value - gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56)) <= 20 && ++light > 4) return false;
       }
       return true;
     }
@@ -261,16 +263,28 @@ function createMatcher() {
         }
       }
     }
-    // While one of the others is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow
-    // is all white. That is too little to go by anywhere but where the button just was.
-    for (const { button, x, y, size, wide } of known) {
+    // While a button is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow is all
+    // white. That is too little to go by anywhere but where the button just was.
+    for (const { button, x, y, size, wide, along } of known) {
       const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
-      if (!drawing || Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || Math.hypot(m.x - x, m.y - y) < 12)) continue;
+      if (Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || (!along && Math.hypot(m.x - x, m.y - y) < 12))) continue;
+      if (!drawing) {                                         // a disc of 14 or so, told by its letter
+        for (let small = 14; small < 17; small++) {
+          for (let v = Math.round(y) - 12; v <= y + 12; v++) for (let u = Math.round(x) - 12; u <= x + 12; u++) if (isDisc(u, v, small, true)) classify(u, v, small, button);
+        }
+        continue;
+      }
       const left = x - drawing.x * 0.86, top = y - drawing.y * 0.86;
-      let best = closer(drawing, drawing.down, left, top, none, [0.86], 2, 6);
+      let best = none;
+      if (along) {
+        for (let dx = Math.max(-along, room - x); dx <= Math.min(along, width - 1 - x - room); dx += 2) {
+          const at = closer(drawing, drawing.down, left, top, { ...none, dx }, [0.86], 1, 0);
+          if (at.score > best.score) best = at;
+        }
+      } else best = closer(drawing, drawing.down, left, top, none, [0.86], 2, 6);
       best = closer(drawing, drawing.down, left, top, best, [0.84, 0.88, 0.92], 1);
       best = closer(drawing, drawing.down, left, top, best, [best.scale], 0.5);
-      if (best.score < 0.65) continue;
+      if (best.score < (along ? 0.8 : 0.65)) continue;        // in 3,300 pictures 0.86 or more, and 0.77 at most for anything else
       matches.push({ button, x: left + best.dx + drawing.x * best.scale, y: top + best.dy + drawing.y * best.scale, size, wide, down: true });
     }
     return matches.map(({ score, ...match }) => ({ ...match, dim: greyed(match), ...hold(match) }));

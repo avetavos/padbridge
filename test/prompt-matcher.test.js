@@ -85,6 +85,31 @@ test('tells a button to hold from one to press', () => {
   assert.deepEqual(see(word(false, false)), ['A', false, false], 'press');
 });
 
+test('a disc that is down, small and pale, is still told where it was', () => {
+  const W = 80, H = 60;
+  /** A disc of 14.4 around 40, 30, with letters of 165 on 252. */
+  const picture = (letter, behind, known) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = (x + dx - 40) * 18 / 14.4, v = (y + dy - 30) * 18 / 14.4;
+        sum += letter && Math.hypot(u, v) < 9 ? (Math.abs(u) < 4 && Math.abs(v) < 4 && strokes[letter](u, v) ? 165 : 252) : behind(x, y);
+      }
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    return matchPrompts(rgba, W, H, known).map(({ button, x, y }) => [button, Math.hypot(x - 40, y - 30) <= 1.5]);
+  };
+  for (const behind of [() => 60, () => 245, (x) => (x > 40 ? 250 : 90)]) {
+    for (const button of ['A', 'B', 'X', 'Y']) {
+      const known = [{ button, x: 46, y: 25, size: 18, wide: 18 }];
+      assert.deepEqual(picture(button, behind, known), [[button, true]], `${button} on ${behind}`);
+      assert.deepEqual(picture(undefined, behind, known), [], 'gone');
+    }
+    assert.deepEqual(picture('O', behind, [{ button: 'A', x: 46, y: 25, size: 18, wide: 18 }]), [], 'something else');
+  }
+});
+
 test('finds the arrow that is meant, and the triggers', () => {
   const W = 100, H = 60;
   /** `ink(x, y)`: brightness around the middle, or undefined for what is behind. */
@@ -95,9 +120,9 @@ test('finds the arrow that is meant, and the triggers', () => {
   };
   const inside = (x, y, r) => (Math.abs(x) <= 2 + r && Math.abs(y) <= 8 + r) || (Math.abs(y) <= 2 + r && Math.abs(x) <= 8 + r);
   const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2 };
-  // LT: a block with its bottom right corner cut round, and thin letters.
+  // LT: a block with its bottom right corner cut round, and letters with stems of two pixels.
   const block = (x, y, r) => Math.abs(x + 0.5) <= 7.5 + r && Math.abs(y) <= 8 + r && !(x > 2 && y > 2 && Math.hypot(x - 2, y - 2) > 6.5 + r);
-  const letters = (x, y) => (x === -5 && y >= -4 && y <= 3) || (y === 3 && x >= -5 && x <= -2) || (y === -4 && x >= 0 && x <= 5) || ((x === 2 || x === 3) && y >= -4 && y <= 3);
+  const letters = (x, y) => ((x === -5 || x === -4) && y >= -4 && y <= 3) || (y === 3 && x >= -5 && x <= -2) || (y === -4 && x >= 0 && x <= 5) || ((x === 2 || x === 3) && y >= -4 && y <= 3);
   for (const behind of [40, 90, 170]) {
     for (const [name, on] of Object.entries(lit)) {
       const hits = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) ? 8 : undefined), behind);
@@ -109,7 +134,7 @@ test('finds the arrow that is meant, and the triggers', () => {
     assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
     assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
     // While it is down the game draws it at 86%, without the outline, with pale letters, and an arrow all white.
-    const small = (ink) => (x, y) => ink(Math.round(x / 0.86), Math.round(y / 0.86));
+    const small = (ink, by = 0.86) => (x, y) => [-0.25, 0.25].flatMap((u) => [-0.25, 0.25].map((v) => ink(Math.round((x + u) / by), Math.round((y + v) / by)) ?? behind)).reduce((a, b) => a + b) / 4;
     for (const [button, ink] of [['LT', (x, y) => (block(x, y, 0) ? (letters(x, y) ? 165 : 250) : undefined)], ['UP', (x, y) => (inside(x, y, 0) ? 250 : undefined)]]) {
       const known = [{ button, x: 47, y: 34, size: 17, wide: 17 }];
       assert.deepEqual(picture(small(ink), behind), [], 'too little to go by');
@@ -118,6 +143,13 @@ test('finds the arrow that is meant, and the triggers', () => {
       assert.ok(Math.hypot(hit.x - 50, hit.y - 30) <= 1.5, `${button} at ${hit.x}, ${hit.y}`);
       assert.deepEqual(picture(() => undefined, behind, known), [], 'gone');
       assert.deepEqual(picture((x) => (x > 0 ? 250 : undefined), behind, known), [], 'something else that is bright');
+      // In a line of text it can be anywhere, and is a little larger.
+      const line = [{ ...known[0], x: 75, y: 30, along: 200 }];
+      const [there, ...others] = picture(small(ink, 0.92), behind, line);
+      assert.deepEqual([there?.button, there?.down, others.length], [button, true, 0], `${button} in a line, on ${behind}`);
+      assert.ok(Math.hypot(there.x - 50, there.y - 30) <= 1.5, `${button} in a line, at ${there.x}, ${there.y}`);
+      assert.deepEqual(picture(() => undefined, behind, line), [], 'a line without');
+      assert.deepEqual(picture((x, y) => (Math.abs(y) < 7 && (x + 50) % 9 < 3 ? 250 : undefined), behind, line), [], 'letters');
     }
   }
 });
