@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { execFileSync } = require('node:child_process');
-const { existsSync, readFileSync, readdirSync } = require('node:fs');
+const { existsSync, readFileSync, readdirSync, statSync } = require('node:fs');
 const path = require('node:path');
 
 const root = path.join(__dirname, '..');
@@ -25,7 +25,7 @@ test('the docs speak of files, functions and commands that exist', () => {
 
 test('nothing private is in the repo: pictures of the game, places on a computer, addresses', (t) => {
   let files;
-  try { files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter((file) => existsSync(path.join(root, file))); }
+  try { files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter((file) => statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()); }
   catch { t.skip('not a git checkout'); return; }
   assert.deepEqual(files.filter((file) => /\.(png|jpe?g|webp|gif|heic|mp4|mov|webm|raw|bin)$/i.test(file)), ['build/icon.png']);
   for (const file of files.filter((name) => !/\.png$|^package-lock\.json$/.test(name))) {
