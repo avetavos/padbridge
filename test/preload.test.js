@@ -488,6 +488,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.equal(drive.tap.B, 'H', 'a short press of X would not be one: it ducks');
   assert.deepEqual([foot.A, foot.DOWN, foot.R, foot.L], ['Space', 'Z', 'เมาส์', 'WASD'], 'for the pages that tell how to play');
   assert.deepEqual([drive.RT, drive.LT, drive.RB, drive.L, fly.X, fly.L], ['W', 'S', 'M1', 'AD', 'A', '↑←↓→']);
+  assert.deepEqual([foot.LS_DOWN, drive.LS_DOWN, fly.LS_DOWN], ['S', 'Ctrl', '↓'], 'one way of the stick has a key of its own, also one with a long name');
   assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', '←', undefined, '→', undefined], 'holding and pressing are two commands, or one key does both');
   p.down('F3');
   p.down('F1');
@@ -509,9 +510,13 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   const profile = sanitize().profiles.gta6;
   profile.keys.foot.RELOAD = ['KeyL'];
   profile.keys.foot.CROUCH = profile.keys.foot.CANCEL = [];
+  profile.keys.fly.PITCH_UP = ['ControlLeft', 'Numpad5'];
   p.setProfile(profile);
   assert.equal(p.prompts.labels.X, 'L');
   assert.equal(p.prompts.labels.B, undefined);
+  p.down('F3');
+  assert.deepEqual([p.prompts.labels.game.fly.LS_DOWN, p.prompts.labels.game.fly.L], ['Ctrl', '↑←→'], 'to take off: the key is on the stick with the arrow down, and stays out of the label of the whole stick');
+  p.down('F3');
   p.down('F8');
   assert.equal(p.prompts.mode, null);
 });

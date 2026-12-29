@@ -154,6 +154,36 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
+test('tells the left stick pushed down, an L with an arrow under it, from the whole stick', () => {
+  const W = 100, H = 60;
+  /** A white disc of 20 at `cx`, 30 with a dark edge around it. `ink(u, v)`: where it is black, from its middle. */
+  const picture = (ink, behind, known, cx = 50) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = x + dx - cx, v = y + dy - 30, far = Math.hypot(u, v);
+        sum += far < 9.9 ? (ink(u, v) ? 5 : 252) : far < 11.5 ? 20 : behind;
+      }
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    return matchPrompts(rgba, W, H, known).map(({ button, x, y }) => [button, Math.hypot(x - cx, y - 30) <= 1.5]);
+  };
+  const letter = (u, v) => (Math.abs(u + 1.6) < 0.8 && v > -4.3 && v < 4.6) || (u > -2.4 && u < 3.1 && v > 3.3 && v < 4.6);
+  const arrow = (u, v) => v > 5.7 && v < 8.9 && Math.abs(u - 0.45) < (8.9 - v) * 0.8;
+  for (const behind of [30, 90, 170]) {
+    assert.deepEqual(picture((u, v) => letter(u, v) || arrow(u, v), behind), [['LS_DOWN', true]], `on ${behind}`);
+    for (const [what, ink] of [['no arrow', letter], ['an arrow up', (u, v) => letter(u, v) || arrow(u, -v)], ['nothing', () => false]]) {
+      assert.ok(picture(ink, behind).every(([button]) => button !== 'LS_DOWN'), `${what}, on ${behind}`);
+    }
+    // It has not been seen down. And where it just was, the little that is asked of a button that is down would
+    // make it of the next button that comes up close by.
+    const known = [{ button: 'LS_DOWN', x: 50, y: 30, size: 21, wide: 22 }];
+    assert.deepEqual(picture((u, v) => letter(u, v) || arrow(u, v), behind, known), [['LS_DOWN', true]], `still there, on ${behind}`);
+    assert.deepEqual(picture((u, v) => Math.abs(u) < 4.4 && Math.abs(v) < 4.4 && strokes.B(u / 1.1, v / 1.1), behind, known, 63), [['B', true]], `B next to where it was, on ${behind}`);
+  }
+});
+
 test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
   // Only what the labels need of a page: what is in the box, and where.
   let made = 0, box;

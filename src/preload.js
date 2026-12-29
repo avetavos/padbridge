@@ -1339,14 +1339,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     const labelsOf = (from) => {
-      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set();
+      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       for (const [code, [layer, command]] of keys) {
         const name = pictureOf(code);
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[command.hold ?? [], hold], [command.tap ?? [], tap]]) {
-          // The keys of the whole stick, L, go together on one label.
-          if (!button || more.length || (button.startsWith('LS_') && name.length > 1)) continue;
+          if (!button || more.length) continue;
+          // The keys of the whole stick, L, go together on one label, a letter each. One with a long name is only for
+          // the stick with an arrow, which the game shows for one way of it: pull back to take off.
+          if (button.startsWith('LS_') && name.length > 1) { long[button] ??= name; continue; }
           const mark = command.first ? 'first' : button;
           if ((owner[mark] ??= layer) !== layer || into[mark]) continue;
           into[mark] = name;
@@ -1357,6 +1359,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       for (const button of both) delete tap[button];
       const labels = { ...tap, ...hold, tap };
       if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
+      for (const way in long) labels[way] ??= long[way];
       // The right stick is the mouse, except where that moves something else.
       if (['foot', 'drive', 'fly'].includes(from.at(-1))) Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });
       return labels;

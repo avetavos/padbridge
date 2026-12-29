@@ -2,7 +2,8 @@
 
 /**
  * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
- * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held,
+ * its press, RY the right stick with arrows up and down, LS_DOWN the left stick with an arrow under its L:
+ * pull it back. The game puts a ring around a button to be held,
  * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
  * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
  * down, `down`, it can only be told by that, or by being in a line of text: `along`, how far it may be to
@@ -78,6 +79,13 @@ function createMatcher() {
       '..#####......######..', '-######.-..--.#####.-', '-######.-###--######-', '.######.-.#.--######-', '.######.-----.######-', '.######.-..-.#######-',
       '-######.-##--#######-', '-######.-##.-.#####.-', '-.#####..###..#####..', '.-################.-.', '...####.----.#####-..', '..-.####.---.####.-..',
       '...-.####...###.-....', '.....-..#####..-.....', '.......--...--.......',
+    ],
+    // Only the L, the arrow under it and what is lit around them. With all of the disc, any disc would fit.
+    LS_DOWN: [
+      '......................', '......................', '.........####.........', '......................', '........####..........', '........####..........',
+      '......................', '.......#.-.#..........', '.......#.-.#..........', '-.##...#.-.#......##..', '-.##...#.-.#......##..', '-.##...#.-.#......##..',
+      '-.##...#.-.#..........', '.......#.-............', '......................', '........######........', '......##.----.##......', '.......##.--.##.......',
+      '........##..##........', '......................', '......................',
     ],
     UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'),
   };
@@ -198,8 +206,9 @@ function createMatcher() {
         best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5);
         const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5);
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
-        // The whole stick, R, is not unlike the one with arrows. And buttons have no colour, unlike a small square on a map.
-        if (score < (button === 'RY' ? 0.9 : 0.77) || tint(middle) > 40) continue;
+        // The whole stick, R, is not unlike the one with arrows. The stick pulled back is 0.99 in a recording, L without
+        // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
+        if (score < ({ RY: 0.9, LS_DOWN: 0.94 }[button] ?? 0.77) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
@@ -266,6 +275,8 @@ function createMatcher() {
     // While a button is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow is all
     // white. That is too little to go by anywhere but where the button just was.
     for (const { button, x, y, size, wide, along } of known) {
+      // The stick pulled back has not been seen down, and so little is drawn of it that a B close by would do.
+      if (button === 'LS_DOWN') continue;
       const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
       if (Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || (!along && Math.hypot(m.x - x, m.y - y) < 12))) continue;
       if (!drawing) {                                         // a disc of 14 or so, told by its letter
