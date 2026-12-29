@@ -213,15 +213,17 @@ test('starting out with the cinematic camera on', async () => {
   game.wait(3000);
   assert.equal(game.keys(), 'vehicle');
 });
-test('something that is not quite a card has to come with the time, and stay', async () => {
+test('something that is not quite a card is not one, also while the time shows', async () => {
   const { world, game } = await play({ destination: true });
   const see = (ms, seen) => { for (let t = 0; t < ms; t += 50) { world.advance(50); world.api.saw({ ui: null, map: true, clock: false, card: false, panel: true, air: false, bars: false, blank: false, ...seen }); } };
   see(5000);
   assert.equal(game.keys(), 'foot', 'a lit window in the dark');
-  see(200, { clock: true });
+  // The app's own question brings up the time for four seconds. What is behind the map meanwhile proves nothing.
+  see(600, { clock: true });
+  assert.equal(game.keys(), 'foot', 'someone in the light of a barn, just as the time is up');
+  see(600, { clock: true, panel: false });
+  see(3000, { panel: false });
   assert.equal(game.keys(), 'foot');
-  see(400, { clock: true });
-  assert.equal(game.keys(), 'vehicle');
 });
 test('N lets the car drive itself, also when its engine is not running yet', async () => {
   const { game } = await play({ place: 'car' });

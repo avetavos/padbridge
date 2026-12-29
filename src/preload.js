@@ -193,7 +193,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity, emptyFrom: undefined, fightAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity, emptyFrom: undefined, fightAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -284,13 +284,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const there = map ? now - sight.mapFrom : 0;
     const gone = now - sight.mapAt;
     const sinceDoor = now - used.door;
-    // Something that is not quite a card, but comes with the time and stays, is one too.
-    if (panel && clock) sight.panelAt ??= now; else sight.panelAt = null;
-    const named = card || (sight.panelAt !== null && now - sight.panelAt > 250);
-    // In the cinematic camera the time comes without the card, also in a vehicle.
+    // In the cinematic camera the time comes without the card, also in a vehicle. Something like a card, `panel`,
+    // is no card: in a dark barn it was someone in the light, as the time came up. But the time is not alone then.
     if (!clock || card || panel || bars) sight.alone = null; else sight.alone ??= now;
-    sight.paired = clock && (named || sight.paired);
-    sight.label = clock || named;
+    sight.paired = clock && (card || sight.paired);
+    sight.label = clock || card;
     if (air) { sight.airAt = now; sight.airFrom ??= now; } else sight.airFrom = null;
     if (byHand) return;
 
@@ -304,12 +302,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // press of a button. One that stays was turned on by the player, which only works in a vehicle.
     if (sight.fresh && bars) { if (sight.touched !== null && now - sight.touched > 1500) settle('drive', 'bars', false); return; }
     // Reading the name of an aircraft twice is as good as seeing its scale.
-    const name = place === 'drive' && named ? wordsAt(now) : null;
+    const name = place === 'drive' && card ? wordsAt(now) : null;
     const again = name?.aircraft && craft?.vehicle === name.vehicle && name.sampled > craft.sampled && name.sampled - craft.sampled <= 1200;
     if (!again) craft = name;
     else { settle('fly', 'aircraft'); return; }
     // An aircraft adds a scale to the map. So does a parachute, but that comes without a card.
-    if (named) { settle(air || place === 'fly' || left === 'fly' ? 'fly' : 'drive', 'card'); return; }
+    if (card) { settle(air || place === 'fly' || left === 'fly' ? 'fly' : 'drive', 'card'); return; }
     if (place === 'drive' && air && now - sight.airFrom > 120) { settle('fly', 'scale'); return; }
     // The two fade out in any order, so a time that came with a card has to be alone for longer.
     if (sight.alone && now - sight.alone > (sight.paired ? 700 : place === 'foot' || !sure ? 200 : 1500)) { settle('foot', 'clock'); return; }
