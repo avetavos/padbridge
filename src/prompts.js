@@ -397,10 +397,12 @@ function createLabels(file) {
       if (!name) continue;
       // The edge goes over the ring, which is 28 wide whatever the button.
       const edge = ring ? Math.round(3.5 * unit) : 0;
-      const height = Math.max(17, Math.round((ring ? Math.max(22, size + 4) : size + 4) * unit));
-      const least = Math.max(height, ring ? 0 : Math.round((wide + 4) * sx * w / 1280));
+      // LB and RB are wide enough for a key as they are, and can have the name of an item right beside them.
+      const flat = wide > size * 1.5, room = flat ? 0 : 4;
+      const height = Math.max(17, Math.round((ring ? Math.max(22, size + 4) : size + room) * unit));
+      const least = Math.max(height, ring ? 0 : Math.round((wide + room) * sx * w / 1280));
       // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
-      const width = Math.round(Math.max(least, Math.min(least * 1.2, (picture(name)?.shape ?? 9) * height)));
+      const width = Math.round(Math.max(least, Math.min(least * (flat && !ring ? 1 : 1.2), (picture(name)?.shape ?? 9) * height)));
       const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
       const top = Math.round(y0 + (y + 0.5) * unit - height / 2);
       next.push({ name, button, left, top, width, height, edge, held, dim, low });
