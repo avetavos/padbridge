@@ -34,7 +34,7 @@ const APP_ACTIONS = [
   { id: 'LAYER', label: 'สลับเดินเท้า / ยานพาหนะ', group: 'app' },
   { id: 'FLY', label: 'สลับโหมดบิน', group: 'app' },
   { id: 'CALIBRATE', label: 'วัดความเร็วกล้อง', group: 'app' },
-  { id: 'STATS', label: 'แสดง / ซ่อน ping', group: 'app' },
+  { id: 'STATS', label: 'แสดง / ซ่อน ping และสถานะเกม', group: 'app' },
   { id: 'OVERLAY', label: 'แสดง / ซ่อนผังปุ่ม', group: 'app' },
   { id: 'FOOT', label: 'กลับสู่โหมดเดินเท้า', group: 'app' },
   { id: 'PROMPTS', label: 'ป้ายปุ่ม PC บนภาพ / แถบเทียบปุ่ม / ปิด', group: 'app' },
@@ -81,7 +81,8 @@ const wheelSlot = (id, label, ...direction) => ({
 // deadzone..fps describe how the game turns the camera, measured with Look Sensitivity 14, Response
 // Curve Standard and right deadzone 0. In-game calibration replaces them with the player's own.
 const MOUSE = {
-  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false,
+  driveScale: 1, flyScale: 1, hudOCR: false,
+  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false, autoBreakIn: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 140, verticalTurn: 1, fps: 30, calibrated: false,
 };
 
@@ -130,6 +131,7 @@ const PRESET = {
 };
 
 const LIMITS = {
+  driveScale: [0.25, 3], flyScale: [0.25, 3],
   dpi: [100, 12800], cm360: [8, 100], vertical: [0.3, 3], adsScale: [0.2, 2], smoothing: [0, 0.8],
   deadzone: [0, 0.5], maxTurn: [40, 1500], curve: [0.5, 4], adsTurn: [10, 1500], verticalTurn: [0.2, 3], fps: [20, 120],
 };
@@ -215,7 +217,7 @@ function sanitizeProfile(input) {
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
-  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
+  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'autoBreakIn', 'hudOCR']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   return { name, rev, radial, extras, app, foot: layer('foot'), drive: layer('drive'), fly: layer('fly'), mouse };
 }

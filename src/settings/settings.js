@@ -325,6 +325,8 @@ async function main() {
   ({ config, ...meta } = await api.init());
   if (meta.nativeMouse) $('#nativeMouse').hidden = false;
   else $('#nativeMouse').remove();
+  if (meta.nativeOCR) $('#hudOCR').hidden = false;
+  else $('#hudOCR').remove();
   mouseInputs = document.querySelectorAll('[data-m]');
 
   $('.pad').innerHTML = meta.drawing;

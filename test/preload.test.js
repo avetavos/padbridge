@@ -48,7 +48,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
   };
   let prompts;
   runInNewContext(preload, {
-    updatePadPrompts(mode, labels) { prompts = { mode, labels }; },
+    updatePadPrompts(mode, labels, autoBreakIn, watchMenu) { prompts = { mode, labels, autoBreakIn, watchMenu }; },
     require: () => ({ contextBridge, ipcRenderer }),
     location: tester ? { protocol: 'file:' } : { protocol: 'https:', hostname: 'www.xbox.com' },
     window, document, navigator, Navigator, Gamepad: class {}, HTMLElement: class {},
@@ -383,6 +383,42 @@ test('GTA VI shows the menu layer and resumes movement on the first WASD press',
   assert.equal(p.poll()[0].buttons[7].pressed, false);
 });
 
+test('F6 distinguishes control bindings from estimated game state and the source of a decision', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  const box = p.elements.div;
+  p.down('F6');
+  assert.match(box.textContent, /UNKNOWN/);
+  await p.poll()[0].vibrationActuator.playEffect('dual-rumble', { duration: 20, strongMagnitude: 0.5 });
+  p.down('KeyF');
+  assert.match(box.textContent, /เดินเท้า\nENTERING_VEHICLE · รอยืนยัน .*คำสั่งสั่น 1/);
+  p.up('KeyF');
+  p.down('KeyZ');
+  assert.match(box.textContent, /IN_VEHICLE · เลือกเอง/);
+  p.down('KeyF');
+  assert.match(box.textContent, /กำลังลงรถ · เดิน\nEXITING_VEHICLE/);
+  p.down('F5');
+  assert.match(box.textContent, /ON_FOOT · เลือกเอง/);
+  p.down('F6');
+  assert.equal(box.hidden, true);
+});
+
+test('F4 hides labels while allowing a short menu check on pause', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  p.down('F4');
+  p.down('F4');
+  assert.equal(p.prompts.mode, null);
+  assert.equal(p.prompts.watchMenu, false);
+  p.down('KeyP');
+  assert.equal(p.prompts.mode, null);
+  assert.equal(p.prompts.watchMenu, true);
+  p.input('blur');
+  assert.equal(p.prompts.watchMenu, false);
+});
+
 test('PC labels follow in-game and menu assignments, rebinds and capture', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = page();
@@ -408,6 +444,31 @@ test('PC labels follow in-game and menu assignments, rebinds and capture', (t) =
   assert.equal(p.prompts.labels.B, undefined);
   p.down('F8');
   assert.equal(p.prompts.mode, null);
+});
+
+test('the optional centre scan runs only on foot, independently of the prompt display', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  assert.equal(p.prompts.autoBreakIn, false);
+  const profile = sanitize().profiles.gta6;
+  profile.mouse.autoBreakIn = true;
+  p.setProfile(profile);
+  assert.equal(p.prompts.autoBreakIn, true);
+  for (const [code, expected] of [
+    ['F4', true], ['F4', true], ['F3', false], ['KeyW', true],
+    ['KeyZ', false], ['F5', true], ['KeyB', false], ['F5', true],
+  ]) {
+    p.down(code);
+    p.up(code);
+    assert.equal(p.prompts.autoBreakIn, expected, code);
+  }
+  p.input('blur');
+  assert.equal(p.prompts.autoBreakIn, false);
+  p.input('focus');
+  assert.equal(p.prompts.autoBreakIn, true);
+  p.down('F8');
+  assert.equal(p.prompts.autoBreakIn, false);
 });
 
 test('low latency keeps flicks visible for one game frame with no backlog or reversal delay', () => {

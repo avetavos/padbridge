@@ -84,6 +84,87 @@ test('a map on foot is not a vehicle', async () => {
   show(world, MAP, 5000);
   assert.equal(drives(world), false);
 });
+
+test('a single vehicle-like panel, a duplicate, or two unrelated glimpses cannot turn W into RT', async () => {
+  const w = await makeWorld();
+  const panel = { ...MAP, card: true };
+  w.down('KeyW');
+  show(w, MAP, 1200);
+  const sampled = w.now;
+  w.api.saw({ ...panel, sampled });
+  w.wait(180);
+  w.api.saw({ ...panel, sampled });
+  assert.deepEqual(w.using(), ['LY']);
+  show(w, MAP, 200);
+  show(w, panel, 200);
+  w.wait(2000);
+  show(w, panel, 200);
+  assert.deepEqual(w.using(), ['LY']);
+  w.wait(180);
+  w.api.saw({ ...panel, newStream: true });
+  assert.deepEqual(w.using(), ['LY']);
+  show(w, panel, 400);
+  assert.deepEqual(w.using(), ['RT'], 'sustained card evidence still works on a mission');
+});
+
+test('only a fresh map appearing after the vehicle request can stand in for a missing card', async () => {
+  for (const reason of ['already visible', 'old frame', 'clock', 'menu', 'break in', 'late']) {
+    const w = await makeWorld({ autoBreakIn: true });
+    show(w, NOTHING, 1000);
+    const sampled = w.now;
+    if (reason === 'already visible') show(w, MAP, 200);
+    w.advance(10);
+    w.tap('KeyF');
+    if (reason === 'old frame') w.api.saw({ ...MAP, sampled: sampled + 5 });
+    if (reason === 'clock') show(w, { ...MAP, clock: true }, 200);
+    if (reason === 'menu') w.tap('ArrowDown');
+    if (reason === 'break in') show(w, { ...MAP, breakIn: true }, 600);
+    if (reason === 'late') show(w, NOTHING, 6000);
+    show(w, MAP, 1200);
+    assert.equal(drives(w), false, reason);
+  }
+});
+
+test('explicit foot, drive and fly choices survive contradictory HUD until the next vehicle command', async () => {
+  const w = await makeWorld();
+  show(w, NOTHING, 6000);
+  w.down('KeyW');
+  for (const key of ['KeyZ', 'KeyB']) {
+    w.tap(key);
+    show(w, NOTHING, 5000);
+    assert.deepEqual(w.using(), ['RT'], key);
+    w.tap('F5');
+    show(w, { ...MAP, card: true }, 600);
+    show(w, NOTHING, 400);
+    show(w, { ...MAP, card: true }, 600);
+    assert.deepEqual(w.using(), ['LY'], 'F5');
+  }
+  show(w, NOTHING, 1000);
+  w.tap('KeyF');
+  show(w, MAP, 800);
+  assert.deepEqual(w.using(), ['RT']);
+  w.tap('KeyF');
+  show(w, NOTHING, 500);
+  assert.deepEqual(w.using(), ['LY']);
+});
+
+test('a fading map, a stalled scan, or an unrelated map much later cannot reverse the controls', async () => {
+  const w = await makeWorld();
+  show(w, { ...MAP, card: true }, 600);
+  w.down('KeyW');
+  show(w, NOTHING, 3200);
+  assert.deepEqual(w.using(), ['RT'], 'keep driving through a short HUD outage under throttle');
+  show(w, MAP, 1000);
+  w.up('KeyW');
+  show(w, NOTHING, 400);
+  w.advance(4000);
+  show(w, NOTHING, 200);
+  assert.equal(drives(w), true, 'time without samples is not proof of leaving');
+  show(w, NOTHING, 9000);
+  assert.equal(drives(w), false);
+  show(w, MAP, 1500);
+  assert.equal(drives(w), false, 'no blind 20-second return to the last vehicle');
+});
 test('getting in and out on the way to a destination, with the map always up', async () => {
   const world = await makeWorld();
   show(world, MAP, 3000);
@@ -128,6 +209,24 @@ test('getting out during a mission, where the map stays', async () => {
   world.tap('KeyF');
   show(world, MAP, 2200);
   assert.equal(drives(world), false);
+});
+
+test('W walks immediately on exit and a flickering old card cannot turn it back into throttle', async () => {
+  const w = await makeWorld();
+  const card = { ...MAP, card: true };
+  show(w, card, 600);
+  w.down('KeyW');
+  assert.deepEqual(w.using(), ['RT']);
+  w.down('KeyF');
+  assert.equal(w.pad().axes[1], -1, 'skip vehicle steering ramp while getting out');
+  w.wait(60);
+  w.up('KeyF');
+  show(w, card, 1600);
+  show(w, MAP, 200);
+  show(w, card, 400);
+  assert.deepEqual(w.using(), ['LY']);
+  show(w, MAP, 4000);
+  assert.deepEqual(w.using(), ['LY']);
 });
 test('a menu over the map changes nothing, being thrown out does', async () => {
   const world = await makeWorld();
@@ -178,6 +277,105 @@ test('holding T keeps the right stick where the mouse pushed it', async () => {
   world.wait(200);
   assert.equal(Math.hypot(...world.pad().axes.slice(2)), 0);
 });
+
+const RING = { ...NOTHING, breakIn: true };
+const CLEAR = { ...NOTHING, breakIn: false };
+const drag = (w) => w.fire('pointerrawupdate', { movementX: 50, movementY: 0 });
+const angle = (w) => w.pad().axes.slice(2);
+
+for (const lowLatency of [false, true]) {
+  test(`Break In requires fresh evidence and keeps movement independent (low latency ${lowLatency})`, async () => {
+    const w = await makeWorld({ autoBreakIn: true, lowLatency });
+    w.down('KeyW');
+    show(w, RING, 200);
+    drag(w);
+    w.wait(400);
+    assert.deepEqual(angle(w), [0, 0], 'one glimpse cannot latch the camera');
+    show(w, CLEAR, 200);
+    show(w, RING, 400);
+    assert.deepEqual(w.using(), ['LY'], 'detection alone never sends input');
+    drag(w);
+    show(w, CLEAR, 200);
+    assert.deepEqual(w.pad().axes, [0, -1, 1, 0], 'tolerate a single miss');
+    show(w, RING, 200);
+    w.down('ArrowRight');
+    w.wait(160);
+    w.up('ArrowRight');
+    const [, y] = angle(w);
+    assert.ok(y > 0);
+    w.fire('wheel', { deltaY: 1 });
+    assert.ok(angle(w)[1] > y);
+    assert.deepEqual(w.using(), ['LY', 'RX', 'RY'], 'no D-pad or weapon macro');
+    show(w, CLEAR, 400);
+    assert.deepEqual(w.using(), ['LY']);
+    drag(w);
+    w.wait(400);
+    assert.deepEqual(w.using(), ['LY'], 'camera returns to neutral');
+  });
+}
+
+test('Break In expires on a stalled stream and manual holds survive automatic transitions', async () => {
+  const w = await makeWorld({ autoBreakIn: true });
+  show(w, RING, 400);
+  drag(w);
+  assert.deepEqual(angle(w), [1, 0]);
+  w.advance(700);
+  assert.deepEqual(angle(w), [0, 0]);
+  show(w, RING, 400);
+  drag(w);
+  w.pad();
+  w.down('KeyT');
+  w.advance(700);
+  assert.deepEqual(angle(w), [1, 0]);
+  show(w, RING, 400);
+  w.up('KeyT');
+  assert.deepEqual(angle(w), [1, 0]);
+  w.api.saw({ ...RING, newStream: true });
+  assert.deepEqual(angle(w), [0, 0], 'a replacement stream must confirm independently');
+});
+
+test('F5 rejects the current ring until it disappears, and aiming wins immediately', async () => {
+  const w = await makeWorld({ autoBreakIn: true });
+  show(w, RING, 400);
+  w.tap('F5');
+  show(w, RING, 600);
+  drag(w);
+  w.wait(240);
+  assert.deepEqual(angle(w), [0, 0]);
+  show(w, CLEAR, 400);
+  show(w, RING, 400);
+  drag(w);
+  w.wait(250);
+  assert.deepEqual(angle(w), [1, 0]);
+  w.fire('mousedown', { button: 2 });
+  show(w, RING, 600);
+  assert.deepEqual(w.using(), ['LT']);
+});
+
+test('Break In is opt-in and a vehicle card takes priority over a similar ring', async () => {
+  const off = await makeWorld();
+  show(off, RING, 400);
+  drag(off);
+  off.wait(250);
+  assert.deepEqual(angle(off), [0, 0]);
+  const w = await makeWorld({ autoBreakIn: true });
+  w.tap('KeyF');
+  w.down('KeyW');
+  show(w, { ...MAP, breakIn: true }, 600);
+  drag(w);
+  assert.deepEqual(w.using(), ['LY', 'RX']);
+  show(w, { ...MAP, breakIn: true, card: true }, 600);
+  assert.deepEqual(w.using(), ['RT']);
+  drag(w);
+  w.wait(250);
+  assert.deepEqual(w.using(), ['RT']);
+  w.tap('F5');
+  show(w, { ...MAP, breakIn: true, card: true }, 600);
+  drag(w);
+  w.wait(250);
+  assert.deepEqual(w.using(), ['LY'], 'a hotwire ring cannot undo F5 or latch the camera');
+});
+
 test('M opens the map through the pause menu', async () => {
   const world = await makeWorld();
   world.tap('KeyM');
@@ -194,7 +392,7 @@ test('the stick model is recovered from measured speeds', () => {
 });
 
 /** A noisy corner of a picture, with the game's small map drawn on it if asked. */
-function corner({ map, clock, card, district, icons = 1, x = 32, y = 204, size = 1, noise = 30, night = false } = {}) {
+function corner({ map, clock, card, district, gps, icons = 1, x = 32, y = 204, size = 1, noise = 30, night = false } = {}) {
   const W = 640, grey = new Uint8Array(W * 400);
   let seed = 3;
   const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -217,7 +415,7 @@ function corner({ map, clock, card, district, icons = 1, x = 32, y = 204, size =
     text(x + 194 * size, y + 14 * size, 88 * size, 18 * size);
   }
   if (card) {
-    const up = y - (district ? 48 : 0) * size;
+    const up = y - (gps ? 68 : district ? 48 : 0) * size;
     fill(x, up - 121 * size, w, 73 * size, (i) => 45 - (i - x) * 0.06);
     text(x + 60 * size, up - 100 * size, 180 * size, 20 * size);
     fill(x, up - 48 * size, w, 39 * size, (i) => 68 - (i - x) * 0.06);
@@ -225,6 +423,11 @@ function corner({ map, clock, card, district, icons = 1, x = 32, y = 204, size =
   if (district) {
     fill(x, y - 50 * size, w, 40 * size, () => 38);
     text(x + 100 * size, y - 40 * size, 100 * size, 20 * size);
+  }
+  if (gps) {
+    fill(x, y - 68 * size, w, 60 * size, () => 37);
+    text(x + 12 * size, y - 57 * size, 108 * size, 35 * size);
+    fill(x + 235 * size, y - 68 * size, 66 * size, 60 * size, () => 172);
   }
   return grey;
 }
@@ -240,9 +443,39 @@ test('the map, its clock and the vehicle card are found, and nothing else is', (
       assert.deepEqual(look({ night, map: true, card: true }, known), { ...MAP, card: true });
       assert.deepEqual(look({ night, map: true, district: true }, known), MAP, 'the name of a district');
       assert.deepEqual(look({ night, map: true, card: true, district: true }, known), { ...MAP, card: true }, 'both');
+      assert.deepEqual(look({ night, map: true, gps: true }, known), MAP, 'directions alone');
+      assert.deepEqual(look({ night, map: true, card: true, gps: true }, known), { ...MAP, card: true }, 'card above directions');
       assert.deepEqual(look({ night, map: true, card: true, x: 90, y: 170 }, known), { ...MAP, card: true }, 'moved');
       assert.deepEqual(look({ night, map: true, size: 1.2, y: 180 }, known), MAP, 'larger');
     }
     assert.deepEqual(look({ night, map: true, icons: 9 }, usual), MAP, 'icons along one side');
   }
+});
+
+test('faded map edges need the player marker, and a single bright icon is not a clock', () => {
+  const findHud = new Function(`return (${load('findHud')})`)();
+  const known = { x: 33, y: 204, w: 300, h: 167 };
+  const grey = corner({ map: true });
+  const fill = (x, y, w, h, level) => {
+    for (let j = y; j < y + h; j++) grey.fill(level, 640 * j + x, 640 * j + x + w);
+  };
+  for (const x of [32, 333]) fill(x - 10, 270, 20, 94, 185);
+  assert.equal(findHud(grey, known).map, false);
+  fill(174, 325, 18, 18, 36);
+  fill(181, 332, 4, 4, 232);
+  fill(215, 212, 112, 30, 64);
+  fill(286, 217, 20, 20, 250);
+  const seen = findHud(grey, known);
+  assert.equal(seen.map, true);
+  assert.equal(seen.clock, false);
+});
+
+test('a weak vehicle card edge must have a uniform icon strip', () => {
+  const findHud = new Function(`return (${load('findHud')})`)();
+  const known = { x: 33, y: 204, w: 300, h: 167 };
+  const grey = corner({ map: true, card: true });
+  for (let y = 150; y < 156; y++) for (let x = 110; x < 250; x++) grey[y * 640 + x] = grey[160 * 640 + x];
+  assert.equal(findHud(grey, known).card, true);
+  for (let y = 160; y < 192; y++) for (let x = 54; x < 314; x += 10) grey[y * 640 + x] += 16;
+  assert.equal(findHud(grey, known).card, false);
 });
