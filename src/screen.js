@@ -431,7 +431,7 @@ function createScan(parts, matcher) {
     if (prompts) {
       // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
       // The last line can name what a button is held for, and shows it held from the start.
-      const held = down.map((button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 }));
+      const held = down.filter((button) => !/^([ABXY]|MENU)$/.test(button)).map((button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 }));
       corner = search(988, 464, 292, 256, [...corner, ...held]).filter(({ x, y }) => x >= 1040 && y >= 480)
         .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 3)))
         .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
@@ -439,11 +439,20 @@ function createScan(parts, matcher) {
       if (seen.hits[0]) seen.hits[0].first = true;
       seen.marks = [...corner];
       const fresh = (hit, among) => among.every((other) => apart(hit, other) > 10);
+      // The help text is one line in the middle, and can name a button that is down already too. What looks like
+      // a button there is one. When the text changes, all that was there before is gone.
+      const inHelp = ({ x, y }) => x >= 240 && x < 1040 && Math.abs(y - 690) < 10;
+      const help = search(200, 666, 880, 48, held.map((button) => ({ ...button, x: 640, along: 400 }))).filter(inHelp);
       marks = [];
       for (const mark of found) {
-        if (!fresh(mark, seen.marks)) continue;
+        if (!fresh(mark, seen.marks) || (mark.missed && help.length && inHelp(mark))) continue;
         marks.push(mark);
         if (mark.times > 1) seen.marks.push(mark);            // something seen only once may be nothing
+      }
+      for (const hit of help) {
+        if (!fresh(hit, seen.marks)) continue;
+        marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, times: 2, missed: 0 }];
+        seen.marks.push(hit);
       }
       // New ones can be anywhere: look in one part of the picture after another.
       band = (band + 180) % 720;
