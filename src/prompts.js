@@ -88,8 +88,63 @@ function matchPrompts(rgba, width, height) {
   return matches.map(({ button, x, y, size }) => ({ button, x, y, size }));
 }
 
-// Both detectors use one frame. Reuse each crop's buffers and skip unneeded reads.
+// A single stick marker moves inside a shaded progress arc. Normalize the
+// screen centre to 96 x 96 at 900p. A crosshair or a button alone won't do.
+function matchBreakIn(data) {
+  const pixel = (x, y) => (Math.round(y) * 96 + Math.round(x)) * 4;
+  // The ring is slightly offset from dead centre. Allow for HUD rounding.
+  function arc(cx, cy) {
+    let edges = 0;
+    for (const [dx, dy] of ring) {
+      const at = (radius) => pixel(cx + radius * dx, cy + radius * dy);
+      const i = at(31);
+      const green = data[i + 1];
+      // The track is muted purple before filling pink, with a dark outline.
+      if (green < 55 || data[i] < green + 6 || data[i + 2] < green - 6) continue;
+      const edge = Math.min(data[at(36) + 1], data[at(37) + 1], data[at(38) + 1]);
+      if (green - edge > 18 && ++edges >= 6) return true;
+    }
+    return false;
+  }
+  if (!arc(51.5, 51.5) && !arc(47.5, 47.5)) return false;
+
+  // Look for a bright disc with dark lettering and a contrasting border.
+  // The stick can be centred or anywhere along its circular travel.
+  for (let y = 29; y <= 71; y += 2) {
+    for (let x = 29; x <= 71; x += 2) {
+      if (data[pixel(x, y - 9)] < 175 || data[pixel(x, y + 9)] < 175) continue;
+      let bright = 0, border = 0, ink = 0;
+      for (const [dx, dy] of ring) {
+        const i = pixel(x + 9 * dx, y + 9 * dy);
+        if (data[i] >= 175 && data[i + 1] >= 100 && data[i + 2] >= 135) {
+          bright++;
+          if (data[i] - data[pixel(x + 14 * dx, y + 14 * dy)] > 50) border++;
+        }
+        if (data[pixel(x + 4 * dx, y + 4 * dy)] < 110) ink++;
+      }
+      if (bright >= 13 && border >= 10 && ink >= 3) return true;
+    }
+  }
+  return false;
+}
+
 const crop = 240;
+// Reminders / Select / Exit form a narrow column in the lower right. Require
+// all three discs at the same scale and spacing to reject unrelated actions.
+function hasMenuStack(hits) {
+  if (hits.length < 3) return false;
+  const column = hits.filter(({ x }) => x >= crop * 0.6);
+  if (column.length !== 3) return false;
+  const [top, middle, bottom] = column.sort((a, b) => a.y - b.y);
+  if (top.button !== 'X' || middle.button !== 'A' || bottom.button !== 'B' || bottom.y < crop * 0.6) return false;
+  const { x, y, size } = middle;
+  const above = y - top.y, below = bottom.y - y;
+  return column.every((hit) => Math.abs(hit.x - x) <= size * 0.2 && Math.abs(hit.size - size) <= size * 0.2) &&
+    Math.min(above, below) >= size * 1.5 && Math.max(above, below) <= size * 2.5 &&
+    Math.abs(above - below) <= size * 0.3;
+}
+
+// All detectors use one frame. Reuse each crop's buffers and skip unneeded reads.
 function createScan(findHud) {
   function context(width, height) {
     const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) :
@@ -97,9 +152,9 @@ function createScan(findHud) {
     return canvas.getContext('2d', { willReadFrequently: true });
   }
 
-  let hud, grey, icons;
-  return (frame, { width, height, known, prompts }) => {
-    let seen, hits;
+  let hud, grey, icons, centre, text;
+  return (frame, { width, height, known, prompts, breakIn, ocr }) => {
+    let seen, hits, pixels;
     if (known) {
       hud ??= context(640, 400);
       grey ??= new Uint8Array(640 * 400);
@@ -108,6 +163,12 @@ function createScan(findHud) {
       const { data } = hud.getImageData(0, 0, 640, 400);
       for (let i = 0; i < grey.length; i++) grey[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2];
       seen = findHud(grey, known);
+      if (breakIn) {
+        centre ??= context(96, 96);
+        const size = 96 * height / 900;
+        centre.drawImage(frame, (width - size) / 2, (height - size) / 2, size, size, 0, 0, 96, 96);
+        seen.breakIn = matchBreakIn(centre.getImageData(0, 0, 96, 96).data);
+      }
     }
     if (prompts) {
       icons ??= context(crop, crop);
@@ -116,7 +177,25 @@ function createScan(findHud) {
       icons.drawImage(frame, width - size, height - size, size, size, 0, 0, crop, crop);
       hits = matchPrompts(icons.getImageData(0, 0, crop, crop).data, crop, crop);
     }
-    return { seen, hits };
+    if (ocr) {
+      // Reuse the decoded frame. Only these HUD regions enter the local
+      // recognizer. Leave out the bottom-center subtitle strip.
+      text ??= context(ocr.width, ocr.height);
+      text.clearRect(0, 0, ocr.width, ocr.height);
+      const scale = height / 720;
+      for (const [name, r] of Object.entries(ocr.regions)) {
+        if (name === 'card') {
+          if (!seen.card || !seen.at) continue;
+          const map = seen.at, unit = height / 1080;
+          text.drawImage(frame, map.x * unit, (680 + map.y - 1.25 * map.h) * unit,
+            map.w * unit, map.h * 1.2 * unit, r.x, r.y, r.w, r.h);
+        } else {
+          text.drawImage(frame, r.left * scale, r.top * scale, r.w * scale, r.h * scale, r.x, r.y, r.w, r.h);
+        }
+      }
+      pixels = text.getImageData(0, 0, ocr.width, ocr.height).data;
+    }
+    return { seen, hits, pixels };
   };
 }
 
@@ -127,11 +206,16 @@ function createWorker(findHud) {
     'use strict';
     const crop = ${crop}, masks = ${JSON.stringify(masks)}, ring = ${JSON.stringify(ring)};
     ${matchPrompts}
+    ${matchBreakIn}
     const scan = (${createScan})(${findHud});
     self.onmessage = ({ data: { frame, job } }) => {
-      try { self.postMessage(scan(frame, job)); }
+      try {
+        const result = scan(frame, job);
+        self.postMessage(result, result.pixels ? [result.pixels.buffer] : []);
+      }
       finally { frame.close(); }
     };
+    self.postMessage('ready');
   `;
   const url = URL.createObjectURL(new Blob([source], { type: 'text/javascript' }));
   try { return new Worker(url); }
@@ -147,13 +231,21 @@ function createReader(findHud) {
     if (fallback) return fallback(video, job);
     let timer, frame, timedOut = false;
     try {
-      worker ??= createWorker(findHud);
       frame = new VideoFrame(video);
       return await new Promise((resolve, reject) => {
         timer = setTimeout(() => { timedOut = true; reject(); }, 1000);
+        const starting = !worker;
+        worker ??= createWorker(findHud);
         worker.onerror = worker.onmessageerror = reject;
-        worker.onmessage = ({ data }) => resolve(data);
-        worker.postMessage({ frame, job }, [frame]);
+        const send = () => {
+          worker.onmessage = ({ data }) => resolve(data);
+          try { worker.postMessage({ frame, job }, [frame]); }
+          catch (err) { reject(err); }
+        };
+        // A blocked worker fails asynchronously. Retain ownership until it
+        // starts so the catch path can release the first video frame too.
+        if (starting) worker.onmessage = send;
+        else send();
       });
     } catch {
       frame?.close();
@@ -245,11 +337,29 @@ function createOverlay() {
   };
 }
 
-function startPadScanner(pad, findHud, playingVideo) {
+function startPadScanner(pad, findHud, playingVideo, recognition) {
   const read = createReader(findHud);
   const render = createOverlay();
   let known = { x: 33, y: 204, w: 300, h: 167 }; // default map
-  let state, timer, busy = false;
+  let state, timer, lastFrame, busy = false;
+  let reading = false, text, nextRead = 0, stream = 0;
+
+  // Let the cheap HUD scan finish immediately. OCR results can only inform
+  // a subsequent fresh frame from this stream and this binding generation.
+  async function readText(pixels, current, sampled, generation) {
+    reading = true;
+    nextRead = sampled + 450;
+    try {
+      const result = await recognition.read(pixels);
+      if (generation !== stream || current !== state || !pad.watching() || document.hidden) return;
+      const ms = Math.round(performance.now() - sampled);
+      text = result && ms <= 600 ? { ...result, sampled, ms } : null;
+    } catch {
+      if (generation === stream && current === state) text = null;
+    } finally {
+      reading = false;
+    }
+  }
 
   async function tick() {
     const current = state;
@@ -258,6 +368,9 @@ function startPadScanner(pad, findHud, playingVideo) {
     if (!hud && !prompts) return;
     const video = !document.hidden && playingVideo();
     if (!video || video.readyState < 2) {
+      lastFrame = null;
+      text = null;
+      stream++;
       if (prompts) render(current.keys);
       timer = setTimeout(tick, document.hidden ? 1000 : 250);
       return;
@@ -268,7 +381,22 @@ function startPadScanner(pad, findHud, playingVideo) {
     const { videoWidth: width, videoHeight: height, srcObject, currentSrc } = video;
     let delay = 180;
     try {
-      const result = await read(video, { width, height, known: hud ? known : null, prompts });
+      // Remote Play's clock can advance while the picture is frozen. Repeated
+      // reads of that picture must not confirm a vehicle, its absence or a lock.
+      const quality = video.getVideoPlaybackQuality?.();
+      const frame = quality?.totalVideoFrames
+        ? quality.totalVideoFrames - (quality.droppedVideoFrames || 0) : video.currentTime;
+      const sameStream = lastFrame?.video === video && lastFrame.srcObject === srcObject &&
+        lastFrame.currentSrc === currentSrc && lastFrame.width === width && lastFrame.height === height &&
+        frame >= lastFrame.frame;
+      const fresh = hud && (!sameStream || lastFrame.frame !== frame);
+      if (!fresh && !prompts) return;
+      if (!sameStream) { stream++; text = null; }
+      const breakIn = fresh && current.autoBreakIn;
+      const ocr = fresh && current.hudOCR && !reading && sampled >= nextRead ? recognition?.layout : null;
+      const result = await read(video, {
+        width, height, known: fresh ? known : null, prompts: prompts || (fresh && current.watchMenu), breakIn, ocr,
+      });
       // A lock, layer, binding or stream can change during a scan.
       if (current !== state) return;
       if (!result || performance.now() - sampled > 250 || document.hidden || video !== playingVideo() ||
@@ -279,10 +407,16 @@ function startPadScanner(pad, findHud, playingVideo) {
         return;
       }
       if (prompts) render(current.keys, video, result.hits);
-      if (hud && pad.watching()) {
+      if (fresh && pad.watching()) {
         const { at, ...seen } = result.seen;
         if (at) known = at;
-        pad.saw(seen);
+        if (result.hits) seen.menu = hasMenuStack(result.hits);
+        if (text && sampled - text.sampled <= 850) seen.text = text;
+        // Recheck an appearance or disappearance sooner, then idle at the HUD rate.
+        if (breakIn && seen.breakIn !== !!(sameStream && lastFrame.visible)) delay = 60;
+        lastFrame = { video, srcObject, currentSrc, width, height, frame, visible: seen.breakIn };
+        pad.saw({ ...seen, sampled, newStream: !sameStream });
+        if (result.pixels && current === state) readText(result.pixels, current, sampled, stream);
       }
     } catch {
       // A protected stream can also disallow canvas readback.
@@ -294,8 +428,9 @@ function startPadScanner(pad, findHud, playingVideo) {
     }
   }
 
-  return (mode, keys) => {
-    state = { mode, keys };
+  return (mode, keys, autoBreakIn = false, watchMenu = false, hudOCR = false) => {
+    state = { mode, keys, autoBreakIn, watchMenu, hudOCR };
+    text = null;
     clearTimeout(timer);
     render(mode === 'legend' ? keys : null);
     if (!busy) timer = setTimeout(tick, 0);

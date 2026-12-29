@@ -44,7 +44,9 @@ async function makeWorld(mouse = {}) {
   };
   const install = new Function(...Object.keys(globals), `return (${load('installVirtualPad')})`)(...Object.values(globals));
   const nothing = () => {};
-  const api = install(profile, nothing, false, nothing, nothing, nothing, { drawing: '', keys: { full: {}, short: {} }, appActions: [] }, nothing);
+  const api = install(profile, nothing, false, nothing, nothing, nothing, {
+    drawing: '', keys: { full: {}, short: {} }, appActions: [], ocrLayout: mouse.hudOCR && require('../src/recognition').layout,
+  }, nothing);
 
   const world = {
     api, fire,
