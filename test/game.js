@@ -86,6 +86,8 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
         const [x, y] = axes.slice(2);
         if (Math.hypot(x, y) > 0.6) game.pointed = (Math.round(Math.atan2(x, -y) / (Math.PI / 4)) + 8) % 8;
         for (const id of ['X', 'Y']) if (pressed(id)) game.done.push(`wheel ${id}`);
+        // The triggers go through the guns of the slot under the pointer.
+        for (const [id, way] of [['RT', 'next'], ['LT', 'previous']]) if (pressed(id)) game.done.push(`${way} gun`);
       } else if (was) {
         game.weapon = game.pointed;
         game.done.push(`weapon ${game.weapon}`);

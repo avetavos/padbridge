@@ -330,6 +330,25 @@ test('the wheel zooms while the game offers it, whatever the keys were, and aimi
   game.wait(120);
   assert.deepEqual(world.using().sort(), ['LT', 'UP'], 'a gun, also without the words');
 });
+test('with the weapon wheel held open, the mouse wheel goes through the guns of the slot', async () => {
+  const { world, game } = await play();
+  const notch = (deltaY) => world.fire('wheel', { deltaY });
+  const guns = () => game.done.filter((what) => what.endsWith('gun'));
+  world.down('Tab');
+  game.wait(400);
+  assert.equal(game.wheel, true);
+  notch(100);
+  notch(100);
+  game.wait(500);
+  assert.deepEqual(guns(), ['next gun', 'next gun'], 'one gun for each notch, also for two in a row');
+  notch(-100);
+  game.wait(300);
+  assert.deepEqual(guns(), ['next gun', 'next gun', 'previous gun']);
+  world.up('Tab');
+  game.wait(300);
+  assert.equal(game.done.at(-1), 'weapon 2', 'the slot is still the one pointed at');
+  assert.deepEqual(world.using(), [], 'and the wheel is closed');
+});
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
   const notches = (n, deltaY, ms = 0) => { for (let i = 0; i < n; i++) { world.fire('wheel', { deltaY }); game.wait(ms); } };

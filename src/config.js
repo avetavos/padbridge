@@ -32,6 +32,7 @@ const APP_ACTIONS = [
  *   hold    buttons pressed while the key is down
  *   least   keep them down at least this long, ms: a shorter press means something else to the game
  *   tap     buttons pressed for a moment, however long the key is down
+ *   step    a notch of the mouse wheel is one short press of its own, as in a list
  *   steps   buttons pressed in sequence, [buttons, ms, scene]: move on early once that is on screen
  *   aim     used instead while aiming
  *   undo    used instead while the cinematic camera is on
@@ -264,6 +265,8 @@ const COMMANDS = {
         cmd('ITEMS', 'อาวุธ / ไอเทม', ['KeyQ', 'KeyE'], { hold: ['RB'] }),
         cmd('USE', 'แต่งปืน / ใช้ไอเทม (A)', ['Mouse0', 'Enter'], { hold: ['A'] }), cmd('DROP', 'ทิ้ง (B)', ['Backspace'], { hold: ['B'] }),
         cmd('DETAILS', 'รายละเอียด', ['Mouse1'], { hold: ['RS'] }),
+        // As the mouse wheel of GTA V there: the other guns of the slot under the pointer.
+        cmd('NEXT_GUN', 'ปืนถัดไปในช่อง', ['WheelDown'], { hold: ['RT'], step: true }), cmd('PREV_GUN', 'ปืนก่อนหน้าในช่อง', ['WheelUp'], { hold: ['LT'], step: true }),
       ],
     },
   },

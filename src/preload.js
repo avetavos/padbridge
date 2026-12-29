@@ -1120,7 +1120,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       const back = commandFor({ WheelUp: 'WheelDown', WheelDown: 'WheelUp' }[code]);
       if (back) taps = taps.filter((tap) => tap.command !== back);
       const last = taps.find((tap) => tap.command === command);
-      if (!command.least && /^(UP|DOWN|LEFT|RIGHT)$/.test(hold[0])) {
+      if (command.step || (!command.least && /^(UP|DOWN|LEFT|RIGHT)$/.test(hold[0]))) {
         const undone = steps.findLastIndex(({ button, start }) => !start && back?.hold?.includes(button));
         if (undone >= 0) steps.splice(undone, 1);
         else if (steps.length < 3) steps.push({ button: hold[0] });
