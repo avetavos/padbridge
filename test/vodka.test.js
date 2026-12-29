@@ -33,6 +33,25 @@ test('with the VODKA keys: what the pad gets', async () => {
   }
 });
 
+test('a key of GTA V on a PC comes before the one of VODKA: the middle button is the phone, Alt the wheel of the partner', async () => {
+  const world = await makeWorld({}, { keys: LAYOUT });
+  for (const place of ['on foot', 'F1', 'F2']) {
+    if (place !== 'on foot') world.tap(place);
+    world.fire('mousedown', { button: 1 });
+    assert.deepEqual(world.using(), ['UP'], `the phone, ${place}`);
+    world.fire('mouseup', { button: 1 });
+    world.wait(700);
+    world.down('AltLeft');
+    assert.deepEqual(world.using(), ['RIGHT'], `the partner, ${place}`);
+    world.up('AltLeft');
+    world.wait(700);
+    world.down('KeyC');
+    assert.deepEqual(world.using(), ['RS'], `looking back, ${place}`);
+    world.up('KeyC');
+    world.wait(700);
+  }
+});
+
 const lit = (world) => world.pad().buttons.flatMap(({ value }, i) => (value ? [[i, +value.toFixed(2)]] : []));
 test('U and O hold a trigger half way, and the numbers above adjust it', async () => {
   const world = await makeWorld();

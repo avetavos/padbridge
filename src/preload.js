@@ -19,7 +19,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const OPEN_MS = 200;
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
-  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope'];      // keys laid over those of a place
+  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'fists'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
   const CARRY_MS = 300;
@@ -42,6 +42,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const PAN_TILT = 1.4;           // it is seen at an angle, so up and down look shorter
   const YOKE_SPEED = 12;          // cm of mouse a second for full stick, flying with the mouse
   const FRESH_MS = 700;           // what the picture showed counts no longer than this without a new one
+  // The weapon in the corner fades out and in for 0.45 s when its numbers change, and a click must never
+  // be a punch while a gun is in the hands: the corner has to stay empty this long.
+  const BARE_MS = 1200;
+  // In the middle of a fist fight the game takes "Press X to fight" away for 3 s, while one holds the other.
+  const FIGHT_MS = 4000;
 
   // ── State ──
   const down = new Map();         // every input that is down, and since when
@@ -102,8 +107,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (outside) return ['xbox'];
     if (open && open !== 'phone') return [open];
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
-    return [opener?.command.opens, open, (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
+    return [opener?.command.opens, open, (aiming() || now - sight.zoomAt < 500) && 'scope', fistFight(now) && 'fists', place].filter(Boolean);
   }
+  /**
+   * The game asks for X, and shows no weapon. An empty corner alone is no sign: the game puts the gun away by
+   * itself, after taking something from a body, and it is back without the weapon wheel when the shooting goes on.
+   */
+  const fistFight = (now) => place === 'foot' && now - sight.emptyFrom > BARE_MS && now - sight.fightAt < FIGHT_MS && now - sight.lookedAt < FRESH_MS;
   function commandFor(code) {
     // With a list over the map, the key that closes the map still does.
     for (const layer of open === 'menu' && sight.overMap ? [...layers(), 'map'] : layers()) {
@@ -183,7 +193,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, panelAt: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity, emptyFrom: undefined, fightAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -222,6 +232,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
     if (seen.zoom) sight.zoomAt = now;
     if (seen.water) sight.waterAt = now;
+    if (seen.unarmed) sight.emptyFrom ??= now; else sight.emptyFrom = undefined;
+    if (seen.fight) sight.fightAt = now;
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
@@ -915,6 +927,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (keys[0] || keys[1]) right = keys;
     }
     pressed = on;
+    if (on.has('LB')) sight.emptyFrom = undefined;          // holsters, draws or picks a weapon: the picture is behind
     squeezeTriggers(on, now);
     const pad = Object.create(Gamepad.prototype);
     function field(key, value) {

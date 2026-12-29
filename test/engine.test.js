@@ -298,6 +298,72 @@ test('M closes the map right into the game and Escape goes back to the menu, but
   assert.deepEqual(world.using(), [], 'the keys of the map are gone with it');
   world.up('PageUp');
 });
+test('in a fist fight the left button punches and R grabs: the game asks for X, and the hands are empty', async () => {
+  const { world, game } = await play({ destination: true });      // the small map is on screen, and nothing in the hands
+  const click = () => { world.fire('mousedown', { button: 0 }); const on = world.using().join(); world.fire('mouseup', { button: 0 }); game.wait(120); return on; };
+  const key = (code) => { world.down(code); const on = world.using().join(); world.up(code); game.wait(120); return on; };
+  assert.equal(click(), 'RT', 'no fight: a gun that was put away comes out with this button');
+  assert.equal(key('KeyR'), 'X');
+
+  game.fight = true;
+  game.wait(400);                                                 // the picture is 190 ms behind, and looked at every 90 ms
+  assert.equal(click(), 'X', 'a punch');
+  assert.equal(key('KeyR'), 'RT', 'a grab');
+
+  game.weapon = 6;                                                // the game hands over a gun
+  game.wait(400);
+  assert.equal(click(), 'RT', 'a gun fires as soon as it is on screen');
+  assert.equal(key('KeyR'), 'X', 'and R reloads');
+
+  game.weapon = 2;
+  game.wait(700);
+  assert.equal(click(), 'RT', 'the weapon in the corner blinks for half a second: that is no fist yet');
+  game.wait(900);
+  assert.equal(click(), 'X');
+
+  game.tap('Tab');                                                // draws a gun: the picture is 190 ms behind
+  assert.equal(click(), 'RT', 'after the button for weapons the picture has to show empty hands again');
+  game.wait(1500);
+  assert.equal(click(), 'X');
+
+  assert.deepEqual([world.labels.X, world.labels.RT], ['M1', 'R'], 'the label on what the game asks for names the key that does it now');
+
+  world.tap('F8');                                                // the player lets go of the mouse, and takes it again
+  for (let i = 0; i < 5; i++) await null;
+  game.wait(200);
+  world.tap('F8');
+  for (let i = 0; i < 5; i++) await null;
+  game.wait(400);
+  assert.equal(click(), 'RT', 'nothing was seen in between: the hands have to be seen empty for a while again');
+  game.wait(1200);
+  assert.equal(click(), 'X');
+
+  game.fight = false;                                             // the game takes its words away for 3 s in the middle of a fight
+  game.wait(3000);
+  assert.equal(click(), 'X', 'still the same fight');
+  game.fight = true;
+  game.wait(400);
+  world.wait(800);                                                // the picture stands still
+  assert.equal(click(), 'RT', 'without a picture nobody knows what is in the hands');
+  game.wait(400);
+  assert.equal(click(), 'X');
+
+  game.fight = false;
+  game.wait(4500);
+  assert.equal(click(), 'RT', 'the fight is over');
+  assert.deepEqual([world.labels.X, world.labels.RT], ['R', 'M1']);
+});
+test('a fist fight counts on foot only, and only next to the small map', async () => {
+  const { world, game } = await play();                           // no map: a story scene looks the same
+  const click = () => { world.fire('mousedown', { button: 0 }); const on = world.using().join(); world.fire('mouseup', { button: 0 }); game.wait(120); return on; };
+  game.fight = true;
+  game.wait(1500);
+  assert.equal(click(), 'RT');
+  game.tap('KeyF');
+  game.wait(7000);
+  assert.equal(game.keys(), 'vehicle');
+  assert.equal(click(), 'RB', 'from a car the same button fires');
+});
 test('the wheel zooms while the game offers it, whatever the keys were, and aiming', async () => {
   const { world, game } = await play();
   const notch = (deltaY) => world.fire('wheel', { deltaY });
