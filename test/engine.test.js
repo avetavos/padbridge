@@ -313,6 +313,31 @@ test('the wheel stops soon after the last notch, and turns back at once', async 
   game.wait(1000);
   assert.deepEqual(game.done, ['UP', 'UP']);
 });
+test('a roll of a wheel that glides is three notches, however many events it sends', async () => {
+  // One quick roll up and one straight back down, as an MX Master 4 sent them on macOS: [ms, pixels].
+  const up = [[0, -6], [7, -132], [22, -111], [38, -152], [52, -262], [68, -182], [83, -101], [89, -30], [97, -61], [105, -20], [120, -21]];
+  const back = [[0, 3], [9, 2], [32, 4], [47, 36], [62, 627], [77, 162], [91, 394], [99, 80], [115, 51], [121, 61]];
+  const { world, game } = await play();
+  const roll = (events) => {
+    let was = 0;
+    for (const [ms, deltaY] of events) { game.wait(ms - was); was = ms; world.fire('wheel', { deltaY, wheelDeltaY: -3 * deltaY }); }
+  };
+  game.tap('KeyM');
+  game.wait(2500);
+  roll(up);
+  assert.deepEqual(world.using(), ['RT']);
+  game.wait(350);
+  assert.deepEqual(world.using(), [], 'three times 150 ms');
+  roll(up);
+  roll(back.slice(0, 1));
+  assert.deepEqual(world.using(), ['LT'], 'turns back with the first event');
+  world.escape();
+  game.wait(1500);
+  game.done.length = 0;
+  roll(back);
+  game.wait(1000);
+  assert.deepEqual(game.done, ['DOWN', 'DOWN', 'DOWN']);
+});
 test('between the map and the pause menu the keys of the game do not come up', async () => {
   const { world, game } = await play();
   game.tap('KeyM');

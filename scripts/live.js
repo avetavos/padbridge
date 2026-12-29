@@ -38,7 +38,7 @@ function before() {
     const start = performance.now();
     try { return await read(...args); } finally { live.times.push(performance.now() - start); }
   };
-  window.addEventListener('wheel', ({ deltaY, deltaMode }) => live.note('wheel', `${deltaY} ${deltaMode}`), { capture: true, passive: true });
+  window.addEventListener('wheel', ({ deltaY, wheelDeltaY }) => live.note('wheel', `${deltaY} ${wheelDeltaY}`), { capture: true, passive: true });
   const { padPrompts, watchScreen } = globalThis, { createLabels } = padPrompts;
   padPrompts.createLabels = (file) => {
     const label = createLabels(file);
@@ -94,7 +94,7 @@ function after() {
     async click(button, ms = 80) { steps.press(button); await wait(ms); steps.release(button); },
     press(button) { fire(MouseEvent, 'mousedown', { button }); down.add(button); },
     release(button) { down.delete(button); fire(MouseEvent, 'mouseup', { button }); },
-    wheel: (deltaY) => fire(WheelEvent, 'wheel', { deltaY }),
+    wheel: (deltaY, wheelDeltaY = 0) => fire(WheelEvent, 'wheel', { deltaY, wheelDeltaY }),
     /** Moves the mouse by so many counts: at 1600 DPI, 630 are a centimetre. */
     async move(x, y, ms) {
       live.note('does', `move ${x} ${y}`);

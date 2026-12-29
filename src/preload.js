@@ -30,6 +30,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const LOST_MS = 5000;           // without a connection this long, the stream is not coming back
   const STEP_CM = 0.4;            // mouse travel per menu step
   const STEP_MS = 60;             // how long a step is pressed, and the pause after it
+  const GLIDE_PX = 300;           // a wheel that glides: this far is a notch, and one roll 600 to 1400
   // On the map a full stick moves this many pixels of a 1080p picture a second, and the first fifth nothing.
   const PAN_SPEED = 1085;
   const PAN_DEADZONE = 0.2;
@@ -1093,10 +1094,23 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     release(`Mouse${e.button}`);
     if (active) swallow(e);
   });
+  // Smooth scrolling and trackpads send some twenty small events for one roll, not one for each notch.
+  // The first of them counts at once, so that the game answers, and after it one for every GLIDE_PX.
+  const glide = { way: 0, at: -Infinity, px: 0 };
+  function isNotch({ deltaY, wheelDeltaY }) {
+    if (!(wheelDeltaY % 120) && wheelDeltaY !== -3 * deltaY) return true;      // 120 is a notch; macOS gives a gliding pixel 3
+    const now = performance.now(), way = Math.sign(deltaY);
+    glide.px = way !== glide.way || now - glide.at > 100 ? GLIDE_PX : glide.px + Math.abs(deltaY);
+    glide.way = way;
+    glide.at = now;
+    if (glide.px < GLIDE_PX) return false;
+    glide.px = 0;
+    return true;
+  }
   listen('wheel', (e) => {
     if (!active) return;
     swallow(e);
-    if (!e.deltaY) return;
+    if (!e.deltaY || !isNotch(e)) return;
     const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown';
     if (calibration || measuring) return;
     if (holdingStick()) {
