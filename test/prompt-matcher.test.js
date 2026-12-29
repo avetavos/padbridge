@@ -1,13 +1,13 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { matchPrompts } = require('../src/prompts');
+const { matchPrompts, createLabels } = require('../src/prompts');
 
 // Draw independent vector strokes at arbitrary scales, without storing game frames.
 const strokes = {
   A: (x, y) => Math.abs(Math.abs(x) - (y + 4) * 0.4) < 0.9 || (Math.abs(y - 1.6) < 0.85 && Math.abs(x) < 2),
-  B: (x, y) => Math.abs(x + 2.2) < 0.85 || Math.abs(Math.hypot(x - 0.45, Math.abs(y) - 1.65) - 1.8) < 0.9 ||
-    (x < 0.5 && x >= -2.6 && Math.min(Math.abs(y), Math.abs(Math.abs(y) - 3.4)) < 0.9),
+  B: (x, y) => Math.abs(x + 2.2) < 0.75 ||
+    (x > -2.9 && [[0.6, -1.45], [0.9, 1.75]].some(([right, middle]) => Math.abs(Math.hypot(Math.max(0, x - right), y - middle) - 1.6) < 0.8)),
   X: (x, y) => Math.abs(Math.abs(x) - Math.abs(y) * 0.73) < 0.88,
   Y: (x, y) => (y > 0 ? Math.abs(x) : Math.abs(Math.abs(x) + y * 0.73)) < 0.88,
   O: (x, y) => Math.abs(Math.hypot(x, y) - 3.2) < 0.9,
@@ -34,8 +34,8 @@ function detect(symbols, size, light) {
   return matchPrompts(rgba, width, height);
 }
 
-test('locates each face button once at multiple sizes and brightness levels', () => {
-  for (const [size, light] of [[12, 145], [18, 85], [26, 230]]) {
+test('locates each face button once at the sizes of the game and at several brightness levels', () => {
+  for (const [size, light] of [[17, 145], [18, 85], [21, 230]]) {
     const hits = detect('XABY', size, light);
     assert.deepEqual(hits.map((hit) => hit.button), ['X', 'A', 'B', 'Y']);
     for (const [i, hit] of hits.entries()) {
@@ -46,6 +46,7 @@ test('locates each face button once at multiple sizes and brightness levels', ()
 });
 test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(detect('O+ ', 18, 185), []);
+  assert.deepEqual(detect('A', 11, 250), [], 'the player on the small map');
   assert.deepEqual(matchPrompts(new Uint8ClampedArray(100 * 100 * 4).fill(90), 100, 100), []);
 });
 
@@ -73,4 +74,21 @@ test('finds the arrow that is meant, and the triggers', () => {
     assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
     assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
   }
+});
+
+test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
+  let shown;
+  const document = { createElement: () => ({ style: {}, remove() {}, replaceChildren: (...keys) => { shown = keys.map(({ textContent }) => textContent); } }), body: { appendChild() {} } };
+  const page = { document, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: 1280 };
+  Object.assign(globalThis, page);
+  t.after(() => { for (const name of Object.keys(page)) delete globalThis[name]; });
+  const label = createLabels();
+  const video = { videoWidth: 1920, videoHeight: 1080, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) };
+  const at = (button, x, y) => ({ button, x, y, size: 18, wide: 18 });
+  const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { A: 'Space', LB: 'Tab' } };
+  const hits = [at('LB', 32, 62), at('RB', 680, 62), at('A', 900, 300), at('LB', 900, 340), at('RB', 900, 380), at('A', 1150, 691), at('B', 1244, 691)];
+  label(labels, video, hits);
+  assert.deepEqual(shown, ['Q', 'E', 'Space', 'Tab', '↵', '⌫'], 'and nothing where the game has no key for it');
+  label(labels, video, hits.slice(2));
+  assert.deepEqual(shown, ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
 });

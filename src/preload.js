@@ -1127,18 +1127,23 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       WheelUp: 'ล้อ↑', WheelDown: 'ล้อ↓', PageUp: 'PgUp', PageDown: 'PgDn', AltLeft: 'Alt', AltRight: 'Alt', CapsLock: 'Caps',
       ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl',
     };
-    const labels = {};
-    for (const press of ['hold', 'tap']) {
-      for (const [code, command] of layers().flatMap((layer) => [...tables[layer]])) {
-        const [button, ...more] = command[press] ?? [];
-        if (!button || more.length) continue;
-        labels[command.first ? 'first' : button] ??= names[code] ?? keyName(code);
+    const labelsOf = (from) => {
+      const labels = {};
+      for (const press of ['hold', 'tap']) {
+        for (const [code, command] of from.flatMap((layer) => [...tables[layer]])) {
+          const [button, ...more] = command[press] ?? [];
+          if (!button || more.length) continue;
+          labels[command.first ? 'first' : button] ??= names[code] ?? keyName(code);
+        }
       }
-    }
-    // A round L or R is the whole stick. The right one is the mouse, except where that moves something else.
-    const stick = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '');
-    if (stick.every((name) => name.length === 1)) labels.L = stick.join('');
-    if (['foot', 'drive', 'fly'].includes(layers().at(-1))) labels.R = 'เมาส์';
+      // L and R are the whole stick. The right one is the mouse, except where that moves something else.
+      const stick = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '');
+      if (stick.every((name) => name.length === 1)) labels.L = stick.join('');
+      if (['foot', 'drive', 'fly'].includes(from.at(-1))) Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });
+      return labels;
+    };
+    const labels = labelsOf(layers());
+    if (open === 'menu') labels.game = labelsOf(['foot']);
     updatePrompts(promptMode, labels);
   }
 

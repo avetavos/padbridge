@@ -277,7 +277,10 @@ const PARTS = [
   { from: [0, 1062, 1920, 16], to: [160, 492, 64, 2], exact: true },
 ];
 
-/** Makes the function that reads one frame. `job`: { width, height, known, wheel, prompts }. */
+/**
+ * Makes the function that reads one frame. `job`: { width, height, known, wheel, prompts }. It calls
+ * `follow` with the pad's buttons that were on screen before as soon as it knows where they are now.
+ */
 function createScan(parts, matcher) {
   const context = (width, height) => {
     const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) :
@@ -289,16 +292,39 @@ function createScan(parts, matcher) {
   const paint = context(640, 512);
   const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
-  let whole, wheel, icons, wide, marks = [], band = 0;
+  let whole, wheel, area, corner = [], marks = [], band = 0;
+  const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  /** What has not really moved stays exactly where it was. */
+  const steady = (hit, old) => (old && apart(hit, old) < 1 ? { ...hit, x: old.x, y: old.y } : hit);
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
-  return (video, { width, height, known, wheel: wantWheel, prompts }) => {
+  return (video, { width, height, known, wheel: wantWheel, prompts }, follow) => {
     const u = width / 1920, v = height / 1080;
     // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
     if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
     whole.drawImage(video, 0, 0, width, height);
     const frame = whole.canvas;
+
+    /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
+    const search = (x, y, w, h) => {
+      area ??= context(1280, 240);
+      area.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
+      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h).map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
+    };
+    // Some move with what they belong to, and their labels have to keep up. So they come before everything
+    // else: close to where they were, then further around.
+    const found = marks.map((mark) => {
+      for (const reach of [24, 72]) {
+        const from = (at, size) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
+        const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach)
+          .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
+        if (hit) return { ...steady(hit, mark), times: mark.times + 1, missed: 0 };
+      }
+      return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
+    }).filter(({ missed }) => missed < 3);
+    if (found.length) follow([...corner, ...found.filter(({ times }) => times > 1)]);
+
     for (const { from: [x, y, w, h], to, exact } of parts) {
       paint.imageSmoothingEnabled = !exact;
       paint.drawImage(frame, x * u, y * v, w * u, h * v, ...to);
@@ -332,39 +358,24 @@ function createScan(parts, matcher) {
       Object.assign(seen, findSlot(wheel.grey));
     }
     if (prompts) {
-      // The bottom right corner as in a 720p picture, whatever the size of the stream.
-      icons ??= context(240, 240);
-      icons.drawImage(frame, 1560 * u, 720 * v, 360 * u, 360 * v, 0, 0, 240, 240);
-      const corner = matchPrompts(icons.getImageData(0, 0, 240, 240).data, 240, 240).sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
+      corner = search(1040, 480, 240, 240).map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 1)))
+        .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
       seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
       if (seen.hits[0]) seen.hits[0].first = true;
-
-      // Buttons can be anywhere else too, and move with what they belong to. Those already found are looked for
-      // around where they were, in every picture, and new ones in one part of the picture after another.
-      wide ??= context(1280, 212);
-      const search = (x, y, w, h) => {
-        wide.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
-        return matchPrompts(wide.getImageData(0, 0, w, h).data, w, h).filter(({ sure }) => sure).map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
-      };
-      const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
-      const all = corner.map((hit) => ({ ...hit, x: hit.x + 1040, y: hit.y + 480 }));
-      const fresh = (hit) => all.every((other) => apart(hit, other) > 10);
-      const found = [];
-      for (const mark of marks) {
-        const x = Math.min(1136, Math.max(0, Math.round(mark.x) - 72)), y = Math.min(576, Math.max(0, Math.round(mark.y) - 72));
-        const [hit] = search(x, y, 144, 144).filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
-        // One picture can be too blurred to read. Something seen only once may be nothing.
-        const next = hit ? { ...hit, times: mark.times + 1, missed: 0 } : { ...mark, missed: mark.missed + 1 };
-        if (next.missed > 2 || !fresh(next)) continue;
-        found.push(next);
-        if (next.times > 1) all.push(next);
+      seen.marks = [...corner];
+      const fresh = (hit, among) => among.every((other) => apart(hit, other) > 10);
+      marks = [];
+      for (const mark of found) {
+        if (!fresh(mark, seen.marks)) continue;
+        marks.push(mark);
+        if (mark.times > 1) seen.marks.push(mark);            // something seen only once may be nothing
       }
+      // New ones can be anywhere: look in one part of the picture after another.
       band = (band + 180) % 720;
       for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
-        if (fresh(hit) && found.every((other) => apart(hit, other) > 10)) found.push({ ...hit, times: 1, missed: 0 });
+        if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
       }
-      marks = found;
-      seen.marks = all;
+      seen.loose = marks.length > 0;
     }
     return seen;
   };
@@ -381,7 +392,7 @@ function createWorker(matcher) {
     ${findSlot}
     const scan = (${createScan})(${JSON.stringify(PARTS)}, ${matcher});
     self.onmessage = ({ data: { frame, job } }) => {
-      try { self.postMessage(scan(frame, job)); }
+      try { self.postMessage(scan(frame, job, (marks) => self.postMessage({ follow: marks }))); }
       finally { frame.close(); }
     };
   `;
@@ -395,8 +406,8 @@ function createReader(matcher) {
     return createScan(PARTS, matcher);
   }
   let worker, fallback, retried = false;
-  return async (video, job) => {
-    if (fallback) return fallback(video, job);
+  return async (video, job, follow) => {
+    if (fallback) return fallback(video, job, follow);
     let timer, frame, timedOut = false;
     try {
       worker ??= createWorker(matcher);
@@ -404,7 +415,7 @@ function createReader(matcher) {
       return await new Promise((resolve, reject) => {
         timer = setTimeout(() => { timedOut = true; reject(); }, 1000);
         worker.onerror = worker.onmessageerror = reject;
-        worker.onmessage = ({ data }) => resolve(data);
+        worker.onmessage = ({ data }) => (data.follow ? follow(data.follow) : resolve(data));
         worker.postMessage({ frame, job }, [frame]);
       });
     } catch {
@@ -446,14 +457,17 @@ function watchScreen(pad, playingVideo) {
     last = now;
     const from = video, { videoWidth: width, videoHeight: height } = video;
     try {
-      const seen = await read(from, { width, height, known, wheel: pad.choosing(), prompts: true });
       // The stream can change, or the player stop, during a read. An old picture is worse than none.
-      if (!seen || from !== video || from.videoWidth !== width || pad.watching() === null || performance.now() - now > 250) return;
+      const late = () => from !== video || from.videoWidth !== width || pad.watching() === null || performance.now() - now > 250;
+      const follow = (marks) => { if (mode === 'auto' && !late()) label(labels, from, marks); };
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), prompts: true }, follow);
+      if (!seen || late()) return;
       if (seen.at) known = seen.at;
-      if (mode === 'auto') label(labels, from, seen.marks);
-      loose = mode === 'auto' && seen.marks.some(({ times }) => times);
+      follow(seen.marks);
+      loose = mode === 'auto' && seen.loose;
       delete seen.at;
       delete seen.marks;
+      delete seen.loose;
       pad.saw(seen);
     } catch {
       last = now + 1000;          // a protected stream can disallow reading

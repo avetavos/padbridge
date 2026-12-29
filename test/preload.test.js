@@ -431,6 +431,8 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
   p.down('F3');
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgUp', L: undefined, R: undefined, first: undefined });
+  const { game } = p.prompts.labels;
+  assert.deepEqual([game.A, game.DOWN, game.R], ['Space', 'Z', 'เมาส์'], 'for the pages that tell how to play');
   p.down('F3');
   p.down('F4');
   assert.equal(p.prompts.mode, 'legend');

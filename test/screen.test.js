@@ -312,14 +312,14 @@ test('a button on something in the world is found and followed, and forgotten wh
       return { canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) };
     }
   };
-  let sure = true;
   const matcher = () => (data, w, h) => {
     const at = target && { x: target.x - source.x, y: target.y - source.y };
-    return at && at.x > 9 && at.y > 9 && at.x < w - 9 && at.y < h - 9 ? [{ button: 'Y', ...at, size: 18, wide: 18, sure }] : [];
+    return at && at.x > 9 && at.y > 9 && at.x < w - 9 && at.y < h - 9 ? [{ button: 'Y', ...at, size: 18, wide: 18 }] : [];
   };
   try {
     const scan = createScan(PARTS, matcher);
-    const look = () => scan({}, { width: 1920, height: 1080, prompts: true });
+    let followed;
+    const look = () => { followed = null; return scan({}, { width: 1920, height: 1080, prompts: true }, (marks) => { followed = marks; }); };
     const until = (times) => { let seen; for (let i = 0; i < times; i++) seen = look(); return seen; };
     target = { x: 500, y: 300 };
     assert.deepEqual(until(6).marks.map(({ x, y }) => [x, y]), [[500, 300]]);
@@ -327,8 +327,12 @@ test('a button on something in the world is found and followed, and forgotten wh
       target = { x: target.x + 30, y: target.y - 10 };
       const { marks, hits } = look();
       assert.deepEqual(marks.map(({ x, y }) => [Math.round(x), Math.round(y)]), [[target.x, target.y]], `step ${i}`);
+      assert.deepEqual(followed, marks, 'and told before the rest is read');
       assert.deepEqual(hits, [], 'only the corner tells what E does');
     }
+    const { x } = target;
+    target = { x: x + 0.6, y: target.y };
+    assert.equal(look().marks[0].x, x, 'a label does not tremble');
     target = null;
     assert.deepEqual(until(3).marks, []);
     target = { x: 1244, y: 691 };
@@ -336,8 +340,5 @@ test('a button on something in the world is found and followed, and forgotten wh
     assert.equal(seen.marks.length, 1);
     assert.equal(seen.marks[0].first, true);
     assert.equal(seen.hits[0].button, 'Y');
-    sure = false;
-    target = { x: 500, y: 300 };
-    assert.deepEqual(until(8).marks, [], 'a poor likeness counts only in the corner');
   } finally { globalThis.OffscreenCanvas = saved; }
 });
