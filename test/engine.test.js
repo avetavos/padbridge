@@ -611,6 +611,8 @@ test('a stolen car starts with one key: S pulls the stick back while the game sh
   assert.ok(game.axes[3] > 0.9, 'all the way down');
   assert.ok(!world.using().includes('LT'), 'and no brake');
   game.hotwire = false;
+  game.wait(1000);
+  assert.deepEqual([Math.round(game.axes[3]), world.using()], [0, []], 'the key still held neither tilts the camera nor backs off');
   world.up('KeyS');
   game.wait(1000);
   assert.equal(world.labels.R, mouse);

@@ -238,6 +238,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.scroll) sight.scrollAt = now;
     if (seen.water) sight.waterAt = now;
     if (seen.pull) sight.pullAt = now;
+    // The car runs, half a second after the pull at most. Held on, the key would tilt the camera; it brakes when pressed again.
+    else if (now - sight.pullAt > 800) for (const [code, { command }] of held) if (command.hold?.[0] === 'RS_DOWN' && command.offer) { held.delete(code); cached = null; }
     if (seen.lift) sight.liftAt = now;
     if (seen.stick) sight.stickAt = now;
     if (seen.studio) sight.studioAt = now;
