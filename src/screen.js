@@ -342,7 +342,7 @@ const PARTS = [
  * are the pad's buttons that are pressed. It calls
  * `follow` with the pad's buttons that were on screen before, `marks`, as soon as it knows where they are
  * now. `about` is the kind of vehicle when the game shows its controls. Only when asked for: `ring` looks for
- * the ring of a lock, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
+ * the ring of a lock, `everywhere` for new buttons in the whole picture instead of a quarter, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
  * `shadow` a small copy of the whole picture as `shadowPixels`.
  */
 function createScan(parts, matcher) {
@@ -365,7 +365,7 @@ function createScan(parts, matcher) {
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
-  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, ring, ocr, shadow }, follow) => {
+  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow }, follow) => {
     const u = width / 1920, v = height / 1080;
     // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
     if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
@@ -462,10 +462,12 @@ function createScan(parts, matcher) {
         marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, times: 2, missed: 0 }];
         seen.marks.push(hit);
       }
-      // New ones can be anywhere: look in one part of the picture after another.
-      band = (band + 180) % 720;
-      for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
-        if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
+      // New ones can be anywhere: look in one part of the picture after another, or in all if there is time.
+      for (let left = everywhere ? 4 : 1; left--;) {
+        band = (band + 180) % 720;
+        for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
+          if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
+        }
       }
       seen.loose = marks.length > 0;
       seen.about = about;
@@ -637,7 +639,7 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
       const also = pad.looksFor();
       const ocr = also.words && !reading && now >= nextRead ? recognition?.layout : undefined;
       const sample = srcObject?.active && srcObject.getVideoTracks().length ? shadow?.prepare(now, same) : undefined;
-      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, ring: also.ring, ocr, shadow: !!sample }, follow);
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: wait > 0, ring: also.ring, ocr, shadow: !!sample }, follow);
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
       follow(seen);

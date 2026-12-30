@@ -606,6 +606,15 @@ test('a button on something in the world is found and followed, and forgotten wh
       target = { x, y };
       assert.deepEqual(until(6).marks.map((mark) => [mark.x, mark.y, mark.ring]), [[x, y, true]], `with all that is around it, at ${x}, ${y}`);
     }
+    // Between looks far apart there is time to look everywhere.
+    for (const y of [100, 300, 460, 640]) {
+      target = null;
+      until(3);
+      target = { x: 500, y };
+      const rare = () => scan({}, { width: 1920, height: 1080, prompts: true, everywhere: true }, () => {});
+      rare();
+      assert.equal(rare().marks.length, 1, `at the second look, at ${y}`);
+    }
     // The page with the controls always has View here. The heading over the controller says what they are for.
     target = { x: 664, y: 176, button: 'VIEW' };
     for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [80, undefined]]) {
