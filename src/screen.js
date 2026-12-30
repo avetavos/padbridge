@@ -588,6 +588,8 @@ function createScan(parts, matcher) {
           if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
         }
       }
+      // A car without its key: the stick to pull back, in the middle of the screen.
+      if (seen.marks.some(({ button, x, y }) => button === 'RS_DOWN' && Math.hypot(x - 642, y - 362) < 30)) seen.pull = true;
       seen.loose = marks.length > 0;
       seen.about = about;
     }

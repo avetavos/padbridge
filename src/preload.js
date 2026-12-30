@@ -190,7 +190,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -230,6 +230,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.zoom) sight.zoomAt = now;
     if (seen.scroll) sight.scrollAt = now;
     if (seen.water) sight.waterAt = now;
+    if (seen.pull) sight.pullAt = now;
     if (seen.lift) sight.liftAt = now;
     if (lifting(now)) seen.ui = null;                             // RERACK is where menus have their way out
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
@@ -405,6 +406,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     autodrive: () => sight.bars && prompts(now).includes('B'),
     weapons: () => now - sight.slotAt < 150,
     water: () => now - sight.waterAt < 1000,
+    pull: () => now - sight.pullAt < 500,
   }[scene]?.() ?? (open === scene && !pinned));
 
   // ── State -> gamepad ──
@@ -1392,7 +1394,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Keys to write over the pad's buttons that the game shows. */
   let labelled = '';
   /** What the labels follow: the layers of keys, and a scene, in which a key can be for something else. */
-  const labelsFor = () => layers().join() + (sight.bars ? ' scene' : '');
+  const labelsFor = () => layers().join() + (sight.bars ? ' scene' : '') + (onScreen('pull', performance.now()) ? ' pull' : '');
   function syncPrompts() {
     if (isTester) return;
     labelled = labelsFor();
@@ -1408,6 +1410,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
         // does it in a scene. Other offers are on buttons that have a key of their own.
         const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer : command;
+        if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
           if (!button || more.length) continue;
@@ -1430,6 +1433,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return labels;
     };
     const labels = labelsOf(layers());
+    // The help box beside it says to use the stick, which is this key as well.
+    if (labels.RS_DOWN && onScreen('pull', performance.now())) labels.R = labels.RS_DOWN;
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;

@@ -271,6 +271,31 @@ test('tells the left stick pushed down, an L with an arrow under it, from the wh
   }
 });
 
+test('tells the right stick to pull back, as it is in a car without its key, from the whole stick and from slots in a post', () => {
+  // As measured in the game: the R a little above the middle of a disc of 19, and the arrow under it.
+  const r = (u, v) => (u > -2.7 && u < -1 && v > -4.3 && v < 4.3) || (v > -4.3 && v < -3 && u > -2 && u < 2.2) || (v > -0.7 && v < 0.6 && u > -2 && u < 2) ||
+    (u > 1.5 && u < 3.2 && v > -3.8 && v < 0.2) || (v > 0 && v < 4.3 && Math.abs(u - v * 0.55 - 0.4) < 0.95);
+  const arrow = (u, v) => v > 5.6 && v < 8.4 && Math.abs(u - 0.2) < (8.4 - v) * 0.95;
+  const slot = (u, v) => Math.hypot(u, v + 3) < 2.6 || (Math.abs(u) < 1.4 && v > -3 && v < 4.5) || Math.hypot(u, v - 13.5) < 2.6 || Math.hypot(u, v + 19.5) < 2.6;
+  const draw = (behind, ink, post) => {
+    const W = 80, H = 60, rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = x + dx - 40, v = y + dy - 30, far = post ? Math.abs(u) : Math.hypot(u, v);
+        sum += far < 9.2 ? (ink(u, v) ? 22 : 254) : far < 10.6 ? 40 : behind;
+      }
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    return matchPrompts(rgba, W, H).filter(({ button }) => button === 'RS_DOWN').map(({ x, y }) => Math.hypot(x - 40, y - 30) <= 1.5);
+  };
+  for (const behind of [40, 120, 217]) {
+    assert.deepEqual(draw(behind, (u, v) => r(u, v) || arrow(u, v)), [true], `on ${behind}`);
+    assert.deepEqual(draw(behind, r), [], `the whole stick, on ${behind}`);
+    assert.deepEqual(draw(behind, slot, true), [], `a post with slots, on ${behind}`);
+  }
+});
+
 /** Only what the labels need of a page: what is in the box, and where. The video is 1280 wide in it, or `wide`. */
 function labelPage(t, wide = 1280) {
   const page = { made: 0, box: null };

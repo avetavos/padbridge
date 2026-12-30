@@ -511,6 +511,26 @@ test('in a page of a menu that scrolls with the right stick, the mouse wheel doe
   assert.deepEqual(world.using(), ['DOWN'], 'the list');
   world.up('KeyS');
 });
+test('a stolen car starts with one key: S pulls the stick back while the game shows it, and brakes after', async () => {
+  const { world, game } = await play();
+  game.tap('F1');
+  const mouse = world.labels.R;
+  game.hotwire = true;
+  game.wait(1000);
+  assert.deepEqual([world.labels.RS_DOWN, world.labels.R], ['S', 'S'], 'the label, also in the help box');
+  world.down('KeyS');
+  game.wait(100);
+  assert.ok(game.axes[3] > 0.9, 'all the way down');
+  assert.ok(!world.using().includes('LT'), 'and no brake');
+  game.hotwire = false;
+  world.up('KeyS');
+  game.wait(1000);
+  assert.equal(world.labels.R, mouse);
+  world.down('KeyS');
+  game.wait(100);
+  assert.deepEqual(world.using(), ['LT']);
+  world.up('KeyS');
+});
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
   const notches = (n, deltaY, ms = 0) => { for (let i = 0; i < n; i++) { world.fire('wheel', { deltaY }); game.wait(ms); } };

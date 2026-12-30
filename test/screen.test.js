@@ -552,6 +552,14 @@ test('both triggers side by side over a B are weights to lift, and nothing else 
     const LT = ['LT', 1215, 656], RT = ['RT', 1244, 656], B = ['B', 1244, 691];
     assert.equal(lifts(LT, RT, B), true, 'LIFT, and PUT DOWN');
     for (const marks of [[RT, B], [LT, B], [LT, RT], [['LT', 1244, 621], RT, B], [['LT', 1100, 656], RT, B]]) assert.equal(lifts(...marks), undefined, JSON.stringify(marks));
+    // The stick to pull back in a car without its key is in the middle of the screen. New buttons there have to be seen twice.
+    const pulls = (x, y) => {
+      shown = [['RS_DOWN', x, y]];
+      const scan = createScan(PARTS, matcher), look = () => scan({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).pull;
+      return Array.from({ length: 12 }, look).at(-1);
+    };
+    assert.equal(pulls(642, 362), true);
+    assert.equal(pulls(400, 362), undefined, 'and nowhere else');
   } finally { globalThis.OffscreenCanvas = saved; }
 });
 
