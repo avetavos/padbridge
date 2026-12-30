@@ -269,6 +269,8 @@ if (!app.requestSingleInstanceLock()) {
     .replace(/\s(Electron|PadBridge|padbridge)\/\S+/g, '');
 
   app.on('second-instance', openSettings);
+  // A laptop with two graphics chips gives us the slow one: on a GTX 1050 a label comes in 6 ms, on the Intel beside it in 15.
+  if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
   app.whenReady().then(() => {
     config = loadConfig();
     if (!skipLocalOCR && process.platform === 'darwin' && fs.existsSync(path.join(__dirname, 'native/ocr.node'))) {
