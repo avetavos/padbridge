@@ -109,7 +109,7 @@ function findHud(grey, known) {
       }
     }
   }
-  if (!map) return { map: false, clock: false, card: false, panel: false, air: false };
+  if (!map) return { map: false, clock: false, card: false, panel: false, air: false, route: false };
 
   // The rest is read at places given from the map's top-left corner, at its default size.
   const unit = map.h / 167;
@@ -166,6 +166,9 @@ function findHud(grey, known) {
   const clock = Math.abs(unit - 1) < 0.02
     ? likeness(grey, W, M, map.x + 262, map.y + 18, { reach: 2 }) > 0.6
     : [218, 234, 250, 266].every((x) => lettering(x, 11, 16, 18).share > 0.055);     // all along: an icon can be as bright
+  // On the way to a destination the top left corner says how far it is, "444 ft" or "0.14 mi": white, and three
+  // letters wide at least. What else lights up there, the icon without a route or a blip, is narrower (1080p).
+  const route = [10, 26, 42].every((x) => lettering(x, 11, 16, 18).share > 0.055);
   // The card sits on top of the map: lines of white text, 28 apart, right in the middle of a dark panel,
   // and under them a strip with two icons and nothing else. Dim, the icons hardly count; lit green, as on a
   // boat or in a plane, they are 0.084 of the strip at most. The name of a district and the next turn go
@@ -203,7 +206,7 @@ function findHud(grey, known) {
     }
     air = on >= n - 1;
   }
-  return { map: true, clock, card, panel, air, at: map };
+  return { map: true, clock, card, panel, air, route, at: map };
 }
 
 /**
@@ -404,7 +407,7 @@ function createScan(parts, matcher) {
     }
     const { data } = paint.getImageData(0, 0, 640, 512);
     toGrey(data, grey);
-    const seen = { ui: null, map: false, clock: false, card: false, panel: false, air: false, bars: false, blank: false };
+    const seen = { ui: null, map: false, clock: false, card: false, panel: false, air: false, route: false, bars: false, blank: false };
 
     const all = cut(120, 480, 32, 18);
     seen.blank = Math.max(...all) - Math.min(...all) < 12;

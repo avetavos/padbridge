@@ -249,6 +249,69 @@ test('thrown out of the car, or in the cinematic camera', async () => {
   game.wait(3200);
   assert.equal(game.keys(), 'foot');
 });
+test('where a route ends the game can take the player out of the car by itself: the keys follow', async () => {
+  // As at the house: out 3.5 s after the distance left the map. And slower, when the first answer is still the car's.
+  for (const [out, asks] of [[3500, 1], [9000, 2]]) {
+    const { game } = await play({ place: 'car', destination: true });
+    game.route = true;
+    game.wait(15000);
+    assert.equal(game.keys(), 'vehicle');
+    game.done.length = 0;
+    game.park(out);
+    game.wait(out);
+    assert.ok(game.until('foot') < (asks === 1 ? 3000 : 6500), `standing beside the car after ${out} ms`);
+    game.wait(20000);
+    assert.equal(game.keys(), 'foot');
+    assert.deepEqual(game.done, Array(asks).fill('ask'), 'F was never pressed');
+  }
+});
+test('the end of a route asks the game twice at most, and only in a vehicle', async () => {
+  const { world, game } = await play({ place: 'car', destination: true });
+  game.route = true;
+  game.wait(15000);
+  game.done.length = 0;
+  game.scene = true;                                               // the cinematic camera hides the map, the route goes on
+  game.wait(12000);
+  game.scene = false;
+  game.wait(12000);
+  assert.deepEqual(game.done, [], 'hidden is not ended');
+  game.tap('KeyP');                                                // nor does the pause menu end it
+  game.wait(12000);
+  world.escape();
+  game.wait(12000);
+  assert.deepEqual(game.done, ['pause', 'back']);
+  game.done.length = 0;
+  game.route = false;                                              // there, and driving on
+  world.down('KeyW');
+  game.wait(40000, () => assert.ok(world.using().includes('RT'), 'the gas stays down'));
+  world.up('KeyW');
+  assert.deepEqual(game.done, ['ask', 'ask']);
+
+  const later = await play({ place: 'car' });
+  later.game.route = true;
+  later.game.wait(15000);
+  later.game.route = false;                                        // there: a scene, and after it on foot with no map
+  later.game.wait(3000);
+  later.game.scene = true;
+  later.game.wait(9000);
+  later.game.arrive('foot');
+  later.game.scene = false;
+  later.game.wait(60000);
+  assert.equal(later.game.keys(), 'foot');
+  later.game.done.length = 0;
+  later.game.tap('KeyF');
+  later.game.wait(30000);
+  assert.deepEqual(later.game.done, ['in car'], 'a route that ended before is not about this car');
+
+  const walk = await play({ destination: true });
+  walk.game.wait(12000);
+  walk.game.route = true;
+  walk.game.wait(8000);
+  walk.game.done.length = 0;
+  walk.game.route = false;
+  walk.game.wait(30000);
+  assert.deepEqual(walk.game.done, [], 'on foot there is nothing to find out');
+});
 
 test('menus get menu keys the moment they show, and the game its own when they are gone', async () => {
   const { world, game } = await play({ place: 'car' });

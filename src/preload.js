@@ -152,6 +152,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function change(nextPlace, nextOpen, nextOutside = outside) {
     if (nextPlace === place && nextOpen === open && nextOutside === outside) return;
     const moved = nextPlace !== place;
+    if (moved) sight.routeAt = -Infinity;                         // a route that ended before says nothing about the new place
     place = nextPlace;
     open = nextOpen;
     outside = nextOutside;
@@ -183,7 +184,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -245,6 +246,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (now - sight.uiAt > (out ? 40 : more || now - used.pick < 2000 ? 800 : 300)) change(place, null);
     }
     if (!seen.blank) sight.blank = null; else sight.blank ??= now;
+    // How far it is to a destination, on the map. A scene or a menu that hides the map does not end the route.
+    if (seen.route || (!seen.map && now - sight.routeAt < 5000)) sight.routeAt = now;
     if (seen.ui || (open && open !== 'phone') || SCENES[wordsAt(now)?.cue]) sight.mapAt = sight.mapFrom = sight.hiddenAt = now;
     else if (!seen.blank) watchPlace(seen, now);
     else if (now - sight.blank > 500) sure = false;               // loading, or waking up somewhere else
@@ -294,8 +297,18 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const again = name?.aircraft && craft?.vehicle === name.vehicle && name.sampled > craft.sampled && name.sampled - craft.sampled <= 1200;
     if (!again) craft = name;
     else { settle('fly', 'aircraft'); return; }
+    // Where a route ends the game can stop the car and take the player out by itself: the map stays, and F was
+    // never pressed. At a house that took 3.5 s from when the distance left the map (1080p recording), so after
+    // 5 the game is asked. Asked too early it answers with the card, which stays for 8 s: until 20 s a card
+    // leaves it open, and the game is asked again.
+    // shortcut: one arrival measured, a slower one gets walking keys only at the second ask, 14 s after the
+    // route ended; set the 5 s again when more arrivals are recorded.
+    const past = now - sight.routeAt;
+    const arriving = place !== 'foot' && past > 5000 && past < 20000;
+    if (arriving && !sight.arriving) { sure = false; asks = 0; }
+    sight.arriving = arriving;
     // An aircraft adds a scale to the map. So does a parachute, but that comes without a card.
-    if (card) { settle(air || place === 'fly' || left === 'fly' ? 'fly' : 'drive', 'card'); return; }
+    if (card) { settle(air || place === 'fly' || left === 'fly' ? 'fly' : 'drive', 'card', !arriving); return; }
     if (place === 'drive' && air && now - sight.airFrom > 120) { settle('fly', 'scale'); return; }
     // The two fade out in any order, so a time that came with a card has to be alone for longer.
     if (sight.alone && now - sight.alone > (sight.paired ? 700 : place === 'foot' || !sure ? 200 : 1500)) { settle('foot', 'clock'); return; }
