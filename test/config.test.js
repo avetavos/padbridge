@@ -59,7 +59,7 @@ test('duplicates, reserved and invalid codes are dropped', () => {
 test('a command can be left without a key, but the toggle cannot', () => {
   const p = read({ keys: { drive: { HORN: [] } }, app: { TOGGLE: [] } });
   assert.deepEqual(p.keys.drive.HORN, []);
-  assert.deepEqual(p.app.TOGGLE, ['F8', 'Backslash']);
+  assert.deepEqual(p.app.TOGGLE, ['F8']);
 });
 test('mouse values are clamped', () => {
   const { mouse } = read({ mouse: { cm360: 999, smoothing: -1, dpi: NaN } });
@@ -126,7 +126,8 @@ test('what GTA V has too is on the key it has there', () => {
 
 test('one key for a command: in play that is all, in lists the mouse points and clicks as well', () => {
   const lists = ['menu', 'map', 'xbox', 'phone', 'radio'];
-  const { keys } = sanitize().profiles.gta6;
+  const { keys, app } = sanitize().profiles.gta6;
+  for (const [id, codes] of Object.entries(app)) assert.equal(codes.length, 1, `${id}: ${codes}`);
   for (const [layer, commands] of Object.entries(keys)) {
     for (const [id, codes] of Object.entries(commands)) {
       const mouse = codes.filter((code) => /^(Mouse|Wheel)/.test(code));

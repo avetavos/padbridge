@@ -346,7 +346,7 @@ test('the key map shows the keys as the labels over the game do', () => {
     } });
     return node;
   };
-  p.down('Backquote');
+  p.down('F10');
   assert.equal(rows['เดินหน้า'], '[W]');
   assert.equal(rows['เมนูของเกม หรือย้อนกลับ'], '[Esc]', 'which is no key of a command');
   assert.equal(rows['เลือก (A)'], undefined, 'keys of a menu, on foot');

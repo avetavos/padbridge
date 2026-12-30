@@ -14,8 +14,9 @@ const BUTTONS = [
 
 /** Shortcuts for PadBridge itself; the same in every situation. */
 const APP_ACTIONS = [
-  { id: 'TOGGLE', label: 'เริ่ม / หยุด', keys: ['F8', 'Backslash'] },
-  { id: 'OVERLAY', label: 'แสดง / ซ่อนผังปุ่ม', keys: ['Backquote', 'F10'] },
+  { id: 'TOGGLE', label: 'เริ่ม / หยุด', keys: ['F8'] },
+  // Not the key left of 1, which changes the language on a Thai Windows.
+  { id: 'OVERLAY', label: 'แสดง / ซ่อนผังปุ่ม', keys: ['F10'] },
   { id: 'PLACE', label: 'แก้เอง: เดินเท้า / รถ', keys: ['F1'] },
   { id: 'FLY', label: 'แก้เอง: เครื่องบิน', keys: ['F2'] },
   { id: 'POINTER', label: 'แก้เอง: เมนู', keys: ['F3'] },
