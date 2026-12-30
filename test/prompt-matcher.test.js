@@ -13,6 +13,9 @@ const strokes = {
     (x > -2.9 && [[0.6, -1.45], [0.9, 1.75]].some(([right, middle]) => Math.abs(Math.hypot(Math.max(0, x - right), y - middle) - 1.6) < 0.8)),
   X: (x, y) => Math.abs(Math.abs(x) - Math.abs(y) * 0.73) < 0.88,
   Y: (x, y) => (y > 0 ? Math.abs(x) : Math.abs(Math.abs(x) + y * 0.73)) < 0.88,
+  // Left of the middle, as in the help boxes of the tutorial.
+  L: (x, y) => y < 3.85 && x > -2.3 && (x < -0.74 || (y > 2.3 && x < 2.85)),
+  I: (x) => Math.abs(x + 1.5) < 0.8,
   O: (x, y) => Math.abs(Math.hypot(x, y) - 3.2) < 0.9,
   '+': (x, y) => Math.abs(x) < 0.85 || Math.abs(y) < 0.85,
   ' ': () => false,
@@ -47,8 +50,12 @@ test('locates each face button once at the sizes of the game and at several brig
     }
   }
 });
+test('finds the L of the whole left stick, whose letter is not in the middle of the disc', () => {
+  for (const size of [18, 19, 20]) assert.deepEqual(detect('L', size, 250).map(({ button, x }) => [button, Math.abs(x - 20) <= 1]), [['L', true]], `of ${size}`);
+});
 test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(detect('O+ ', 18, 185), []);
+  for (const size of [18, 19, 20]) assert.deepEqual(detect('I', size, 250), [], 'an upright line');
   assert.deepEqual(detect('A', 11, 250), [], 'the player on the small map');
   assert.deepEqual(matchPrompts(new Uint8ClampedArray(100 * 100 * 4).fill(90), 100, 100), []);
 });

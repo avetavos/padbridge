@@ -127,10 +127,10 @@ function createMatcher() {
     }
 
     const grid = new Float32Array(64);
-    function classify(x, y, size, only) {
+    function classify(x, y, size, only, aside = 0) {
       let sum = 0, squares = 0;
       for (let i = 0; i < grid.length; i++) {
-        const value = sample(x + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18);
+        const value = sample(x + aside + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18);
         grid[i] = value;
         sum += value;
         squares += value * value;
@@ -272,9 +272,10 @@ function createMatcher() {
           const x = (left + right) / 2;
           const margin = Math.ceil(size * 0.56);
           if (x < margin || x >= width - margin || y < margin || y >= height - margin || !isDisc(x, y, size)) continue;
-          classify(x, y, size);
-          classify(x, y + 0.5, size);
-          classify(x, y - 0.5, size);
+          for (const dy of [0, 0.5, -0.5]) {
+            classify(x, y + dy, size);
+            classify(x, y + dy, size, 'L', -1);               // its letter can be left of the middle
+          }
         }
       }
     }
