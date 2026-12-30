@@ -790,6 +790,7 @@ test('the phone leaves the player walking', async () => {
   game.tap('Mouse1');
   game.wait(1800);
   assert.equal(game.screen, 'phone');
+  assert.deepEqual([world.labels.first, world.labels.A, world.labels.B], [undefined, '↵', '⌫'], 'on every page the same key, whatever is first there');
   world.down('KeyW');
   game.wait(60);
   assert.deepEqual(world.using(), ['LY']);

@@ -1424,6 +1424,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           // The keys of the whole stick, L, go together on one label, a letter each. One with a long name is only for
           // the stick with an arrow, which the game shows for one way of it: pull back to take off.
           if (button.startsWith('LS_') && name.length > 1) { long[button] ??= name; continue; }
+          // The pages of the phone each have something else first, where A and B are always the same.
+          if (command.first && from[0] === 'phone') continue;
           const mark = command.first ? 'first' : button;
           if ((owner[mark] ??= layer) !== layer || into[mark]) continue;
           into[mark] = name;
