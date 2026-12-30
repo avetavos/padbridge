@@ -1415,6 +1415,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
+    // The messages scroll with the arrows and the wheel as well as with the right stick.
+    if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
     // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
     if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));

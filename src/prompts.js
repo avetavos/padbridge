@@ -75,10 +75,10 @@ function createMatcher() {
       '......--.....--......',
     ],
     RY: [
-      '.......-.....-.......', '.....-..#####..-.....', '....-.###.-####.-....', '...-####.---####.-...', '..-####.-----####.-..', '.-.###############.-.',
-      '..#####......######..', '-######.-..--.#####.-', '-######.-###--######-', '.######.-.#.--######-', '.######.-----.######-', '.######.-..-.#######-',
-      '-######.-##--#######-', '-######.-##.-.#####.-', '-.#####..###..#####..', '.-################.-.', '...####.----.#####-..', '..-.####.---.####.-..',
-      '...-.####...###.-....', '.....-..#####..-.....', '.......--...--.......',
+      '.....----...----.....', '....--.###.##..--....', '...-..###.-.###.--...', '..-.####.---.###.--..', '.--#####.....####.--.', '.-######....######.-.',
+      '-.#####.----.#####.--', '-.#####.-.#.-.#####--', '-.#####.-.#.-.#####.-', '-.#####.-----######.-', '-.#####.-.--.######.-', '-.#####.-..-.######--',
+      '-.#####.-.#.-.#####--', '--#####..###..####.--', '.-.###############--.', '.--.####----.####.--.', '..--.###.--.####.--..', '..---.####.###.----..',
+      '....---..###..---....', '.....-----------.....',
     ],
     // Only the L, the arrow under it and what is lit around them. With all of the disc, any disc would fit.
     LS_DOWN: [
@@ -202,11 +202,13 @@ function createMatcher() {
         const at = top * width + left;
         // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
         const pale = light < 130 && grey[at - 4] > light;
+        // Every letter on a disc is somewhat like the right stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
+        const slack = button === 'RY' ? 0.03 : 0.1;
         let wrong = 0, i = 0;
         for (; i < n; i++) {
           const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = pale && !least[i] ? 0.85 * light : most[i] * light;
           const fit = (v) => v >= low && v <= high;
-          if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * 0.1) break;
+          if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * slack) break;
         }
         if (i < n) continue;
         let best = closer(drawing, up, left, top, none, [pale ? 1 : 1.06], 1);
@@ -216,7 +218,7 @@ function createMatcher() {
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
         // The whole stick, R, is not unlike the one with arrows. The stick pulled back is 0.99 in a recording, L without
         // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
-        if (score < ({ RY: 0.9, LS_DOWN: 0.94 }[button] ?? (pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
+        if (score < ({ RY: 0.93, LS_DOWN: 0.94 }[button] ?? (pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }

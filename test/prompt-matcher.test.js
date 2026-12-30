@@ -199,6 +199,28 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
+test('finds the right stick with arrows above and below in a corner of the screen and in a help box', () => {
+  const r = (u, v) => (Math.abs(v) < 4 && u > -2.6 && u < -1) || (v > -4 && v < -2.9 && u > -2 && u < 2) || (Math.abs(v) < 0.7 && u > -2 && u < 2) ||
+    (v > -3.6 && v < 0 && u > 1.5 && u < 3) || (v > 0 && v < 4 && Math.abs(u - v * 0.6 - 0.4) < 0.9);
+  const arrow = (u, v) => v > 5.4 && v < 8 && Math.abs(u) < (8 - v) * 0.95;
+  const draw = (size, ink) => {
+    const rgba = new Uint8ClampedArray(60 * 60 * 4).fill(255);
+    for (let y = 0; y < 60; y++) for (let x = 0; x < 60; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = (x + dx - 30) * 18.7 / size, v = (y + dy - 30) * 18.7 / size;
+        sum += Math.hypot(u, v) > 9.35 || ink(u, v) ? 10 : 250;
+      }
+      rgba.fill(sum / 4, 4 * (y * 60 + x), 4 * (y * 60 + x) + 3);
+    }
+    return matchPrompts(rgba, 60, 60).map(({ button, x, y }) => [button, Math.hypot(x - 30, y - 30) <= 1]);
+  };
+  for (const size of [18.7, 20]) {
+    assert.deepEqual(draw(size, (u, v) => r(u, v) || arrow(u, v) || arrow(u, -v)), [['RY', true]], `of ${size}`);
+    assert.ok(draw(size, r).every(([button]) => button !== 'RY'), `the whole stick, of ${size}`);
+  }
+});
+
 test('tells the left stick pushed down, an L with an arrow under it, from the whole stick', () => {
   const W = 100, H = 60;
   /** A white disc of 20 at `cx`, 30 with a dark edge around it. `ink(u, v)`: where it is black, from its middle. */

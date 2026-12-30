@@ -501,6 +501,14 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
   assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
   assert.equal(p.prompts.labels.UD, 'ล้อ↕', 'up and down, which is zoom, before the keys for it are up');
+  assert.equal(p.prompts.labels.RY, 'เมาส์↕');
+  p.down('ArrowUp');
+  p.up('ArrowUp');
+  p.poll(300);
+  p.look({ ui: 'list' });
+  assert.deepEqual(shown('RY', 'B'), { RY: '↑↓', B: '⌫' }, 'SCROLL in the messages of the phone');
+  p.poll(4000);
+  p.look();
   p.down('F3');
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
   const { foot, drive, fly } = p.prompts.labels.game;
