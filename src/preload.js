@@ -223,7 +223,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Called for every look at the picture; see readScreen() in screen.js for what is in it. */
   function saw(seen) {
     if (!active || outside || measuring || calibration) return;
-    if (layers().join() !== labelled) syncPrompts();              // a wheel is held open, and has its own keys
+    if (labelsFor() !== labelled) syncPrompts();                  // a wheel is held open, and has its own keys
     const now = performance.now();
     if (now - sight.lookedAt > FRESH_MS) sight.backAt = now;
     if (!seen.blank) sight.lookedAt = now;
@@ -1331,9 +1331,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
 
   /** Keys to write over the pad's buttons that the game shows. */
   let labelled = '';
+  /** What the labels follow: the layers of keys, and a scene, in which a key can be for something else. */
+  const labelsFor = () => layers().join() + (sight.bars ? ' scene' : '');
   function syncPrompts() {
     if (isTester) return;
-    labelled = layers().join();
+    labelled = labelsFor();
     if (!active || !promptMode || outside || calibration || measuring) {
       updatePrompts(null);
       return;
@@ -1343,8 +1345,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       for (const [code, [layer, command]] of keys) {
         const name = pictureOf(code);
+        // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
+        // does it in a scene. Other offers are on buttons that have a key of their own.
+        const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer : command;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
-        for (const [[button, ...more], into] of [[command.hold ?? [], hold], [command.tap ?? [], tap]]) {
+        for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
           if (!button || more.length) continue;
           // The keys of the whole stick, L, go together on one label, a letter each. One with a long name is only for
           // the stick with an arrow, which the game shows for one way of it: pull back to take off.

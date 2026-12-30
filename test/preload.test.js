@@ -69,7 +69,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
     poll(ms = 0) { now += ms; return navigator.getGamepads(); },
     get prompts() { return prompts; },
     get pressed() { return [...pressed]; },
-    look() { eyes.saw({ ui: null, map: true, clock: false, card: false, panel: false, air: false, bars: false, blank: false }); },
+    look(more) { eyes.saw({ ui: null, map: true, clock: false, card: false, panel: false, air: false, bars: false, blank: false, ...more }); },
     capture() { input('keydown', { code: 'F8' }); },
   };
 }
@@ -468,6 +468,27 @@ test('F3 brings up the menu keys, and the first WASD press goes back to walking 
   p.down('F1');
   assert.equal(p.poll()[0].axes[1], -1);
   assert.equal(p.poll()[0].buttons[7].pressed, false);
+});
+
+test('holding Space skips a scene in a plane too, where it fires otherwise', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  p.down('F2');
+  p.look();
+  const held = () => { const { buttons } = p.poll(16)[0]; return ['A', 'RB'].filter((name, i) => buttons[[0, 5][i]].pressed).join(); };
+  const space = () => { p.down('Space'); const now = [held(), p.prompts.labels.A]; p.up('Space'); p.poll(300); return now; };
+  assert.deepEqual(space(), ['RB', '↵'], 'flying, Space fires and only Enter is A');
+  p.look({ bars: true });
+  p.look({ bars: true });
+  assert.deepEqual(space(), ['A', 'Space'], 'in a scene Space is A, and the label of SKIP says so');
+  p.look();
+  p.look();
+  assert.deepEqual(space(), ['RB', '↵'], 'and it fires again after the scene');
+  p.down('F1');
+  p.look({ bars: true });
+  p.look({ bars: true });
+  assert.deepEqual(space(), ['A', 'Space'], 'on foot Space was A all along');
 });
 
 test('PC labels follow the situation, rebinds and capture', (t) => {

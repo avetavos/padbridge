@@ -170,7 +170,8 @@ const COMMANDS = {
         cmd('GEAR', 'เก็บ / กางล้อ', ['KeyG'], { hold: ['LS'] }),
         cmd('VEHICLE', 'ลงจากเครื่อง', ['KeyF'], { hold: ['Y'] }),
       ],
-      ต่อสู้: [cmd('FIRE', 'ยิง', ['Space', 'Mouse2'], { hold: ['RB'] }), ...ITEMS],
+      // A scene is skipped by holding A, which no key is for in a plane: there the key that fires does it.
+      ต่อสู้: [cmd('FIRE', 'ยิง / ข้ามฉากเนื้อเรื่อง (ค้าง)', ['Space', 'Mouse2'], { hold: ['RB'], offer: { seen: 'cinema', hold: ['A'] } }), ...ITEMS],
       วิทยุ: RADIO,
       'กล้อง มือถือ เมนู': [
         ...MOVING,
