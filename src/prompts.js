@@ -194,21 +194,23 @@ function createMatcher() {
         const { button, n, across, along, xs, ys, least, most, up, x, y, size, wide } = drawing;
         if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
         const at = top * width + left;
+        // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
+        const pale = light < 130 && grey[at - 4] > light;
         let wrong = 0, i = 0;
         for (; i < n; i++) {
-          const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = most[i] * light;
+          const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = pale && !least[i] ? 0.72 * light : most[i] * light;
           const fit = (v) => v >= low && v <= high;
           if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * 0.1) break;
         }
         if (i < n) continue;
-        let best = closer(drawing, up, left, top, none, [1.06], 1);
+        let best = closer(drawing, up, left, top, none, [pale ? 1 : 1.06], 1);
         if (best.score < 0.6) continue;
         best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5);
         const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5);
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
         // The whole stick, R, is not unlike the one with arrows. The stick pulled back is 0.99 in a recording, L without
         // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
-        if (score < ({ RY: 0.9, LS_DOWN: 0.94 }[button] ?? 0.77) || tint(middle) > 40) continue;
+        if (score < ({ RY: 0.9, LS_DOWN: 0.94 }[button] ?? (pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
@@ -257,7 +259,7 @@ function createMatcher() {
         if (light < 50 || light - Math.min(rgba[base - 3], rgba[base - 7]) < 25 || tint(base) > 40) continue;
         // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
         const inside = gray(left + 1, y), at = y * width + left;
-        const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * 0.65;
+        const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * (inside < 130 && grey[k - 4] > inside ? 0.72 : 0.65);
         if (inside > light * 0.9 && edge(at) && edge(at - width) && edge(at + width)) shape(left, y, inside);
         // They are 17 to 21 wide. The player on the small map is an arrow on a disc too, not unlike an A, but of 11.
         for (let size = 15; size <= 23 && left + size < width; size++) {

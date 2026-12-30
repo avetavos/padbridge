@@ -136,6 +136,11 @@ test('finds the arrow that is meant, and the triggers', () => {
       assert.ok(Math.hypot(hits[0].x - 50, hits[0].y - 30) <= 1.5, `${name} at ${hits[0].x}, ${hits[0].y}`);
     }
     assert.deepEqual(picture((x, y) => (inside(x, y, 0) ? 103 : inside(x, y, 1) ? 8 : undefined), behind), [], 'no arrow is lit');
+    // A thin outline takes on some of what is behind it, and the sea of the map is brighter than a grey button.
+    for (const [name, on] of Object.entries(lit)) {
+      const [hit] = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) ? 72 : undefined), 145);
+      assert.equal(hit?.button, name, `${name} on the sea`);
+    }
     const hits = picture((x, y) => (block(x, y, 0) ? (letters(x, y) ? 5 : 250) : block(x, y, 1) ? 5 : undefined), behind);
     assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
     assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
