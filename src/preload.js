@@ -190,7 +190,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -261,7 +261,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.route || (!seen.map && now - sight.routeAt < 5000)) sight.routeAt = now;
     if (seen.ui || (open && open !== 'phone') || SCENES[wordsAt(now)?.cue]) sight.mapAt = sight.mapFrom = sight.hiddenAt = now;
     else if (!seen.blank) watchPlace(seen, now);
-    else if (now - sight.blank > 500) sure = false;               // loading, or waking up somewhere else
+    else if (now - sight.blank > 500) sure = sight.focus = false;               // loading, or waking up somewhere else
     watchRing(seen.breakIn && !seen.card, now);
     if (showStats === 2) renderStats();
   }
@@ -274,7 +274,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function watchPlace({ map, clock, card, panel, air }, now) {
     const { bars } = sight;
     // The cinematic camera hides the map, and so do the menus that are open while a key is held.
-    if (bars || wheel || macros.length || holding(({ opens }) => opens)) sight.mapAt = sight.hiddenAt = now;
+    // So does Focus, until it is ended or the map is back.
+    if (place === 'foot' || (map && now - sight.focusAt > 600)) sight.focus = false;
+    if (bars || sight.focus || wheel || macros.length || holding(({ opens }) => opens)) sight.mapAt = sight.hiddenAt = now;
     if (map) {
       if (now - sight.mapAt > 150) {                              // a flash can hide it for a moment
         sight.mapFrom = now;
@@ -431,6 +433,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (now < step.start + STEP_MS) on.add(step.button);
       else if (now > step.start + STEP_MS * 2) steps.shift();
     }
+    // Both sticks start and end Focus, whichever keys they are on. See watchPlace().
+    const both = on.has('LS') && on.has('RS');
+    if (both && !sight.both) { sight.focus = !sight.focus; sight.focusAt = now; }
+    sight.both = both;
     if (cacheable) cached = on;
     return on;
   }

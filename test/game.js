@@ -82,6 +82,8 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
       if (tapped('UP')) { game.done.push('phone'); go('phone', 1200); }
       if (tapped('DOWN')) { game.done.push('ask'); at(200, game.ask); }
       if (pressed('Y') && !on.has('LB')) door();
+      // Both sticks: Focus. It hides the small map, and lasts until they are pressed again.
+      if (on.has('LS') && on.has('RS') && !(before.has('LS') && before.has('RS'))) game.focus = !game.focus;
       const was = game.wheel;
       game.wheel = on.has('LB') && world.now - since.LB > 150;
       if (game.wheel) {
@@ -115,7 +117,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     const exit = open === 'counter' && { button: 'B', x: 1244, y: 691, ring: true, down: before.has('B') };
     // With the weights up, the way to put them down looks like the way out of a menu.
     const ui = open === 'map' ? 'map' : (open && !exit?.down) || game.weights === 'up' ? 'list' : null;
-    const behind = (open && open !== 'phone') || game.scene;
+    const behind = (open && open !== 'phone') || game.scene || !!game.focus;
     const map = (!behind || game.near) && (hud.map || now < hud.clock || !!game.parachute);
     if (!map || ui) hidden = now;                // the map fades in, and what is written on it can be read a little later
     return {

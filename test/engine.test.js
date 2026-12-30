@@ -363,6 +363,29 @@ test('M closes the map right into the game and Escape goes back to the menu, but
   assert.deepEqual(world.using(), [], 'the keys of the map are gone with it');
   world.up('PageUp');
 });
+test('Focus hides the small map of a vehicle for as long as it lasts, and W still drives', async () => {
+  for (const vehicle of ['boat', 'heli']) {
+    const { world, game } = await play({ place: vehicle });
+    game.wait(9000);
+    assert.equal(game.keys(), 'vehicle');
+    const focus = () => { world.fire('mousedown', { button: 3 }); game.wait(100); world.fire('mouseup', { button: 3 }); };
+    for (let i = 0; i < 2; i++) {
+      focus();
+      game.wait(12000);
+      assert.equal(game.keys(), 'vehicle', 'in Focus');
+      focus();
+      game.wait(4000);
+      assert.equal(game.keys(), 'vehicle', 'and after');
+    }
+    focus();
+    game.wait(3000);
+    game.focus = false;                          // it can end by itself
+    game.wait(3000);
+    game.arrive('foot');                         // thrown out
+    game.wait(4000);
+    assert.equal(game.keys(), 'foot');
+  }
+});
 test('a punch is R with nothing in the hands too, and the left button the trigger: a fist fight changes no key', async () => {
   const { world, game } = await play({ destination: true });      // the small map is on screen, and nothing in the hands
   const click = () => { world.fire('mousedown', { button: 0 }); const on = world.using().join(); world.fire('mouseup', { button: 0 }); game.wait(120); return on; };
