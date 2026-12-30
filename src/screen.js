@@ -376,7 +376,7 @@ function createScan(parts, matcher) {
     const search = (x, y, w, h, known = []) => {
       area ??= context(1280, 256);
       area.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
-      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y })))
+      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y, pressed: mark.down || down.includes(mark.button) })))
         .map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
     };
     // Some move with what they belong to, and their labels have to keep up. So they come before everything

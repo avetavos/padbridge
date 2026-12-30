@@ -7,7 +7,7 @@
  * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
  * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
  * down, `down`, it can only be told by that, or by being in a line of text: `along`, how far it may be to
- * either side. For pictures at 720p. Self-contained: it also runs in a worker.
+ * either side. `pressed`: the player holds it, so its letter need not be readable. For pictures at 720p. Self-contained: it also runs in a worker.
  */
 function createMatcher() {
   // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
@@ -274,7 +274,7 @@ function createMatcher() {
     }
     // While a button is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow is all
     // white. That is too little to go by anywhere but where the button just was.
-    for (const { button, x, y, size, wide, along } of known) {
+    for (const { button, x, y, size, wide, along, pressed } of known) {
       // The stick pulled back has not been seen down, and so little is drawn of it that a B close by would do.
       if (button === 'LS_DOWN') continue;
       const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
@@ -283,6 +283,9 @@ function createMatcher() {
         for (let small = 14; small < 17; small++) {
           for (let v = Math.round(y) - 12; v <= y + 12; v++) for (let u = Math.round(x) - 12; u <= x + 12; u++) if (isDisc(u, v, small, true)) classify(u, v, small, button);
         }
+        // The stream can wash the pale letter out: a B in a gun shop came to 0.62.
+        const there = (small) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => isDisc(Math.round(x) + dx, Math.round(y) + dy, small)));
+        if (pressed && !matches.some((m) => Math.hypot(m.x - x, m.y - y) < 12) && [14, 15].some(there)) matches.push({ button, x, y, size: 14, wide: 14, down: true });
         continue;
       }
       const left = x - drawing.x * 0.86, top = y - drawing.y * 0.86;

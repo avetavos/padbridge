@@ -17,6 +17,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const MIN_PRESS_MS = 50;
   // A wheel or menu that is open while a key is down needs this long to appear.
   const OPEN_MS = 200;
+  const LEAVE_MS = 2000;          // at most this long Escape holds the B of a shop; the ring takes 0.8 s to fill
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
   const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope'];      // keys laid over those of a place
@@ -66,6 +67,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let outside = false;            // the Xbox itself or another app is in front of the game
   let shown = null;               // tester: a layer picked on the settings page
   const sight = {};               // what the picture showed last
+  let exit;                       // the B in the corner where menus say how to leave them, if it is there
   let sure = false;               // whether `place` is known, or only assumed
   let why = 'initial';            // what that rests on, for F6
   let byHand = false;             // the player picked the place, so it stands until F, or until Z asks the game
@@ -154,6 +156,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const moved = nextPlace !== place;
     if (moved) sight.routeAt = -Infinity;                         // a route that ended before says nothing about the new place
     place = nextPlace;
+    if (open !== nextOpen) taps = taps.filter(({ leaves }) => !leaves);
     open = nextOpen;
     outside = nextOutside;
     releaseKeys();
@@ -226,7 +229,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
-    // Menus, the map and the phone all show a way out, in the same spot.
+    // Menus, the map and the phone all show a way out, in the same spot. While its button is down it is small and
+    // pale, and reads as no way out. Shops want it held: the menu is still there, and the key must not be let go.
+    exit = seen.hits?.find(({ button, x, y }) => button === 'B' && Math.abs(x - 1244) < 6 && Math.abs(y - 691) < 6);
+    if (open && !seen.ui && exit?.down) sight.uiAt = now;
     if (!seen.ui) sight.refused = false;
     if (seen.ui && !sight.refused) {
       sight.uiAt = now;
@@ -1013,7 +1019,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!active) return;
     if (calibration || measuring) { stopCalibration(); return; }
     const now = performance.now();
-    taps.push({ buttons: [open || outside ? 'B' : 'MENU'], until: now + 100 });
+    // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
+    const leaves = open && !outside && exit?.ring;
+    taps.push({ buttons: [open || outside ? 'B' : 'MENU'], until: now + (leaves ? LEAVE_MS : 100), leaves });
     used.key = now;
     setRing(false);
     if (open) startClosing(now, 'B');

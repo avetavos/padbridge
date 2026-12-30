@@ -108,6 +108,12 @@ test('a disc that is down, small and pale, is still told where it was', () => {
     }
     assert.deepEqual(picture('O', behind, [{ button: 'A', x: 46, y: 25, size: 18, wide: 18 }]), [], 'something else');
   }
+  // The stream can wash the letter out. While the player holds that button, a disc right there is enough.
+  const here = { button: 'B', x: 40, y: 30, size: 18, wide: 18 }, dark = () => 20;
+  assert.deepEqual(picture('O', dark, [here]), []);
+  assert.deepEqual(picture('O', dark, [{ ...here, pressed: true }]), [['B', true]], 'no letter to read');
+  assert.deepEqual(picture('O', dark, [{ ...here, x: 46, pressed: true }]), [], 'a disc beside it');
+  assert.deepEqual(picture(undefined, () => 250, [{ ...here, pressed: true }]), [], 'a white wall');
 });
 
 test('finds the arrow that is meant, and the triggers', () => {

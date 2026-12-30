@@ -97,7 +97,9 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
       }
     } else if (open) {
       const back = { pause: null, map: 'pause', list: 'map', page: 'pause', phone: null, shop: null }[game.screen];
-      if (pressed('B')) { game.done.push('back'); go(back, 230); }
+      if (game.screen === 'counter') {                              // a shop that is only left by holding B
+        if (on.has('B') && world.now - since.B > 800) { game.done.push('left'); go(null); }
+      } else if (pressed('B')) { game.done.push('back'); go(back, 230); }
       else if (pressed('MENU') && game.screen !== 'phone') { game.done.push('close'); go(null); }
       else if (pressed('A') && game.screen === 'pause') { game.done.push('map'); go('map', 630); }
       else for (const id of ['A', 'X', 'UP', 'DOWN', 'LEFT', 'RIGHT']) if (pressed(id)) game.done.push(id);
@@ -109,14 +111,16 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
   function picture() {
     const { now } = world;
     if (game.blank) return { ui: null, map: false, clock: false, card: false, air: false, bars: false, blank: true };
-    const ui = open === 'map' ? 'map' : open ? 'list' : null;
-    const behind = (ui && open !== 'phone') || game.scene;
+    // While the way out is down it is drawn smaller, and no longer reads as one.
+    const exit = open === 'counter' && { button: 'B', x: 1244, y: 691, ring: true, down: before.has('B') };
+    const ui = open === 'map' ? 'map' : open && !exit?.down ? 'list' : null;
+    const behind = (open && open !== 'phone') || game.scene;
     const map = (!behind || game.near) && (hud.map || now < hud.clock || !!game.parachute);
     if (!map || ui) hidden = now;                // the map fades in, and what is written on it can be read a little later
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
       route: map && !ui && game.route && now - hidden > 200,
-      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, hits: exit ? [exit] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
     };
   }
 

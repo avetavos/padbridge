@@ -554,6 +554,26 @@ test('a shop opens by itself, and pages can follow one another with a gap', asyn
   game.go(null);
   assert.ok(game.until('foot') < 660);
 });
+test('a shop is left by holding its way out, which looks like another button meanwhile', async () => {
+  for (const [name, hold, let_go] of [
+    ['Backspace', (world) => world.down('Backspace'), (world) => world.up('Backspace')],
+    ['the right button', (world) => world.fire('mousedown', { button: 2 }), (world) => world.fire('mouseup', { button: 2 })],
+    ['Escape, pressed once', (world) => world.escape(), () => {}],
+  ]) {
+    const { world, game } = await play();
+    game.go('counter', 300);
+    game.wait(1000);
+    hold(world);
+    game.wait(700, () => assert.deepEqual(world.using(), ['B'], `${name} stays down`));
+    game.wait(700);
+    assert.equal(game.screen, null, name);
+    let_go(world);
+    game.wait(300);
+    assert.equal(game.keys(), 'foot');
+    assert.deepEqual(world.using(), []);
+    assert.deepEqual(game.done.filter((what) => what !== 'ask'), ['left']);
+  }
+});
 test('M opens the map, however long the pause menu takes, and W moves it', async () => {
   const { world, game } = await play();
   game.tap('KeyM');

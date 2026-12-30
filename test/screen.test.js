@@ -525,7 +525,7 @@ test('a new stream is told apart, so that a clip never has pictures of two', asy
 
 test('a button on something in the world is found and followed, and forgotten when it is gone', () => {
   // A canvas that only remembers which part of the picture it holds, and a matcher that looks there.
-  let source, target = null, heading = 0;
+  let source, target = null, heading = 0, asked = [];
   const saved = globalThis.OffscreenCanvas;
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { Object.assign(this, { width, height }); }
@@ -534,6 +534,7 @@ test('a button on something in the world is found and followed, and forgotten wh
     }
   };
   const matcher = () => (data, w, h, known = []) => {
+    asked.push(...known);
     const at = target && { x: target.x - source.x, y: target.y - source.y };
     const room = at && Math.min(at.x, at.y, w - at.x, h - at.y);
     if (target?.pale && !known.some(({ button, x, y, along = 0 }) => button === (target.button ?? 'Y') && Math.abs(x - at.x) < along + 5 && Math.abs(y - at.y) < 5)) return [];
@@ -542,7 +543,7 @@ test('a button on something in the world is found and followed, and forgotten wh
   try {
     const scan = createScan(PARTS, matcher);
     let followed;
-    const look = (down) => { followed = null; return scan({}, { width: 1920, height: 1080, prompts: true, down }, ({ marks }) => { followed = marks; }); };
+    const look = (down) => { followed = null; asked = []; return scan({}, { width: 1920, height: 1080, prompts: true, down }, ({ marks }) => { followed = marks; }); };
     const until = (times) => { let seen; for (let i = 0; i < times; i++) seen = look(); return seen; };
     target = { x: 500, y: 300 };
     assert.deepEqual(until(6).marks.map(({ x, y }) => [x, y]), [[500, 300]]);
@@ -571,6 +572,16 @@ test('a button on something in the world is found and followed, and forgotten wh
       assert.deepEqual([!!mark.down, mark.size], [down, down ? 18 : size], `a disc of ${size}, after one of 18, is down or not`);
     }
     target = { x: 1244, y: 691, size: 18 };
+    look();
+    look(['Y']);
+    assert.ok(asked.some(({ button, pressed }) => button === 'Y' && pressed), 'the matcher is told what the player holds');
+    look();
+    assert.ok(!asked.some(({ pressed }) => pressed));
+    target.size = 14.8;
+    look(['Y']);
+    look();
+    assert.ok(asked.some(({ button, pressed }) => button === 'Y' && pressed), 'the picture is later than the key');
+    target.size = 18;
     look();
     // The name of who the player looks at comes with an LT that is down from the start.
     target = { x: 1244, y: 690, button: 'LT', pale: true };
