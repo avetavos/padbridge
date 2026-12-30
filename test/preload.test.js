@@ -711,3 +711,27 @@ test('F6 tells the keys in use from what the app makes of the game, and what tha
   press('F6');
   assert.equal(box.hidden, true);
 });
+
+test('while playing the corner tells the keys in use for a moment only: the money of the game is there', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  const box = p.elements.div;
+  const after = (ms) => { p.poll(ms); t.mock.timers.tick(ms); return box.hidden; };
+  assert.deepEqual([box.textContent, box.hidden], ['เดินเท้า', false]);
+  assert.equal(after(3100), true);
+  p.down('F1');
+  assert.deepEqual([box.textContent, box.hidden], ['รถและเรือ', false], 'other keys');
+  assert.equal(after(3100), true);
+  p.down('F6');
+  assert.equal(after(5000), false, 'with details it stays');
+});
+
+test('the button that the page keeps in the corner is not over the health of the game while playing', () => {
+  const p = page(), corner = { style: { visibility: '' } };
+  p.document.elementFromPoint = (x, y) => (x < 40 && y < 40 ? { closest: (what) => (what === 'button' ? corner : null) } : null);
+  p.capture();
+  assert.equal(corner.style.visibility, 'hidden');
+  p.down('F8');
+  assert.equal(corner.style.visibility, '');
+});

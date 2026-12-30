@@ -92,7 +92,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let overlayButton, fadeOverlayButton;
   let statsBox;
   let statsText = '';
-  let statsColor = '';
+  const GOOD = '#7be3a4';
+  let statsColor = '', told = '', tellTimer = 0;
   let calibration = null;         // measuring by hand: { step, startedAt, result }
   let measuring = null;           // measuring from the picture: what the stick is held at
   let promptMode = 'auto';
@@ -1028,6 +1029,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     updateCapture();
   }
+  let pageButton = null;
   function updateCapture() {
     if (!document.pointerLockElement) wantLock = false;
     if (active === wantLock) return;
@@ -1041,6 +1043,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     releaseAll();
     showLayer();
     if (active) announce();
+    // The page keeps a button in the corner, over the health of the game. It is of no use without a pointer.
+    if (active) {
+      pageButton = document.elementFromPoint?.(24, 24)?.closest('button');
+      while (pageButton?.parentElement?.offsetHeight < 90) pageButton = pageButton.parentElement;       // and what is behind it
+    }
+    if (pageButton) pageButton.style.visibility = active ? 'hidden' : '';
     reportCapture(active);
     renderHud();
   }
@@ -1123,7 +1131,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       flash(profile.mouse.steerAtOnce ? 'พวงมาลัยหักสุดทันที' : 'พวงมาลัยค่อยๆ หัก');
     }
     if (action === 'OVERLAY') toggleOverlay();
-    if (action === 'STATS') { showStats = (showStats + 1) % 3; syncStats(); }
+    if (action === 'STATS') { showStats = (showStats + 1) % 3; told = null; syncStats(); }
     if (action === 'CALIBRATE' && !isTester) {
       releaseAll();
       measuring = {};
@@ -1695,7 +1703,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     statsText = '';
     if (ping !== null) {
       statsText = `Ping ${ping} ms`;
-      statsColor = ping <= 30 ? '#7be3a4' : ping <= 70 ? '#ffd479' : '#ff9a8a';
+      statsColor = ping <= 30 ? GOOD : ping <= 70 ? '#ffd479' : '#ff9a8a';
       if (video) {
         if (video.framesPerSecond) statsText += `   ${Math.round(video.framesPerSecond)} fps`;
         const previous = run.previous;
@@ -1782,7 +1790,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
-    statsBox.hidden = !showStats || !statsBox.textContent;
+    // The game has its money and stars there, so while playing it goes away again, unless the connection is poor.
+    if (mode !== told) { told = mode; clearTimeout(tellTimer); tellTimer = mode && setTimeout(() => { tellTimer = 0; renderStats(); }, 3000); }
+    const poor = statsText && statsColor !== GOOD;
+    statsBox.hidden = !statsBox.textContent || (showStats === 1 ? active && !tellTimer && !poor : !showStats);
     const parent = document.fullscreenElement || document.body;
     if (statsBox.parentNode !== parent) parent.appendChild(statsBox);
   }
