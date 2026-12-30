@@ -602,6 +602,7 @@ test('in the Photo Studio W A S D and the mouse move the camera, also with its m
 test('a stolen car starts with one key: S pulls the stick back while the game shows it, and brakes after', async () => {
   const { world, game } = await play();
   game.tap('F1');
+  assert.equal(world.labels.LY, 'ShiftCtrl', 'the arm of a tow truck');
   const mouse = world.labels.R;
   game.hotwire = true;
   game.wait(1000);

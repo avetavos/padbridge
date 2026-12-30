@@ -420,7 +420,7 @@ test('there is a picture for every key that a command has', () => {
     const name = names.pictures[code] ?? names.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
     assert.ok(pictures.has(name), `${code}: ${name}`);
   }
-  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'ล้อ↕', 'Esc']) assert.ok(pictures.has(name), name);
+  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'ล้อ↕', 'Esc', 'ShiftCtrl']) assert.ok(pictures.has(name), name);
 });
 
 test('the grey left stick on the sea of the map is found wherever it falls between the rows', () => {

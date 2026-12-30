@@ -1456,8 +1456,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       }
       const labels = { ...tap, ...hold, tap, chord };
       if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
-      if (labels.LS_UP && labels.LS_DOWN) labels.LY = labels.LS_UP + labels.LS_DOWN;
       for (const way in long) labels[way] ??= long[way];
+      if (labels.LS_UP && labels.LS_DOWN) labels.LY = labels.LS_UP + labels.LS_DOWN;
       // The right stick is the mouse, except where that moves something else.
       if (['foot', 'drive', 'fly'].includes(from.at(-1)) || from[0] === 'studio') Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });
       return labels;
