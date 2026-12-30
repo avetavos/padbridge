@@ -184,25 +184,46 @@ test('tells the left stick pushed down, an L with an arrow under it, from the wh
   }
 });
 
-test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
-  // Only what the labels need of a page: what is in the box, and where.
-  let made = 0, box;
+/** Only what the labels need of a page: what is in the box, and where. The video is 1280 wide in it, or `wide`. */
+function labelPage(t, wide = 1280) {
+  const page = { made: 0, box: null };
   const createElement = (tag) => {
-    made += tag === 'kbd';
+    page.made += tag === 'kbd';
     const node = { style: {}, children: [], append(child) { node.children.push(child); child.parent = node; }, replaceChildren() { node.children = []; } };
     node.remove = () => { if (node.parent) node.parent.children = node.parent.children.filter((child) => child !== node); };
     return node;
   };
-  const document = { createElement, body: { appendChild(node) { box = node; } } };
   const place = ({ style }) => style.translate.match(/\d+/g).map(Number);
-  const inOrder = () => [...box.children].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]);
-  const texts = () => inOrder().map(({ children: [cap] }) => cap.textContent);
-  const page = { document, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: 1280 };
-  Object.assign(globalThis, page);
-  t.after(() => { for (const name of Object.keys(page)) delete globalThis[name]; });
-  const label = createLabels();
-  const video = { videoWidth: 1920, videoHeight: 1080, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) };
-  const at = (button, x, y, more) => ({ button, x, y, size: 18, wide: 18, ...more });
+  const inOrder = () => [...page.box.children].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]);
+  const world = { document: { createElement, body: { appendChild(node) { page.box = node; } } }, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: wide };
+  Object.assign(globalThis, world);
+  t.after(() => { for (const name of Object.keys(world)) delete globalThis[name]; });
+  return Object.assign(page, {
+    label: createLabels(), inOrder,
+    video: { videoWidth: 1920, videoHeight: 1080, getBoundingClientRect: () => ({ left: 0, top: 0, width: wide, height: wide * 9 / 16 }) },
+    at: (button, x, y, more) => ({ button, x, y, size: 18, wide: 18, ...more }),
+    texts: () => inOrder().map(({ children: [cap] }) => cap.textContent),
+    /** Of each label: the key, how wide and high its white cap is, and the edge around that. */
+    caps: () => inOrder().map(({ style, children: [cap] }) => [cap.textContent, parseFloat(style.width) - 2 * parseFloat(style.padding), parseFloat(style.height) - 2 * parseFloat(style.padding), parseFloat(style.padding)]),
+  });
+}
+
+test('every key is as big as any other, whatever the button under it', (t) => {
+  const { label, video, at, caps } = labelPage(t);
+  const keys = { A: 'Space', X: 'E', LB: 'Q', LT: 'M2', LS_DOWN: 'Ctrl', Y: 'F' };
+  const hits = [at('LS_DOWN', 300, 300, { size: 21, wide: 22 }), at('LB', 700, 400, { size: 11, wide: 21 }), at('LT', 700, 440, { size: 17, wide: 18 }),
+    at('A', 1244, 611, { size: 19, wide: 19 }), at('X', 1244, 645, { size: 17, wide: 17 })];
+  label(keys, video, hits);
+  assert.deepEqual(caps(), [['Ctrl', 24, 24, 0], ['Q', 24, 24, 0], ['M2', 24, 24, 0], ['Space', 24, 24, 0], ['E', 24, 24, 0]], 'a long name, a flat button, a small one');
+  label(keys, video, [at('Y', 1244, 611, { ring: true, held: 0.5 }), at('X', 1244, 660)]);
+  assert.deepEqual(caps(), [['F', 24, 24, 3], ['E', 24, 24, 0]], 'one to hold has the ring of the game around it, and is no bigger inside');
+  const big = labelPage(t, 1920);
+  big.label(keys, big.video, hits);
+  assert.deepEqual(big.caps().map(([, ...size]) => size.join()), Array(5).fill('36,36,0'), 'in a bigger window all of them are bigger');
+});
+
+test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
+  const page = labelPage(t), { label, video, at, texts, inOrder } = page;
   const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { foot: { A: 'Space', LB: 'Tab' }, drive: { A: 'Space', LB: 'Tab', RB: 'N', tap: { LB: 'R' } } } };
   const hits = [at('LB', 32, 62), at('RB', 680, 62), at('A', 900, 300), at('LB', 900, 340), at('RB', 900, 380), at('A', 1150, 691), at('B', 1244, 691)];
   label(labels, video, hits);
@@ -229,21 +250,18 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   assert.deepEqual(dimmed(), [], 'and white again when it can be used');
   label(labels, video, hits.slice(2));
   assert.deepEqual(texts(), ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
-  const before = made;
+  const before = page.made;
   label(labels, video, hits.slice(2).map((hit) => ({ ...hit, x: hit.x - 30 })));
-  assert.equal(made, before, 'a label that moves is the same one');
+  assert.equal(page.made, before, 'a label that moves is the same one');
   assert.equal(texts().length, 5);
   const first = (keys, more) => { label(keys, video, [at('A', 1244, 691, { first: true, ...more })]); return texts().join(); };
   assert.equal(first({ A: 'Space', first: 'E' }), 'E', 'one key for whatever the game offers first');
   assert.equal(first({ A: 'Space', first: 'E' }, { ring: true }), 'Space', 'but SKIP is not offered until A is down, and E is not A before that');
   assert.equal(first({ first: 'E' }, { ring: true }), 'E', 'unless A has no key');
-  label(labels, video, [at('LB', 700, 400, { size: 11, wide: 21 })]);
-  const { width, height } = box.children[0].style;
-  assert.deepEqual([parseFloat(width), parseFloat(height)], [21, 17], 'no wider than LB: the name of the item to pick up is right beside it');
   label(null);
-  assert.equal(box.children.length, 0);
+  assert.equal(page.box.children.length, 0);
   assert.equal(label.key('Shift ซ้าย').textContent, 'Shift ซ้าย', 'a key for the key map');
-  assert.equal(box.children.length, 0, 'is not a label');
+  assert.equal(page.box.children.length, 0, 'is not a label');
 });
 
 test('there is a picture for every key that a command has', () => {

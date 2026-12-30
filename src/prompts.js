@@ -396,42 +396,39 @@ function createLabels(file) {
     const x0 = rect.left + (rect.width - w * sx) / 2;
     const y0 = rect.top + (rect.height - h * sy) / 2;
     const unit = sy * h / 720;
+    // Every key is as big as any other, whatever the button under it: a bigger one looks more important.
+    // 24 in a 720p picture goes over the biggest button of the game, 22 by 21.
+    const side = Math.max(17, Math.round(24 * unit));
     const next = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
-    for (const { x, y, size, wide, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
+    for (const { x, y, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
       const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js. But to skip a scene, which is to hold A,
       // is only offered once A is down: that takes the key of A itself.
       const name = (first && !(ring && button === 'A' && set.A) && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
       if (!name) continue;
-      // The edge goes over the ring, which is 28 wide whatever the button.
-      const edge = ring ? Math.round(3.5 * unit) : 0;
-      // LB and RB are wide enough for a key as they are, and can have the name of an item right beside them.
-      const flat = wide > size * 1.5, room = flat ? 0 : 4;
-      const height = Math.max(17, Math.round((ring ? Math.max(22, size + 4) : size + room) * unit));
-      const least = Math.max(height, ring ? 0 : Math.round((wide + room) * sx * w / 1280));
-      // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
-      const width = Math.round(Math.max(least, Math.min(least * (flat && !ring ? 1 : 1.2), (picture(name)?.shape ?? 9) * height)));
-      const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
-      const top = Math.round(y0 + (y + 0.5) * unit - height / 2);
-      next.push({ name, button, left, top, width, height, edge, held, dim, low });
+      // One to hold has an edge around the key, over the ring of the game, which is 28 wide whatever the button.
+      const edge = ring ? Math.round(2.5 * unit) : 0;
+      const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - side / 2);
+      const top = Math.round(y0 + (y + 0.5) * unit - side / 2);
+      next.push({ name, button, left, top, side, edge, held, dim, low });
     }
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
     const free = shown;
-    shown = next.map(({ name, button, left, top, width, height, edge, held, dim, low }) => {
+    shown = next.map(({ name, button, left, top, side, edge, held, dim, low }) => {
       const at = free.findIndex((key) => key.name === name);
       const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button, low };
       Object.assign(key.node.style, {
-        translate: `${left - edge}px ${top - edge}px`, width: `${width + 2 * edge}px`, height: `${height + 2 * edge}px`, padding: `${edge}px`,
+        translate: `${left - edge}px ${top - edge}px`, width: `${side + 2 * edge}px`, height: `${side + 2 * edge}px`, padding: `${edge}px`,
         background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
         filter: dim ? 'brightness(.42)' : 'none',          // white becomes the grey of the game's button
       });
       key.cap.style.boxShadow = edge ? `0 0 0 ${edge * 0.35}px #111` : '0 0 0 1px #0008';
-      if (!picture(name)) Object.assign(key.cap.style, { lineHeight: `${height}px`, fontSize: `${Math.min(0.58, 2 / name.length) * height}px` });
+      if (!picture(name)) Object.assign(key.cap.style, { lineHeight: `${side}px`, fontSize: `${Math.min(0.58, 2 / name.length) * side}px` });
       sink(key);
       return key;
     });
