@@ -207,6 +207,9 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   assert.equal(first({ A: 'Space', first: 'E' }), 'E', 'one key for whatever the game offers first');
   assert.equal(first({ A: 'Space', first: 'E' }, { ring: true }), 'Space', 'but SKIP is not offered until A is down, and E is not A before that');
   assert.equal(first({ first: 'E' }, { ring: true }), 'E', 'unless A has no key');
+  label(labels, video, [at('LB', 700, 400, { size: 11, wide: 21 })]);
+  const { width, height } = box.children[0].style;
+  assert.deepEqual([parseFloat(width), parseFloat(height)], [21, 17], 'no wider than LB: the name of the item to pick up is right beside it');
   label(null);
   assert.equal(box.children.length, 0);
   assert.equal(label.key('Shift ซ้าย').textContent, 'Shift ซ้าย', 'a key for the key map');
