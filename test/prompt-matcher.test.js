@@ -57,6 +57,19 @@ test('tells a button that cannot be used, which the game draws grey', () => {
   for (const [light, dim] of [[250, false], [103, true]]) {
     assert.deepEqual(detect('XABY', 18, light).map((hit) => hit.dim), Array(4).fill(dim), `a disc of ${light}`);
   }
+  // On the land of the map, which is brighter than the button: only its thin outline is darker.
+  for (const at of [0, 0.25, 0.5]) {
+    const rgba = new Uint8ClampedArray(40 * 40 * 4).fill(255);
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = x + dx - 20 - at, v = y + dy - 20 - at, r = Math.hypot(u, v);
+        sum += r > 9.8 ? 182 : r > 8.5 || (Math.abs(v) < 4 && strokes.X(u, v)) ? 10 : 103;
+      }
+      rgba.fill(sum / 4, 4 * (y * 40 + x), 4 * (y * 40 + x) + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, 40, 40).map(({ button, dim }) => [button, dim]), [['X', true]], `on land, ${at} between pixels`);
+  }
 });
 
 test('tells a button to hold from one to press', () => {

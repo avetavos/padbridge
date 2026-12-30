@@ -160,7 +160,11 @@ function createMatcher() {
         lo = Math.min(lo, value);
         hi = Math.max(hi, value);
         if (lo < 43 || hi - lo > hi * 0.42) return false;
-        if (!known && value - gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56)) <= 20 && ++light > 4) return false;
+        if (known) continue;
+        let out = gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56));
+        // Brighter than the button: the land of the map behind a grey one. Its thin outline is just inside of there.
+        if (out > value) out = gray(Math.round(x + dx * size * 0.5), Math.round(y + dy * size * 0.5));
+        if (value - out <= 20 && ++light > 4) return false;
       }
       return true;
     }
