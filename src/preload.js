@@ -1412,7 +1412,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     const labelsOf = (from) => {
-      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {};
+      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {}, chord = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       for (const [code, [layer, command]] of keys) {
         const name = pictureOf(code);
@@ -1422,6 +1422,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
+          if (more.length) chord[[button, ...more].sort().join('+')] ??= name;
           if (!button || more.length) continue;
           // The keys of the whole stick, L, go together on one label, a letter each. One with a long name is only for
           // the stick with an arrow, which the game shows for one way of it: pull back to take off.
@@ -1438,7 +1439,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       for (const button of both) delete tap[button];
       // B in the cinematic camera of a car lets it drive itself, which has a key of its own.
       if (sight.bars) for (const [code, [, { undo }]] of keys) if (undo) { const [button] = undo.steps.at(-1)[0]; hold[button] = pictureOf(code); delete tap[button]; }
-      const labels = { ...tap, ...hold, tap };
+      const labels = { ...tap, ...hold, tap, chord };
       if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
       for (const way in long) labels[way] ??= long[way];
       // The right stick is the mouse, except where that moves something else.

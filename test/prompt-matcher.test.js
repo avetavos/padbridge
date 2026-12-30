@@ -352,6 +352,13 @@ test('the keys of buttons to press together stay apart: they get smaller, each a
   assert.equal(gaps()[0], 3);
   label(keys, video, [at('LS', 101, 208), at('RS', 105, 208)]);
   assert.deepEqual(caps().map(([, side]) => side), [14, 14], 'no smaller than can be read');
+  // One key that presses both goes over the two of them, 24 wide and as far on as they are apart.
+  const one = { ...keys, chord: { 'LS+RS': 'Caps' } };
+  label(one, video, [at('LS', 101, 208), at('RS', 125, 208)]);
+  assert.deepEqual(caps(), [['Caps', 48, 24, 0]]);
+  assert.equal(parseFloat(inOrder()[0].style.translate), 89, 'in the middle of them');
+  label(one, video, [at('LS', 101, 208), at('RS', 1244, 691)]);
+  assert.deepEqual(caps().map(([name]) => name), ['Shift', 'C'], 'not when they are apart');
   label(keys, video, [at('A', 1244, 657), at('X', 1244, 691)]);
   assert.deepEqual(caps().map(([, side]) => side), [24, 24], 'the lines of the game are far enough apart');
 });

@@ -443,6 +443,15 @@ function createLabels(file) {
     // buttons of their own in the last column, at 1248: the text of the pause menu ends at 1222.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
     for (const { x, y, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
+      // Two to press together are one key, when there is one that does it: its label goes over both.
+      let chord;
+      const other = labels.chord && hits.find((hit) => hit.button !== button && Math.abs(hit.y - y) < 4 && Math.abs(hit.x - x) < 40 && (chord = labels.chord[[button, hit.button].sort().join('+')]));
+      if (other) {
+        if (other.x < x) continue;
+        middle.push([x0 + ((x + other.x) / 2 + 0.5) * sx * w / 1280, y0 + (y + 0.5) * unit]);
+        next.push({ name: chord, button, side, wide: Math.round((other.x - x) * sx * w / 1280), edge: 0, held: 0, dim, low });
+        continue;
+      }
       const set = (page && y > 90 && y < 660 && x < 1236 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js. But to skip a scene, which is to hold A,
       // is only offered once A is down: that takes the key of A itself.
@@ -451,7 +460,7 @@ function createLabels(file) {
       // One to hold has an edge around the key, over the ring of the game, which is 28 wide whatever the button.
       const edge = ring ? Math.round(2.5 * unit) : 0;
       middle.push([x0 + (x + 0.5) * sx * w / 1280, y0 + (y + 0.5) * unit]);
-      next.push({ name, button, side, edge, held, dim, low });
+      next.push({ name, button, side, wide: 0, edge, held, dim, low });
     }
     // Buttons to press together stand side by side, no further apart than a key is wide. Their keys get smaller,
     // each as much as the other, and stay `gap` apart; but no smaller than can still be read.
@@ -459,7 +468,7 @@ function createLabels(file) {
     for (let i = 0; i < next.length; i++) {
       for (let j = i + 1; j < next.length; j++) {
         const a = next[i], b = next[j];
-        const room = Math.round(Math.max(Math.abs(middle[i][0] - middle[j][0]), Math.abs(middle[i][1] - middle[j][1]))) - a.edge - b.edge - gap;
+        const room = Math.round(Math.max(Math.abs(middle[i][0] - middle[j][0]) - (a.wide + b.wide) / 2, Math.abs(middle[i][1] - middle[j][1]))) - a.edge - b.edge - gap;
         if (room >= side) continue;
         close.push([a, b]);
         a.side = b.side = Math.max(least, Math.min(a.side, b.side, room));
@@ -469,16 +478,16 @@ function createLabels(file) {
       even = true;
       for (const [a, b] of close) if (a.side !== b.side) { a.side = b.side = Math.min(a.side, b.side); even = false; }
     }
-    next.forEach((key, i) => { key.left = Math.round(middle[i][0] - key.side / 2); key.top = Math.round(middle[i][1] - key.side / 2); });
+    next.forEach((key, i) => { key.left = Math.round(middle[i][0] - (key.side + key.wide) / 2); key.top = Math.round(middle[i][1] - key.side / 2); });
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
     const free = shown;
-    shown = next.map(({ name, button, left, top, side, edge, held, dim, low }) => {
+    shown = next.map(({ name, button, left, top, side, wide, edge, held, dim, low }) => {
       const at = free.findIndex((key) => key.name === name);
       const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button, low };
       Object.assign(key.node.style, {
-        translate: `${left - edge}px ${top - edge}px`, width: `${side + 2 * edge}px`, height: `${side + 2 * edge}px`, padding: `${edge}px`,
+        translate: `${left - edge}px ${top - edge}px`, width: `${side + wide + 2 * edge}px`, height: `${side + 2 * edge}px`, padding: `${edge}px`,
         background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
         filter: dim ? 'brightness(.42)' : 'none',          // white becomes the grey of the game's button
       });

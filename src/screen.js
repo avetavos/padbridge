@@ -551,7 +551,8 @@ function createScan(parts, matcher) {
       corner = search(988, 464, 292, 256, [...corner, ...held]).filter(({ x, y }) => x >= 1040 && y >= 480)
         .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 3)))
         .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
-      seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
+      // The list of the game ends at 1244. One further in floats on something in the world.
+      seen.hits = corner.filter(({ button, x }) => /^[ABXY]$/.test(button) && x > 1200);
       if (seen.hits[0]) seen.hits[0].first = true;
       if (corner.some(({ button }) => button === 'UD')) seen.zoom = true;
       if (corner.some(({ button }) => button === 'RY')) seen.scroll = true;

@@ -634,6 +634,10 @@ test('a button on something in the world is found and followed, and forgotten wh
     assert.equal(look([]).marks.length, 1, 'the picture is later than the key');
     assert.equal(seen.marks[0].first, true);
     assert.equal(seen.hits[0].button, 'Y');
+    // A button that floats on a thing can come by the corner. It is not of the list there.
+    target = { x: 1075, y: 630, size: 18 };
+    const floating = until(4);
+    assert.deepEqual([floating.marks.length, floating.marks[0].first, floating.hits], [1, undefined, []]);
     // The help text is one line in the middle. It can change from one picture to the next, with the button in the same place or not.
     target = null;
     until(3);

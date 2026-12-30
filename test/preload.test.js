@@ -501,6 +501,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.equal(p.prompts.mode, 'auto');
   const shown = (...buttons) => Object.fromEntries(buttons.map((button) => [button, p.prompts.labels[button]]));
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'first'), { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
+  assert.deepEqual({ ...p.prompts.labels.chord }, { 'LS+RS': 'Caps' }, 'Focus');
   assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
   assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: 'M3', DOWN: 'Z', LEFT: '←', MENU: 'Esc', VIEW: 'V' });
   assert.equal(p.prompts.labels.UD, 'ล้อ↕', 'up and down, which is zoom, before the keys for it are up');
