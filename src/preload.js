@@ -1426,6 +1426,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
+    if (labels.LEFT && labels.RIGHT) labels.LR = labels.LEFT + labels.RIGHT;
     // The messages scroll with the arrows and the wheel as well as with the right stick.
     if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
     // In a menu it is only the wheel; see press().

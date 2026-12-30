@@ -160,7 +160,7 @@ test('finds the arrow that is meant, and the triggers', () => {
     return matchPrompts(rgba, W, H, known);
   };
   const inside = (x, y, r) => (Math.abs(x) <= 2 + r && Math.abs(y) <= 8 + r) || (Math.abs(y) <= 2 + r && Math.abs(x) <= 8 + r);
-  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2, UD: (x, y) => Math.abs(y) > 2 };
+  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2, UD: (x, y) => Math.abs(y) > 2, LR: (x) => Math.abs(x) > 2 };
   // LT: a block with its bottom right corner cut round, and letters with stems of two pixels.
   const block = (x, y, r) => Math.abs(x + 0.5) <= 7.5 + r && Math.abs(y) <= 8 + r && !(x > 2 && y > 2 && Math.hypot(x - 2, y - 2) > 6.5 + r);
   const letters = (x, y) => ((x === -5 || x === -4) && y >= -4 && y <= 3) || (y === 3 && x >= -5 && x <= -2) || (y === -4 && x >= 0 && x <= 5) || ((x === 2 || x === 3) && y >= -4 && y <= 3);
@@ -171,6 +171,9 @@ test('finds the arrow that is meant, and the triggers', () => {
       assert.ok(Math.hypot(hits[0].x - 50, hits[0].y - 30) <= 1.5, `${name} at ${hits[0].x}, ${hits[0].y}`);
     }
     assert.deepEqual(picture((x, y) => (inside(x, y, 0) ? 103 : inside(x, y, 1) ? 8 : undefined), behind), [], 'no arrow is lit');
+    const dot = (x, y) => { const r = Math.min(Math.hypot(x + 6.2, y), Math.hypot(x - 6.2, y)); return r < 3.4 ? 176 : r < 4.2 ? 0 : behind; };
+    const dots = (x, y) => [-0.33, 0, 0.33].flatMap((u) => [-0.33, 0, 0.33].map((v) => dot(x + u, y + v))).reduce((a, b) => a + b) / 9;
+    assert.deepEqual(picture(dots, behind), [], `two of the dots that count the pages of a panel, on ${behind}`);
     // A thin outline takes on some of what is behind it, and the sea of the map is brighter than a grey button.
     for (const [name, on] of Object.entries(lit)) {
       const [hit] = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) ? 72 : undefined), 145);
@@ -337,6 +340,9 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');
   assert.deepEqual(texts(), ['Q', 'E', 'Space', 'R', 'N', 'Tab', 'Tab', '↵', '⌫'], 'the keys of a car, and another one to hold than to press');
   assert.deepEqual(inOrder().map(({ style }) => /[\d.]+turn/.exec(style.background)?.[0]).filter(Boolean), ['0.25turn'], 'as full as the ring of the game');
+  label(labels, video, [...hits.slice(0, 2), at('A', 1248, 352), at('B', 1244, 691)]);
+  assert.deepEqual(texts(), ['Q', 'E', '↵', '⌫'], 'a shop has tabs too, and its own buttons in the last column, where no text of the pause menu comes');
+  label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');
   label.press(['Tab', 'E']);
   assert.deepEqual(inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent), ['E', 'Tab', 'Tab'], 'the keys that are down');
   label.press([]);

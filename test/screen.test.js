@@ -171,12 +171,25 @@ function prompt(word, { light = 235, behind = 60, noise = 12 } = {}) {
   }
   return grey;
 }
+/** The end of SELECT, as wide as in the game, and a round A. */
+function select(behind, word = [['####|##..|##..|####|####|##..|##..|####|####', 5], ['##..|##..|##..|##..|##..|##..|##..|####|####', 10], ['####|##..|##..|####|####|##..|##..|####|####', 15],
+  ['.###.|##.##|##.##|##...|##...|##...|##.##|##.##|.###.', 21], ['#####|..#..|..#..|..#..|..#..|..#..|..#..|..#..|..#..', 27]]) {
+  const grey = prompt('', { behind }), lit = [];
+  for (const [rows, x] of word) rows.split('|').forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') lit.push([x + i - 3, 3 + j]); }));
+  const inside = '..##..|..##..|.#..#.|.#..#.|.####.|##..##|#....#'.split('|');
+  for (let j = 1; j <= 13; j++) for (let i = 36; i <= 49; i++) if (Math.hypot(i - 42.5, j - 7) < 6.9 && inside[j - 4]?.[i - 40] !== '#') lit.push([i, j]);
+  for (const [i, j] of lit) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (i + dx >= 0) grey[(j + dy) * 50 + i + dx] = 20;
+  for (const [i, j] of lit) grey[j * 50 + i] = 235;
+  return grey;
+}
 test('BACK, EXIT, CLOSE MENU and the NO of a question tell that something is open, other prompts do not', () => {
   for (const behind of [20, 60, 150]) {
     assert.equal(findExit(prompt('BACK', { behind })), true, `BACK on ${behind}`);
     assert.equal(findExit(prompt('EXIT', { behind })), true, `EXIT on ${behind}`);
     assert.equal(findExit(prompt('MENU', { behind })), true, `the end of CLOSE MENU on ${behind}`);
     assert.equal(findExit(prompt('NO', { behind })), true, `YES or NO on ${behind}`);
+    assert.equal(findExit(select(behind)), true, `SELECT alone, in a shop that does not let go yet, on ${behind}`);
+    assert.equal(findExit(select(behind, [])), false, `an A without a word on ${behind}`);
     for (const word of ['DROP', 'TAXI', 'ROPE', 'PUTON', 'ON', 'NOD', 'RUNTO', '']) assert.equal(findExit(prompt(word, { behind })), false, `${word} on ${behind}`);
   }
   assert.equal(findExit(new Uint8Array(800).fill(255)), false);

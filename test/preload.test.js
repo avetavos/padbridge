@@ -510,6 +510,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   p.poll(300);
   p.look({ ui: 'list' });
   assert.deepEqual(shown('RY', 'B'), { RY: '↑↓', B: '⌫' }, 'SCROLL in the messages of the phone');
+  assert.equal(p.prompts.labels.LR, '←→', 'left and right on one button: which of the engines, in the repair shop');
   p.poll(4000);
   p.look();
   p.down('F3');

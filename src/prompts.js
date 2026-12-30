@@ -87,7 +87,7 @@ function createMatcher() {
       '-.##...#.-.#..........', '.......#.-............', '......................', '........######........', '......##.----.##......', '.......##.--.##.......',
       '........##..##........', '......................', '......................',
     ],
-    UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'),
+    UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'), LR: arrows('LEFT RIGHT'),
   };
   const shapes = Object.entries(drawings).map(([button, rows]) => {
     // The search starts from a lit point with the outline to its left, in the middle of the left edge.
@@ -233,8 +233,9 @@ function createMatcher() {
         // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
         // One this dark is in a dark corner and comes to 0.89. The bars before the window of a shop come to 0.81.
         // A grey stick on the sea comes to 0.73 at least, and a flag in a shop to 0.64.
+        // Left and right together are 0.94, and two of the dots that count the pages of a panel 0.79.
         const stick = button === 'LS' || button === 'RS';
-        if (score < ({ RY: 0.93, LS_DOWN: 0.94 }[button] ?? (light < 80 ? 0.85 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
+        if (score < ({ RY: 0.93, LS_DOWN: 0.94 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
@@ -430,10 +431,11 @@ function createLabels(file) {
     const side = Math.max(17, Math.round(24 * unit));
     const next = [], middle = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
-    // game is not what it does in a menu, but for those at the top and the bottom.
+    // game is not what it does in a menu, but for those at the top and the bottom. Shops have tabs as well, and
+    // buttons of their own in the last column, at 1248: the text of the pause menu ends at 1222.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
     for (const { x, y, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
-      const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
+      const set = (page && y > 90 && y < 660 && x < 1236 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js. But to skip a scene, which is to hold A,
       // is only offered once A is down: that takes the key of A itself.
       const name = (first && !(ring && button === 'A' && set.A) && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
