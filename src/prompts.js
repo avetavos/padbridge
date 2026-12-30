@@ -92,8 +92,10 @@ function createMatcher() {
   const shapes = Object.entries(drawings).map(([button, rows]) => {
     // The search starts from a lit point with the outline to its left, in the middle of the left edge.
     const starts = rows.flatMap((row, y) => { const [edge] = row.match(/^\.*-\.?[#+]/) ?? ['']; return edge ? [{ x: edge.length - 1, y }] : []; });
-    const least = Math.min(...starts.map(({ x }) => x)), outer = starts.filter(({ x }) => x === least);
-    const from = outer[outer.length >> 1];
+    const edges = Object.values(Object.groupBy(starts, ({ x }) => x)).sort((a, b) => a[0].x - b[0].x);
+    // The wide top of a stick is three rows, and one can be lost between two of the picture: what is under it is higher.
+    const edge = edges[0].length > 3 ? edges[0] : edges.reduce((best, other) => (other.length > best.length ? other : best));
+    const from = edge[edge.length >> 1];
     const level = { '#': 1, '+': 0.41, '-': 0 }, base = level[rows[from.y][from.x]];
     // Points that follow one another are far apart, so that a few of them are enough to rule a place out.
     const points = rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '.' ? [] : [{ x: x - from.x, y: y - from.y, want: level[c] }])))
@@ -230,7 +232,9 @@ function createMatcher() {
         // The whole stick, R, is not unlike the one with arrows. The stick pulled back is 0.99 in a recording, L without
         // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
         // One this dark is in a dark corner and comes to 0.89. The bars before the window of a shop come to 0.81.
-        if (score < ({ RY: 0.93, LS_DOWN: 0.94 }[button] ?? (light < 80 ? 0.85 : pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
+        // A grey stick on the sea comes to 0.73 at least, and a flag in a shop to 0.64.
+        const stick = button === 'LS' || button === 'RS';
+        if (score < ({ RY: 0.93, LS_DOWN: 0.94 }[button] ?? (light < 80 ? 0.85 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
