@@ -367,10 +367,101 @@ function createScan(parts, matcher) {
     paint.imageSmoothingQuality = 'medium';
     return paint;
   };
-  const paint = context(640, 512);
+  /**
+   * Two ways to get at the picture. `take` is given a frame. `read` gives parts of it on a sheet of w x h, each
+   * `{ from, to, exact }`, `from` in a 1080p picture. `area` is a part of the picture at 720p.
+   */
+  function byCanvas() {
+    let whole, small, u, v;
+    const sheets = {};
+    const read = (w, h, list) => {
+      const paint = sheets[`${w} ${h}`] ??= context(w, h);
+      if (list.length > 1) paint.clearRect(0, 0, w, h);
+      for (const { from: [x, y, width, height], to, exact } of list) {
+        paint.imageSmoothingEnabled = !exact;
+        paint.drawImage(whole.canvas, x * u, y * v, width * u, height * v, ...to);
+      }
+      return paint.getImageData(0, 0, w, h).data;
+    };
+    return {
+      read, parts: () => read(640, 512, parts),
+      // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
+      take(video, width, height) {
+        if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
+        u = width / 1920; v = height / 1080;
+        whole.drawImage(video, 0, 0, width, height);
+        return true;
+      },
+      area(x, y, w, h) {
+        small ??= context(1280, 256);
+        small.drawImage(whole.canvas, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
+        return small.getImageData(0, 0, w, h).data;
+      },
+    };
+  }
+  /** The graphics card makes the picture small before it is fetched, all at once: that takes a third of the time. */
+  function byCard() {
+    const gl = typeof OffscreenCanvas === 'function' && new OffscreenCanvas(1280, 1232).getContext('webgl2', { antialias: false, depth: false });
+    if (!gl) return null;
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
+      uniform vec4 part; out vec2 at;
+      void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = part.xy + p * part.zw; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }`],
+    // The average of what goes into a pixel, or just what is in the middle of it. Less than half as small takes one
+    // sample, as a canvas does: the average of more is too soft for the letters of RB in a 720p stream.
+    [gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float;
+      uniform sampler2D picture; uniform vec2 pixel; uniform ivec2 steps; in vec2 at; out vec4 color;
+      void main() {
+        if (steps.x == 0) { color = texelFetch(picture, ivec2(at * vec2(textureSize(picture, 0))), 0); return; }
+        for (int j = 0; j < steps.y; j++) for (int i = 0; i < steps.x; i++) color += texture(picture, at + ((vec2(i, j) + 0.5) / vec2(steps) - 0.5) * pixel);
+        color /= float(steps.x * steps.y);
+      }`]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+    const [part, pixel, steps] = ['part', 'pixel', 'steps'].map((name) => gl.getUniformLocation(program, name));
+    const sheet = new Uint8Array(1280 * 1232 * 4);
+    const everything = [{ from: [0, 0, 1920, 1080], to: [0, 0, 1280, 720] }, ...parts.map(({ to: [x, y, w, h], ...more }) => ({ ...more, to: [x, y + 720, w, h] }))];
+    let u, v;
+    const read = (width, height, list, out = new Uint8Array(width * height * 4)) => {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      for (const { from: [x, y, w, h], to, exact } of list) {
+        gl.viewport(...to);
+        gl.uniform4f(part, x / 1920, y / 1080, w / 1920, h / 1080);
+        gl.uniform2f(pixel, w / 1920 / to[2], h / 1080 / to[3]);
+        gl.uniform2i(steps, exact ? 0 : Math.max(1, Math.floor((w * u) / to[2] + 0.01)), Math.max(1, Math.floor((h * v) / to[3] + 0.01)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      return out;
+    };
+    const area = (x, y, w, h) => {
+      const out = new Uint8Array(w * h * 4);
+      for (let row = 0; row < h; row++) out.set(sheet.subarray(4 * ((y + row) * 1280 + x), 4 * ((y + row) * 1280 + x + w)), 4 * row * w);
+      return out;
+    };
+    return {
+      read, area, parts: () => area(0, 720, 640, 512),
+      take(video, width, height) {
+        u = width / 1920; v = height / 1080;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+        read(1280, 1232, everything, sheet);
+        return !gl.isContextLost() && !gl.getError();           // the driver can restart, and take it all with it
+      },
+    };
+  }
+  let picture = byCard() ?? byCanvas();
   const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
-  let whole, wheel, area, centre, text, scene, corner = [], marks = [], band = 0, lately = [];
+  let wheel, corner = [], marks = [], band = 0, lately = [];
   const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   /** What has not really moved stays exactly where it was. A disc that is down is smaller, all at once: its label is not. */
   const steady = (hit, old) => (old ? {
@@ -380,17 +471,11 @@ function createScan(parts, matcher) {
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
   return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow }, follow) => {
-    const u = width / 1920, v = height / 1080;
-    // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
-    if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
-    whole.drawImage(video, 0, 0, width, height);
-    const frame = whole.canvas;
+    if (!picture.take(video, width, height)) (picture = byCanvas()).take(video, width, height);
 
     /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
     const search = (x, y, w, h, known = []) => {
-      area ??= context(1280, 256);
-      area.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
-      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y, pressed: mark.down || down.includes(mark.button) })))
+      return matchPrompts(picture.area(x, y, w, h), w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y, pressed: mark.down || down.includes(mark.button) })))
         .map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
     };
     // Some move with what they belong to, and their labels have to keep up. So they come before everything
@@ -407,19 +492,14 @@ function createScan(parts, matcher) {
     // The page with the controls has View here, and over the controller what they are for: the width tells.
     let about;
     if (found.some(({ button, x, y }) => button === 'VIEW' && Math.hypot(x - 664, y - 176) < 4)) {
-      area.drawImage(frame, 1110 * u, 192 * v, 375 * u, 28.5 * v, 0, 0, 250, 19);
-      const { data } = area.getImageData(0, 0, 250, 19), lit = [];
+      const data = picture.area(740, 128, 250, 19), lit = [];
       for (let i = 0; i < 250 * 19; i++) if (data[4 * i + 1] > 190) lit.push(i % 250);
       const wide = Math.max(...lit) - Math.min(...lit) + 1;
       about = { 188: 'drive', 64: 'drive', 76: 'fly' }[[188, 64, 76].find((w) => Math.abs(wide - w) < 2)];    // land and water, bicycle, aircraft
     }
     if (found.length) follow({ marks: [...corner, ...found.filter(({ times }) => times > 1)], about });
 
-    for (const { from: [x, y, w, h], to, exact } of parts) {
-      paint.imageSmoothingEnabled = !exact;
-      paint.drawImage(frame, x * u, y * v, w * u, h * v, ...to);
-    }
-    const { data } = paint.getImageData(0, 0, 640, 512);
+    const data = picture.parts();
     toGrey(data, grey);
     const seen = { ui: null, map: false, clock: false, card: false, panel: false, air: false, route: false, bars: false, blank: false };
 
@@ -442,10 +522,9 @@ function createScan(parts, matcher) {
     } else if (!seen.blank) Object.assign(seen, findHud(grey.subarray(0, 640 * 480), known));
 
     if (wantWheel) {
-      wheel ??= { paint: context(400, 345), grey: new Uint8Array(400 * 345) };
-      wheel.paint.drawImage(frame, 560 * u, 180 * v, 800 * u, 690 * v, 0, 0, 400, 345);
-      toGrey(wheel.paint.getImageData(0, 0, 400, 345).data, wheel.grey);
-      Object.assign(seen, findSlot(wheel.grey));
+      wheel ??= new Uint8Array(400 * 345);
+      toGrey(picture.read(400, 345, [{ from: [560, 180, 800, 690], to: [0, 0, 400, 345] }]), wheel);
+      Object.assign(seen, findSlot(wheel));
     }
     if (prompts) {
       // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
@@ -495,25 +574,20 @@ function createScan(parts, matcher) {
       seen.about = about;
     }
     if (ring) {
-      centre ??= context(96, 96);
-      const side = (96 * height) / 900;
-      centre.drawImage(frame, (width - side) / 2, (height - side) / 2, side, side, 0, 0, 96, 96);
-      seen.breakIn = findRing(centre.getImageData(0, 0, 96, 96).data);
+      const side = 115.2, wide = (side * height * 1920) / 1080 / width;                 // square, whatever the shape of the picture
+      seen.breakIn = findRing(picture.read(96, 96, [{ from: [(1920 - wide) / 2, (1080 - side) / 2, wide, side], to: [0, 0, 96, 96] }]));
     }
     if (ocr) {
-      text ??= context(ocr.width, ocr.height);
-      text.clearRect(0, 0, ocr.width, ocr.height);
+      const list = [];
       for (const [name, { left, top, x, y, w, h }] of Object.entries(ocr.regions)) {
-        if (name !== 'card') text.drawImage(frame, left * 1.5 * u, top * 1.5 * v, w * 1.5 * u, h * 1.5 * v, x, y, w, h);
-        else if (seen.panel) text.drawImage(frame, seen.at.x * u, (600 + seen.at.y - 1.25 * seen.at.h) * v, seen.at.w * u, 1.2 * seen.at.h * v, x, y, w, h);
+        if (name !== 'card') list.push({ from: [left * 1.5, top * 1.5, w * 1.5, h * 1.5], to: [x, y, w, h] });
+        else if (seen.panel) list.push({ from: [seen.at.x, 600 + seen.at.y - 1.25 * seen.at.h, seen.at.w, 1.2 * seen.at.h], to: [x, y, w, h] });
       }
-      seen.pixels = text.getImageData(0, 0, ocr.width, ocr.height).data;
+      seen.pixels = Uint8ClampedArray.from(picture.read(ocr.width, ocr.height, list));
     }
     if (shadow && !seen.blank) {
       try {
-        scene ??= context(512, 288);
-        scene.drawImage(frame, 0, 0, 512, 288);
-        seen.shadowPixels = scene.getImageData(0, 0, 512, 288).data;
+        seen.shadowPixels = Uint8ClampedArray.from(picture.read(512, 288, [{ from: [0, 0, 1920, 1080], to: [0, 0, 512, 288] }]));
       } catch { /* the game can be read without it */ }
     }
     return seen;

@@ -181,7 +181,8 @@ function createMatcher() {
           for (let dy = cy - reach * step; dy <= cy + reach * step; dy += step) {
             let sum = 0, squares = 0, dot = 0;
             for (let j = 0; j < n; j++) {
-              const value = sample(left + dx + xs[j] * scale, top + dy + ys[j] * scale);
+              const x = left + dx + xs[j] * scale, y = top + dy + ys[j] * scale, i = x | 0, k = y | 0, u = x - i, at = k * width + i;
+              const value = (1 - y + k) * ((1 - u) * grey[at] + u * grey[at + 1]) + (y - k) * ((1 - u) * grey[at + width] + u * grey[at + width + 1]);
               sum += value; squares += value * value; dot += value * want[j];
             }
             const score = dot / (spread * Math.sqrt(Math.max(1, squares - sum * sum / n)));     // 1: where it is all the same, rounding is not a fit
@@ -206,11 +207,19 @@ function createMatcher() {
         const pale = light < 130 && grey[at - 4] > light;
         // Every letter on a disc is somewhat like the right stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
         const slack = button === 'RY' ? 0.03 : 0.1;
+        if (drawing.width !== width) Object.assign(drawing, { width, offsets: Int32Array.from(xs, (x, i) => Math.round(ys[i] * 1.06) * width + Math.round(x * 1.06)) });
+        const { offsets } = drawing;
         let wrong = 0, i = 0;
+        // Most of the time goes here, so it is all written out.
         for (; i < n; i++) {
-          const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = pale && !least[i] ? 0.85 * light : most[i] * light;
-          const fit = (v) => v >= low && v <= high;
-          if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * slack) break;
+          const k = at + offsets[i], low = least[i] * light, high = pale && !least[i] ? 0.85 * light : most[i] * light;
+          let v = grey[k];
+          if (v >= low && v <= high) continue;
+          v = grey[k - 1]; if (v >= low && v <= high) continue;
+          v = grey[k + 1]; if (v >= low && v <= high) continue;
+          v = grey[k - width]; if (v >= low && v <= high) continue;
+          v = grey[k + width]; if (v >= low && v <= high) continue;
+          if (++wrong > 2 + i * slack) break;
         }
         if (i < n) continue;
         let best = closer(drawing, up, left, top, none, [pale ? 1 : 1.06], 1);
@@ -265,17 +274,16 @@ function createMatcher() {
     // Start at a left edge and reject unlikely diameters before testing the full ring.
     for (let y = 8; y < height - 8; y++) {
       for (let left = 2; left < width - 15; left++) {
-        const base = 4 * (width * y + left);
-        const light = rgba[base + 1];
-        if (light < 50 || light - Math.min(rgba[base - 3], rgba[base - 7]) < 25 || tint(base) > 40) continue;
+        const at = width * y + left, light = grey[at];
+        if (light < 50 || (light - grey[at - 1] < 25 && light - grey[at - 2] < 25) || tint(4 * at) > 40) continue;
         // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
-        const inside = gray(left + 1, y), at = y * width + left;
+        const inside = grey[at + 1];
         const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * (inside < 130 && grey[k - 4] > inside ? 0.72 : 0.65);
         if (inside > light * 0.9 && edge(at) && edge(at - width) && edge(at + width)) shape(left, y, inside);
         // They are 17 to 21 wide. The player on the small map is an arrow on a disc too, not unlike an A, but of 11.
         for (let size = 15; size <= 23 && left + size < width; size++) {
           const right = left + size - 2;
-          if (Math.abs(gray(right, y) - light) > 30 || light - gray(right + 2, y) < 24) continue;
+          if (Math.abs(grey[at + size - 2] - light) > 30 || light - grey[at + size] < 24) continue;
           const x = (left + right) / 2;
           const margin = Math.ceil(size * 0.56);
           if (x < margin || x >= width - margin || y < margin || y >= height - margin || !isDisc(x, y, size)) continue;

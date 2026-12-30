@@ -227,8 +227,9 @@ test('the black bars of the cinematic camera', () => {
   const read = (picture) => {
     const parts = [];
     globalThis.OffscreenCanvas = class {
-      getContext() {
-        return {
+      getContext(kind) {
+        if (kind !== '2d') return null;
+        return { clearRect() {},
           drawImage: (_frame, ...part) => parts.push(part),
           getImageData(_x, _y, w, h) {
             const data = new Uint8ClampedArray(w * h * 4);
@@ -259,8 +260,9 @@ test('a video frame is drawn once, because each draw converts all of it again', 
   let draws = 0;
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { Object.assign(this, { width, height }); }
-    getContext() {
-      return {
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {},
         canvas: this, drawImage(from) { if (from === video) draws += 1; },
         getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
       };
@@ -283,9 +285,10 @@ function watcher(t, blocked = false, recognition, report) {
   const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], looksFor: () => s.also, gameState: () => s.state(), saw: (result) => { seen.push(result); s.saw?.(result); } };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
-    getContext() {
-      return {
-        canvas: this, clearRect() {}, drawImage(_frame, ...to) { if (this.canvas.width === 96) s.ringFrom = to; },
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {},
+        canvas: this, drawImage(_frame, ...to) { if (this.canvas.width === 96) s.ringFrom = to; },
         getImageData(x, y, w, h) {
           reads.push(w);
           if (w === 96) return { data: lock() };
@@ -528,7 +531,7 @@ test('both triggers side by side over a B are weights to lift, and nothing else 
   let source, shown = [];
   const saved = globalThis.OffscreenCanvas;
   globalThis.OffscreenCanvas = class {
-    getContext() { return { canvas: this, drawImage(_, x, y) { source = { x: x / 1.5, y: y / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }; }
+    getContext(kind) { if (kind !== '2d') return null; return { clearRect() {},  canvas: this, drawImage(_, x, y) { source = { x: x / 1.5, y: y / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }; }
   };
   const matcher = () => (_, w, h) => shown.map(([button, x, y]) => ({ button, x: x - source.x, y: y - source.y, size: 17, wide: 17, ring: true })).filter(({ x, y }) => x > 9 && y > 9 && x < w - 9 && y < h - 9);
   try {
@@ -545,8 +548,9 @@ test('a button on something in the world is found and followed, and forgotten wh
   const saved = globalThis.OffscreenCanvas;
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { Object.assign(this, { width, height }); }
-    getContext() {
-      return { canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {}, canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
     }
   };
   const matcher = () => (data, w, h, known = []) => {
