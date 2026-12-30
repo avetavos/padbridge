@@ -552,6 +552,9 @@ test('both triggers side by side over a B are weights to lift, and nothing else 
     const LT = ['LT', 1215, 656], RT = ['RT', 1244, 656], B = ['B', 1244, 691];
     assert.equal(lifts(LT, RT, B), true, 'LIFT, and PUT DOWN');
     for (const marks of [[RT, B], [LT, B], [LT, RT], [['LT', 1244, 621], RT, B], [['LT', 1100, 656], RT, B]]) assert.equal(lifts(...marks), undefined, JSON.stringify(marks));
+    const studio = (...marks) => { shown = marks; return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).studio; };
+    assert.equal(studio(['L', 1244, 482], ['R', 1244, 517], B), true, 'MOVE and ANGLE of the Photo Studio');
+    assert.equal(studio(['L', 1244, 482], B), undefined);
     // The stick to pull back in a car without its key is in the middle of the screen. New buttons there have to be seen twice.
     const pulls = (x, y) => {
       shown = [['RS_DOWN', x, y]];

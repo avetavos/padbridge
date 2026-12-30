@@ -561,6 +561,9 @@ function createScan(parts, matcher) {
       const rt = corner.find(({ button }) => button === 'RT');
       const beside = ({ button, x, y }) => (button === 'LT' && Math.abs(y - rt.y) < 4 && rt.x - x > 0 && rt.x - x < 40) || (button === 'B' && y > rt.y + 20);
       if (rt && corner.filter(beside).length === 2) seen.lift = true;
+      // The Photo Studio alone has both whole sticks in that column: MOVE and ANGLE.
+      const [left, right] = ['L', 'R'].map((stick) => corner.find(({ button }) => button === stick));
+      if (left && right && Math.abs(left.x - right.x) < 4 && right.y > left.y) seen.studio = true;
       seen.marks = [...corner];
       const fresh = (hit, among) => among.every((other) => apart(hit, other) > 10);
       // The help text is one line in the middle, and can name a button that is down already too. What looks like

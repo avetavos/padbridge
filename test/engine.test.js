@@ -511,6 +511,37 @@ test('in a page of a menu that scrolls with the right stick, the mouse wheel doe
   assert.deepEqual(world.using(), ['DOWN'], 'the list');
   world.up('KeyS');
 });
+test('in the Photo Studio W A S D and the mouse move the camera, also with its menu hidden', async () => {
+  const { world, game } = await play();
+  world.escape();
+  game.wait(1500);
+  game.studio = 'shown';
+  game.wait(1000);
+  assert.deepEqual([world.labels.L, world.labels.R, world.labels.RT, world.labels.LT, world.labels.A, world.labels.Y], ['WASD', 'เมาส์', 'ล้อ↑', 'ล้อ↓', '↵', 'F']);
+  assert.equal(world.labels.game, undefined, 'its buttons are its own, not of a page that tells how to play');
+  const moves = () => {
+    world.down('KeyW');
+    game.wait(100);
+    const forward = game.axes[1] < -0.9;
+    world.up('KeyW');
+    game.wait(100);
+    let turned = false;
+    for (let i = 0; i < 10; i++) { world.fire('pointerrawupdate', { movementX: 40, movementY: 0, timeStamp: world.now }); game.wait(16, () => { turned ||= game.axes[2] > 0.1; }); }
+    game.wait(300);
+    return [forward, turned];
+  };
+  assert.deepEqual(moves(), [true, true]);
+  world.down('ArrowDown');
+  assert.deepEqual(world.using(), ['DOWN'], 'the list');
+  world.up('ArrowDown');
+  game.wait(200);
+  world.down('KeyF');
+  game.wait(100);
+  world.up('KeyF');
+  game.studio = 'hidden';
+  game.wait(1500);
+  assert.deepEqual(moves(), [true, true], 'nothing on the screen tells');
+});
 test('a stolen car starts with one key: S pulls the stick back while the game shows it, and brakes after', async () => {
   const { world, game } = await play();
   game.tap('F1');
@@ -722,7 +753,6 @@ test('RESET puts the car back on the road through a black picture: the keys stay
   game.wait(12000);
   game.blank = true;
   game.wait(3000);
-  game.blank = false;
   game.focus = true;                            // the small map comes back a little after the picture
   for (let ms = 0; ms < 400; ms += 50) { game.wait(50); assert.equal(game.keys(), 'vehicle', `${ms} ms after the picture came back`); }
   game.focus = false;
@@ -734,8 +764,8 @@ test('waking up on foot after a black picture has the keys for walking about a s
   game.wait(12000);
   game.blank = true;
   game.wait(3000);
-  game.arrive('foot');
   game.blank = false;
+  game.arrive('foot');
   game.wait(1400);
   assert.equal(game.keys(), 'foot');
 });

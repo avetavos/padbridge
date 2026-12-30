@@ -305,6 +305,21 @@ const COMMANDS = {
       ],
     },
   },
+  studio: {
+    name: 'ถ่ายภาพ',
+    when: 'สลับให้เองใน Photo Studio ปุ่มอื่นเหมือนในเมนู',
+    groups: {
+      กล้อง: [
+        cmd('FORWARD', 'เลื่อนไปหน้า', [W], { hold: ['LS_UP'] }), cmd('BACK', 'เลื่อนไปหลัง', [S], { hold: ['LS_DOWN'] }),
+        cmd('LEFT', 'เลื่อนไปซ้าย', [A], { hold: ['LS_LEFT'] }), cmd('RIGHT', 'เลื่อนไปขวา', [D], { hold: ['LS_RIGHT'] }),
+        cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp'], { hold: ['RT'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown'], { hold: ['LT'], least: 150 }),
+      ],
+      รายการ: [
+        cmd('UP', 'ขึ้น', ['ArrowUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown'], { hold: ['DOWN'] }),
+        cmd('LESS', 'ลดค่า', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('MORE', 'เพิ่มค่า', ['ArrowRight'], { hold: ['RIGHT'] }),
+      ],
+    },
+  },
   workout: {
     name: 'ออกกำลังกาย',
     when: 'สลับให้เองเมื่อเกมให้ยกน้ำหนัก ปุ่มเมาส์จะไม่ยกน้ำหนัก',
