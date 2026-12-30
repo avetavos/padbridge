@@ -190,7 +190,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -228,6 +228,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     sight.bars = seen.bars ?? sight.bars;                         // null: too dark to tell
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
     if (seen.zoom) sight.zoomAt = now;
+    if (seen.scroll) sight.scrollAt = now;
     if (seen.water) sight.waterAt = now;
     if (seen.lift) sight.liftAt = now;
     if (lifting(now)) seen.ui = null;                             // RERACK is where menus have their way out
@@ -1171,7 +1172,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
 
     const does = command.offer && onScreen(command.offer.seen, now) ? command.offer : command.aim && aiming() ? command.aim : command.undo && sight.bars ? command.undo : command;
     const [first] = does.first ? prompts(now) : [];
-    const hold = first ? [first] : does.hold;
+    // A page that scrolls with the right stick has a list beside it, which the arrows move.
+    const scrolls = ms && open === 'menu' && /^(UP|DOWN)$/.test(does.hold?.[0]) && now - sight.scrollAt < 500;
+    const hold = first ? [first] : scrolls ? [`RS_${does.hold[0]}`] : does.hold;
     if (does.steps) { if (macros.length < 2) macros.push({ steps: does.steps, command }); }
     else if (does.slot !== undefined || does.turn) useWheel(does);
     else if (does.tap) taps.push({ command, buttons: does.tap, until: now + TAP_MS });
@@ -1180,7 +1183,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       // Notches of the wheel come faster than the game can tell presses apart: one step each in a
       // list, and a longer press for anything that runs while it is pressed. No more than three wait.
       // A notch back takes away a step that still waits, and ends the press: it has to work at once.
-      ms = Math.max(ms, command.least ?? 0);
+      ms = Math.max(ms, command.least ?? (scrolls ? 150 : 0));                    // about a line
       const back = commandFor({ WheelUp: 'WheelDown', WheelDown: 'WheelUp' }[code]);
       if (back) taps = taps.filter((tap) => tap.command !== back);
       const last = taps.find((tap) => tap.command === command);
@@ -1417,6 +1420,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
     // The messages scroll with the arrows and the wheel as well as with the right stick.
     if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
+    // In a menu it is only the wheel; see press().
+    if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
     // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
     if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));

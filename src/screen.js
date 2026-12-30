@@ -457,6 +457,7 @@ function createScan(parts, matcher) {
       seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
       if (seen.hits[0]) seen.hits[0].first = true;
       if (corner.some(({ button }) => button === 'UD')) seen.zoom = true;
+      if (corner.some(({ button }) => button === 'RY')) seen.scroll = true;
       // Swimming, the game offers RESET (View) and DIVE (RB) together.
       if (['VIEW', 'RB'].every((id) => corner.some(({ button }) => button === id))) seen.water = true;
       // At a workout LIFT, or LOWER, has both triggers side by side, over the B to stop.

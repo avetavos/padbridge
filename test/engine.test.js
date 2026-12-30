@@ -465,6 +465,25 @@ test('with the weapon wheel held open, the mouse wheel goes through the guns of 
   assert.equal(game.done.at(-1), 'weapon 2', 'the slot is still the one pointed at');
   assert.deepEqual(world.using(), [], 'and the wheel is closed');
 });
+test('in a page of a menu that scrolls with the right stick, the mouse wheel does that and the arrows move the list', async () => {
+  const { world, game } = await play();
+  world.escape();
+  game.wait(1500);
+  const notch = (deltaY) => { world.fire('wheel', { deltaY }); game.wait(60); const now = world.using(); game.wait(500); return now; };
+  assert.deepEqual(notch(100), ['DOWN'], 'a list');
+  game.scrolls = true;
+  game.wait(300);
+  assert.equal(world.labels.RY, 'ล้อ↕');
+  assert.deepEqual([notch(100), game.axes[3]], [['RY'], 0]);
+  world.fire('wheel', { deltaY: -100 });
+  game.wait(60);
+  assert.ok(game.axes[3] < -0.9, 'and up');
+  game.wait(500);
+  world.down('ArrowDown');
+  game.wait(60);
+  assert.deepEqual(world.using(), ['DOWN'], 'the list');
+  world.up('ArrowDown');
+});
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
   const notches = (n, deltaY, ms = 0) => { for (let i = 0; i < n; i++) { world.fire('wheel', { deltaY }); game.wait(ms); } };
