@@ -21,8 +21,8 @@ const strokes = {
   '+': (x, y) => Math.abs(x) < 0.85 || Math.abs(y) < 0.85,
   ' ': () => false,
 };
-/** `blue`: how much more of it there is than of red and green. */
-function detect(symbols, size, light, blue = 0) {
+/** `blue`: how much more of it there is than of red and green. `ink`: how bright the letter is. */
+function detect(symbols, size, light, blue = 0, ink = 0) {
   const width = 40, height = symbols.length * 40;
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -31,8 +31,8 @@ function detect(symbols, size, light, blue = 0) {
       let bright = 0;
       for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
         const u = (x + dx - 20) * 18 / size, v = (y % 40 + dy - 20) * 18 / size;
-        const ink = Math.abs(u) < 4 && Math.abs(v) < 4 && stroke(u, v);
-        if (Math.hypot(u, v) < 9 && !ink) bright++;
+        const letter = Math.abs(u) < 4 && Math.abs(v) < 4 && stroke(u, v);
+        if (Math.hypot(u, v) < 9) bright += letter ? ink / light : 1;
       }
       const i = 4 * (y * width + x);
       rgba.fill(light * bright / 4, i, i + 3);
@@ -55,6 +55,12 @@ test('locates each face button once at the sizes of the game and at several brig
 });
 test('finds the L of the whole left stick, whose letter is not in the middle of the disc', () => {
   for (const size of [18, 19, 20]) assert.deepEqual(detect('L', size, 250).map(({ button, x }) => [button, Math.abs(x - 20) <= 1]), [['L', true]], `of ${size}`);
+});
+test('a letter is black: the wires of a fence that cross before a light wall are not a Y', () => {
+  for (const size of [17, 18, 19]) for (const light of [170, 250]) {
+    assert.deepEqual(detect('XABY', size, light, 0, light * 0.4).map((hit) => hit.button), ['X', 'A', 'B', 'Y'], `washed out by the stream, ${size} at ${light}`);
+    assert.deepEqual(detect('XABY', size, light, 0, light * 0.68), [], `wires, ${size} at ${light}`);
+  }
 });
 test('a violet lamp with lines across it is not the menu button, which has no colour', () => {
   for (const size of [17, 18, 19]) {
