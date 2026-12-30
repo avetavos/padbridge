@@ -220,7 +220,8 @@ function createMatcher() {
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
         // The whole stick, R, is not unlike the one with arrows. The stick pulled back is 0.99 in a recording, L without
         // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
-        if (score < ({ RY: 0.93, LS_DOWN: 0.94 }[button] ?? (pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
+        // One this dark is in a dark corner and comes to 0.89. The bars before the window of a shop come to 0.81.
+        if (score < ({ RY: 0.93, LS_DOWN: 0.94 }[button] ?? (light < 80 ? 0.85 : pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }

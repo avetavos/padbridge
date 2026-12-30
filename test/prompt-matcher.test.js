@@ -205,6 +205,17 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
+test('the bars before a window are not an arrow, which has sharper edges when it is that dark', () => {
+  // A post, three bars and a rail across them, with the light of day above and below the rail.
+  for (const rail of [5, 8, 12]) for (const [dark, day] of [[60, 150], [68, 150], [68, 200]]) {
+    const width = 160, height = 96, rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const u = x % 34 - 6, i = 4 * (y * width + x);
+      rgba.fill(u < 0 ? dark : u % 7 < 2 ? 18 : Math.abs(y - 48) < rail ? dark - 6 : day, i, i + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, width, height).map(({ button }) => button), [], `a rail of ${rail}, ${dark} before ${day}`);
+  }
+});
 test('finds the right stick with arrows above and below in a corner of the screen and in a help box', () => {
   const r = (u, v) => (Math.abs(v) < 4 && u > -2.6 && u < -1) || (v > -4 && v < -2.9 && u > -2 && u < 2) || (Math.abs(v) < 0.7 && u > -2 && u < 2) ||
     (v > -3.6 && v < 0 && u > 1.5 && u < 3) || (v > 0 && v < 4 && Math.abs(u - v * 0.6 - 0.4) < 0.9);
