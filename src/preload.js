@@ -524,6 +524,23 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return direction;
   }
 
+  // The rows of the radio: a stick that stays up goes on from row to row by itself. So one move of the
+  // mouse is one short push, and the rest of the same move counts for nothing.
+  const row = { way: 0, until: 0, moved: 0 };
+  const ROW_MS = 120, ROW_REST_MS = 150;
+  function rowStick(now) {
+    if (mouse.dy) row.moved = now;
+    if (row.way) {
+      mouse.dx = mouse.dy = 0;
+      if (now < row.until) return [0, row.way];
+      if (now - row.moved >= ROW_REST_MS) row.way = radial.x = radial.y = 0;
+      return [0, 0];
+    }
+    row.way = Math.round(radialStick(false, now)[1]);
+    row.until = now + ROW_MS;
+    return [0, row.way];
+  }
+
   /** What moving the mouse does now. */
   function mouseRole() {
     if (holdingStick()) return 'lock';
@@ -883,7 +900,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return [Math.sin(angle), -Math.cos(angle)];
     }
     if (role === 'lock' || role === 'weapons') return radialStick(role === 'lock', now);
-    if (role === 'radio') return [0, Math.round(radialStick(false, now)[1])];      // up and down through the rows
+    if (role === 'radio') return rowStick(now);      // up and down through the rows
     if (role !== 'steps' && !(role === 'look' && addsUp())) mouse.dx = mouse.dy = 0;
     return role === 'look' ? mouseStick(now, aiming()) : [0, 0];
   }

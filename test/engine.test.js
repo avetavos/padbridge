@@ -640,6 +640,17 @@ test('with the radio held open, A and D change the station, and a steering key t
   game.wait(200);
   assert.deepEqual(world.using(), ['RT', 'LX'], 'steers again');
 });
+test('with the radio held open, one move of the mouse pushes the stick once: held there the game goes on changing rows', async () => {
+  const { world, game } = await play({ place: 'car' });
+  world.down('KeyQ');
+  game.wait(500);
+  for (const way of [-1, 1, 1]) {
+    for (let i = 0; i < 12; i += 1) { world.fire('pointerrawupdate', { movementX: 0, movementY: 40 * way }); game.wait(16); if (i === 5) assert.equal(world.pad().axes[3], way, 'pushed'); }
+    assert.equal(world.pad().axes[3], 0, 'back in the middle while the hand still moves');
+    game.wait(700);
+    assert.equal(world.pad().axes[3], 0, 'and after it');
+  }
+});
 test('M opens the map, however long the pause menu takes, and W moves it', async () => {
   const { world, game } = await play();
   game.tap('KeyM');
