@@ -121,6 +121,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return undefined;
   }
   const holding = (test) => [...held.values()].some(({ command }) => test(command));
+  /** At a machine that the left stick moves up and down: the keys to walk do that. */
+  const working = (now = performance.now()) => place === 'foot' && !outside && now - sight.stickAt < 500;
   const lifting = (now = performance.now()) => place === 'foot' && !outside && now - sight.liftAt < 500;
   // Nothing on the screen tells of the Photo Studio while the player has its menu hidden.
   const inStudio = (now = performance.now()) => !outside && (now - sight.studioAt < 500 || sight.bareAt > 0);
@@ -195,7 +197,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, studioAt: -Infinity, bareAt: 0, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, stickAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, studioAt: -Infinity, bareAt: 0, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -237,11 +239,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.water) sight.waterAt = now;
     if (seen.pull) sight.pullAt = now;
     if (seen.lift) sight.liftAt = now;
+    if (seen.stick) sight.stickAt = now;
     if (seen.studio) sight.studioAt = now;
     if (seen.map || (seen.ui && now - sight.bareAt > 1000)) sight.bareAt = 0;
     exit = seen.hits?.find(({ button, x, y }) => button === 'B' && Math.abs(x - 1244) < 6 && Math.abs(y - 691) < 6);
-    // RERACK is where menus have their way out, and so is CAMERA with the markers, which show while a key is held.
-    if (lifting(now) || (!exit && holding(({ opens }) => opens && opens !== 'phone'))) seen.ui = null;
+    // RERACK is where menus have their way out, and so is the EXIT of a lift, and CAMERA with the markers, which show while a key is held.
+    if (lifting(now) || working(now) || (!exit && holding(({ opens }) => opens && opens !== 'phone'))) seen.ui = null;
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
@@ -1082,7 +1085,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const now = performance.now();
     // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
     const leaves = open && !outside && exit?.ring;
-    taps.push({ buttons: [open || outside || lifting(now) ? 'B' : 'MENU'], until: now + (leaves ? LEAVE_MS : 100), leaves });
+    taps.push({ buttons: [open || outside || lifting(now) || working(now) ? 'B' : 'MENU'], until: now + (leaves ? LEAVE_MS : 100), leaves });
     used.key = now;
     setRing(false);
     if (open) startClosing(now, 'B'); else used.phone = -Infinity;
@@ -1451,6 +1454,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       }
       const labels = { ...tap, ...hold, tap, chord };
       if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
+      if (labels.LS_UP && labels.LS_DOWN) labels.LY = labels.LS_UP + labels.LS_DOWN;
       for (const way in long) labels[way] ??= long[way];
       // The right stick is the mouse, except where that moves something else.
       if (['foot', 'drive', 'fly'].includes(from.at(-1)) || from[0] === 'studio') Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });

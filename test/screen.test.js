@@ -552,6 +552,8 @@ test('both triggers side by side over a B are weights to lift, and nothing else 
     const LT = ['LT', 1215, 656], RT = ['RT', 1244, 656], B = ['B', 1244, 691];
     assert.equal(lifts(LT, RT, B), true, 'LIFT, and PUT DOWN');
     for (const marks of [[RT, B], [LT, B], [LT, RT], [['LT', 1244, 621], RT, B], [['LT', 1100, 656], RT, B]]) assert.equal(lifts(...marks), undefined, JSON.stringify(marks));
+    const stick = (...marks) => { shown = marks; return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).stick; };
+    assert.deepEqual([stick(['LY', 1244, 656], B), stick(['LY', 1244, 656]), stick(['RY', 1244, 656], B)], [true, undefined, undefined], 'RAISE / LOWER, and EXIT');
     const studio = (...marks) => { shown = marks; return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).studio; };
     assert.equal(studio(['L', 1244, 482], ['R', 1244, 517], B), true, 'MOVE and ANGLE of the Photo Studio');
     assert.equal(studio(['L', 1244, 482], B), undefined);

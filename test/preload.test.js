@@ -506,6 +506,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: 'M3', DOWN: 'Z', LEFT: '←', MENU: 'Esc', VIEW: 'V' });
   assert.equal(p.prompts.labels.UD, 'ล้อ↕', 'up and down, which is zoom, before the keys for it are up');
   assert.equal(p.prompts.labels.RY, 'เมาส์↕');
+  assert.equal(p.prompts.labels.LY, 'WS');
   p.input('mousedown', { button: 1 });
   p.input('mouseup', { button: 1 });
   p.poll(300);

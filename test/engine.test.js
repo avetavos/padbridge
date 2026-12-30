@@ -507,6 +507,21 @@ test('weights are lifted with Page Up and Page Down only, and the labels say so'
   game.wait(1000);
   assert.deepEqual([click(0), click(2), world.labels.RT], ['RT', 'LT', 'M1'], 'and walking again');
 });
+test('a machine that goes up and down with the left stick is no menu, though it has a way out', async () => {
+  const { world, game } = await play();
+  game.crane = true;                                              // RAISE / LOWER, and EXIT under it
+  game.wait(600);
+  assert.equal(world.labels.LY, 'WS');
+  for (const [code, way] of [['KeyW', -1], ['KeyS', 1]]) {
+    world.down(code);
+    game.wait(1500);
+    assert.deepEqual([world.using(), Math.sign(world.pad().axes[1])], [['LY'], way], code);
+    world.up(code);
+    game.wait(100);
+  }
+  world.escape();
+  assert.deepEqual(world.using(), ['B'], 'Escape is the way out');
+});
 test('with the weapon wheel held open, the mouse wheel goes through the guns of the slot', async () => {
   const { world, game } = await play();
   const notch = (deltaY) => world.fire('wheel', { deltaY });

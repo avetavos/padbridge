@@ -2,7 +2,7 @@
 
 /**
  * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
- * its press, RY the right stick with arrows up and down, LS_DOWN and RS_DOWN a stick with an arrow under its
+ * its press, LY and RY one with arrows up and down, LS_DOWN and RS_DOWN a stick with an arrow under its
  * letter: pull it back. The game puts a ring around a button to be held,
  * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
  * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
@@ -79,6 +79,12 @@ function createMatcher() {
       '-.#####.----.#####.--', '-.#####.-.#.-.#####--', '-.#####.-.#.-.#####.-', '-.#####.-----######.-', '-.#####.-.--.######.-', '-.#####.-..-.######--',
       '-.#####.-.#.-.#####--', '--#####..###..####.--', '.-.###############--.', '.--.####----.####.--.', '..--.###.--.####.--..', '..---.####.###.----..',
       '....---..###..---....', '.....-----------.....',
+    ],
+    LY: [
+      '........-------.......', '......---....----.....', '....---.#######.---...', '...--.####.-.###.---..', '..--.####.---.###.--..', '..--#####.....####.--.',
+      '.--######.#########.--', '.-.######-.########.--', '.-.######-.#########.-', '--.######-.#########.-', '--.######-.#########.-', '--.######-.#########.-',
+      '.-.######-.#########.-', '.-.######--...######--', '.--######.....#####.--', '.--.###############--.', '..--.####----.####.--.', '...--####.--.####.--..',
+      '....--.####.###.---...', '.....---..###..---....', '......-----------.....',
     ],
     // Only the L, the arrow under it and what is lit around them. With all of the disc, any disc would fit.
     LS_DOWN: [
@@ -215,7 +221,7 @@ function createMatcher() {
         // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
         const pale = light < 130 && grey[at - 4] > light;
         // Every letter on a disc is somewhat like the right stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
-        const slack = button === 'RY' || button === 'RS_DOWN' ? 0.03 : 0.1;
+        const slack = button === 'RY' || button === 'LY' || button === 'RS_DOWN' ? 0.03 : 0.1;
         if (drawing.width !== width) Object.assign(drawing, { width, offsets: Int32Array.from(xs, (x, i) => Math.round(ys[i] * 1.06) * width + Math.round(x * 1.06)) });
         const { offsets } = drawing;
         let wrong = 0, i = 0;
@@ -243,7 +249,7 @@ function createMatcher() {
         // A grey stick on the sea comes to 0.73 at least, and a flag in a shop to 0.64.
         // Left and right together are 0.94, and two of the dots that count the pages of a panel 0.79.
         const stick = button === 'LS' || button === 'RS';
-        if (score < ({ RY: 0.93, LS_DOWN: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
+        if (score < ({ RY: 0.93, LY: 0.93, LS_DOWN: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }

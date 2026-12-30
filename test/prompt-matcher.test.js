@@ -219,7 +219,7 @@ test('the bars before a window are not an arrow, which has sharper edges when it
     assert.deepEqual(matchPrompts(rgba, width, height).map(({ button }) => button), [], `a rail of ${rail}, ${dark} before ${day}`);
   }
 });
-test('finds the right stick with arrows above and below in a corner of the screen and in a help box', () => {
+test('finds a stick with arrows above and below in a corner of the screen and in a help box', () => {
   const r = (u, v) => (Math.abs(v) < 4 && u > -2.6 && u < -1) || (v > -4 && v < -2.9 && u > -2 && u < 2) || (Math.abs(v) < 0.7 && u > -2 && u < 2) ||
     (v > -3.6 && v < 0 && u > 1.5 && u < 3) || (v > 0 && v < 4 && Math.abs(u - v * 0.6 - 0.4) < 0.9);
   const arrow = (u, v) => v > 5.4 && v < 8 && Math.abs(u) < (8 - v) * 0.95;
@@ -235,7 +235,10 @@ test('finds the right stick with arrows above and below in a corner of the scree
     }
     return matchPrompts(rgba, 60, 60).map(({ button, x, y }) => [button, Math.hypot(x - 30, y - 30) <= 1]);
   };
+  const l = (u, v) => (Math.abs(v) < 4 && u > -2.6 && u < -1) || (v > 2.6 && v < 4 && u > -2.6 && u < 2.4);
   for (const size of [18.7, 20]) {
+    assert.deepEqual(draw(size, (u, v) => l(u, v) || arrow(u, v) || arrow(u, -v)), [['LY', true]], `the left one, of ${size}`);
+    assert.ok(draw(size, l).every(([button]) => button !== 'LY'), `the whole left one, of ${size}`);
     assert.deepEqual(draw(size, (u, v) => r(u, v) || arrow(u, v) || arrow(u, -v)), [['RY', true]], `of ${size}`);
     assert.ok(draw(size, r).every(([button]) => button !== 'RY'), `the whole stick, of ${size}`);
   }
