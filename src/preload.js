@@ -169,7 +169,6 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (command?.move) setHeld(code, command, at);
     }
     showLayer();
-    if (moved) flash(`ชุดปุ่ม: ${assets.commands[place].name}`);
   }
   function showLayer() {
     if (isTester) window.dispatchEvent(new CustomEvent('padlayer', { detail: shown ?? place }));
@@ -191,7 +190,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -283,6 +282,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // So does Focus, until it is ended or the map is back.
     if (place === 'foot' || (map && now - sight.focusAt > 600)) sight.focus = false;
     if (bars || sight.focus || wheel || macros.length || holding(({ opens }) => opens)) sight.mapAt = sight.hiddenAt = now;
+    // After a scene, or a place without the map such as a repair shop, the player may well sit in a car: ask again.
+    if (!bars) sight.barsFrom = null; else sight.barsFrom ??= now;
+    if (bars && now - sight.barsFrom > 1000) sight.lost = true;
+    if (map && !bars && sight.lost) {
+      sight.lost = false;
+      if (place === 'foot') { sure = false; asks = 0; }
+    }
     if (map) {
       if (now - sight.mapAt > 150) {                              // a flash can hide it for a moment
         sight.mapFrom = now;
@@ -336,6 +342,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (there > 350 && !sure) askOrRest(now);
       if (gone > 1500) { sure = true; why = 'noMap'; sight.fresh = false; }
     } else if (gone > (sinceDoor < 9000 ? 300 : 2500)) {
+      sight.lost = true;
       settle('foot', 'lostMap', false);                           // thrown out, arrested, or in a scene
     } else if (map && place === 'fly' && now - sight.airAt > 1500 && now - sight.airAt < 60000) {
       if (now - asked > 1200 && now - asked < 3000) settle('drive', 'scale'); else ask(now);     // the scale is gone

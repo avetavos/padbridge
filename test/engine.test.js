@@ -249,6 +249,33 @@ test('thrown out of the car, or in the cinematic camera', async () => {
   game.wait(3200);
   assert.equal(game.keys(), 'foot');
 });
+test('back on the road from a repair shop, where neither map nor card is seen for a while', async () => {
+  // Straight out of the menu, and with a scene after it, as in the mission with the Ganado.
+  for (const [name, after] of [['at once', []], ['after a scene', [[4000, {}], [6000, { bars: true }], [800, {}]]]]) {
+    const { world, game } = await play({ place: 'car' });
+    assert.equal(game.keys(), 'vehicle');
+    let asked = 0;
+    const see = (ms, seen) => {
+      for (let t = 0; t < ms; t += 50) {
+        world.advance(50);
+        world.api.saw({ ui: null, map: false, clock: false, card: false, panel: false, air: false, bars: false, blank: false, ...seen });
+        if (world.using().includes('DOWN')) asked += 1;
+      }
+    };
+    for (const [ms, seen] of [[4000, {}], [6000, { ui: 'list' }], ...after]) see(ms, seen);
+    asked = 0;
+    see(3000, { map: true });
+    assert.ok(asked, `the game is asked what this is, ${name}`);
+    see(1000, { map: true, clock: true, card: true });
+    world.down('KeyW');
+    assert.deepEqual(world.using(), ['RT'], name);
+    world.up('KeyW');
+    see(12000, { map: true });
+    asked = 0;
+    see(12000, { map: true });
+    assert.equal(asked, 0, 'and not again');
+  }
+});
 test('where a route ends the game can take the player out of the car by itself: the keys follow', async () => {
   // As at the house: out 3.5 s after the distance left the map. And slower, when the first answer is still the car's.
   for (const [out, asks] of [[3500, 1], [9000, 2]]) {
