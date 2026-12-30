@@ -319,23 +319,6 @@ function findRing(data) {
   return false;
 }
 
-/**
- * The weapon in the hands is drawn in the top right corner, under its ammunition: a picture with a thin dark
- * outline. `grey` holds that line of the corner at half size, 102 x 29 values from x 1700, y 60, starting at
- * `at` in rows of `width`. A line that thin is darker than what is on both sides of it together, also where
- * the world behind is as dark as the line. An edge in the world that is out of focus is not.
- */
-function findWeapon(grey, width = 102, at = 0) {
-  let lines = 0;
-  for (let y = 1; y < 28; y++) {
-    for (let i = at + y * width + 1, end = i + 100; i < end; i++) {
-      const twice = 2 * grey[i] + 16;
-      if (grey[i - 1] + grey[i + 1] >= twice || grey[i - width] + grey[i + width] >= twice) lines += 1;
-    }
-  }
-  return lines >= 96;           // measured in 1080p: no weapon made fewer than 147, a fist fight in a dark barn up to 59
-}
-
 // ── Looking ──
 // Parts of the picture that are read, and where they go on the canvas they are read from.
 const PARTS = [
@@ -349,7 +332,6 @@ const PARTS = [
   { from: [0, 72, 1920, 40], to: [160, 484, 64, 2], exact: true },
   { from: [0, 964, 1920, 40], to: [160, 488, 64, 2], exact: true },
   { from: [0, 1062, 1920, 16], to: [160, 492, 64, 2], exact: true },
-  { from: [1700, 60, 204, 58], to: [232, 480, 102, 29] },       // the weapon in the hands
 ];
 
 /**
@@ -441,10 +423,6 @@ function createScan(parts, matcher) {
       }
       seen.ui = pink > 52 * 32 * 0.08 ? 'map' : 'list';
     } else if (!seen.blank) Object.assign(seen, findHud(grey.subarray(0, 640 * 480), known));
-    // Nothing in the hands: no weapon is drawn next to the small map. A story scene has neither, and a
-    // setting that moves the map moves the weapon too: only with the map where it is by default.
-    const { at } = seen;
-    seen.unarmed = !!at && Math.abs(at.x - 33) < 4 && Math.abs(at.y - 284) < 4 && Math.abs(at.h - 167) < 4 && !findWeapon(grey, 640, 480 * 640 + 232);
 
     if (wantWheel) {
       wheel ??= { paint: context(400, 345), grey: new Uint8Array(400 * 345) };
@@ -470,7 +448,6 @@ function createScan(parts, matcher) {
       // a button there is one. When the text changes, all that was there before is gone.
       const inHelp = ({ x, y }) => x >= 240 && x < 1040 && Math.abs(y - 690) < 10;
       const help = search(200, 666, 880, 48, held.map((button) => ({ ...button, x: 640, along: 400 }))).filter(inHelp);
-      if (help.some(({ button }) => button === 'X')) seen.fight = true;       // "Press X to fight"
       marks = [];
       for (const mark of found) {
         if (!fresh(mark, seen.marks) || (mark.missed && help.length && inHelp(mark))) continue;
@@ -526,7 +503,6 @@ function createWorker(matcher) {
     ${findExit}
     ${findSlot}
     ${findRing}
-    ${findWeapon}
     const scan = (${createScan})(${JSON.stringify(PARTS)}, ${matcher});
     self.onmessage = ({ data: { frame, job } }) => {
       try {
@@ -698,4 +674,4 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
 }
 
 if (typeof process !== 'undefined' && process.type === 'renderer') globalThis.watchScreen = watchScreen;
-else module.exports = { findHud, findExit, findSlot, findRing, findWeapon, createScan, PARTS, watchScreen };
+else module.exports = { findHud, findExit, findSlot, findRing, createScan, PARTS, watchScreen };

@@ -17,7 +17,6 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     scene: scene || idle,      // the cinematic camera, or a story scene
     idle,                      // it came by itself while nobody was playing, and goes at the first button
     near: false,               // close to the destination, where the cinematic camera shows the small map too
-    fight: false,              // a fist fight of the story: the game says "Press X to fight"
   };
   const later = [];
   const at = (ms, fn) => later.push([world.now + ms, fn]);
@@ -112,7 +111,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     const map = (!behind || game.near) && (hud.map || now < hud.clock || !!game.parachute);
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
-      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, unarmed: map && !ui && game.weapon === 2, ...(game.fight && !behind && { fight: true }), hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
     };
   }
 

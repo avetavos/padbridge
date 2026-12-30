@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const { setImmediate } = require('node:timers/promises');
-const { findHud, findExit, findSlot, findRing, findWeapon, createScan, PARTS } = require('../src/screen');
+const { findHud, findExit, findSlot, findRing, createScan, PARTS } = require('../src/screen');
 const { layout } = require('../src/recognition');
 const { makeWorld } = require('./world');
 
@@ -205,79 +205,27 @@ test('the ring of a lock has a track, a bright marker and dark lettering', () =>
   for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), false, `no ${missing}`);
 });
 
-/** Reads a 1080p picture given as brightness at (x, y). */
-function readPicture(picture, job, matcher = () => []) {
-  const parts = [];
-  globalThis.OffscreenCanvas = class {
-    getContext() {
-      return {
-        drawImage: (_frame, ...part) => parts.push(part),
-        getImageData(_x, _y, w, h) {
-          const data = new Uint8ClampedArray(w * h * 4);
-          for (const [sx, sy, sw, sh, dx, dy, dw, dh] of parts) {
-            for (let j = 0; j < dh; j++) for (let i = 0; i < dw; i++) data.fill(picture(sx + (i + 0.5) * sw / dw, sy + (j + 0.5) * sh / dh), ((dy + j) * w + dx + i) * 4, ((dy + j) * w + dx + i) * 4 + 3);
-          }
-          return { data };
-        },
-      };
-    }
-  };
-  try { return createScan(PARTS, () => matcher)({}, { width: 1920, height: 1080, ...job }); }
-  finally { delete globalThis.OffscreenCanvas; }
-}
-
-/** The corner where the game draws the weapon in the hands, as the reader gets it: 102 x 29, half size. */
-function hands({ behind = () => 120, gun } = {}) {
-  const W = 102, H = 29, random = randomizer(11);
-  const grey = Uint8Array.from({ length: W * H }, (_, i) => behind(i % W, Math.floor(i / W)) + random() * 4);
-  // A picture with a dark outline, one pixel wide at this size, and a fill.
-  const box = (x0, y0, w, h, fill) => {
-    for (let y = y0; y < y0 + h; y++) for (let x = x0; x < x0 + w; x++) grey[y * W + x] = x === x0 || x === x0 + w - 1 || y === y0 || y === y0 + h - 1 ? 10 : fill;
-  };
-  // The slide with a line along it, the frame, the loop around the trigger and the grip: 30 x 22 at this size.
-  if (gun === 'pistol') { box(64, 3, 30, 8, 150); box(66, 6, 26, 1, 10); box(72, 10, 20, 5, 110); box(72, 14, 9, 6, 120); box(82, 14, 9, 11, 70); }
-  if (gun === 'rifle') { box(12, 8, 82, 7, 95); box(14, 11, 60, 1, 10); box(40, 14, 8, 10, 60); box(78, 14, 14, 9, 130); box(20, 14, 12, 5, 110); }
-  return grey;
-}
-test('the weapon in the hands is a picture with a dark outline, whatever is behind it', () => {
-  const sky = () => 200, night = () => 8, wall = (x, y) => 90 + ((x * 7 + y * 3) % 5);
-  // A window in a dark room, out of focus: bright, and soft at the edges.
-  const windows = (x) => 115 + 75 * Math.sin(x / 4);
-  for (const [name, behind] of Object.entries({ sky, night, wall, windows })) {
-    assert.equal(findWeapon(hands({ behind })), false, `nothing, ${name}`);
-    for (const gun of ['pistol', 'rifle']) assert.equal(findWeapon(hands({ behind, gun })), true, `${gun}, ${name}`);
-  }
-  const wire = (x, y) => (x % 6 === 0 || y % 6 === 0 ? 30 : 140);
-  assert.equal(findWeapon(hands({ behind: wire })), true, 'the wire of a cage behind it could hide a weapon: not empty');
-});
-test('empty hands are told only next to the small map, where it is by default', () => {
-  const world = (x, y) => 90 + (Math.floor(x) * 7 + Math.floor(y) * 13) % 11;      // no slope in it: that would pass for the map's frame
-  // The small map: a bright line around a box. The weapon: an outline with a fill, right of the middle of its corner.
-  const map = (left, top) => (x, y) => (x < left || x >= left + 301 || y < top || y >= top + 167 ? null
-    : x < left + 2 || x >= left + 299 || y < top + 2 || y >= top + 165 ? 215 : 185);
-  const box = (x0, y0, w, h, fill) => (x, y) => (x < x0 || x >= x0 + w || y < y0 || y >= y0 + h ? null : x < x0 + 2 || x >= x0 + w - 2 || y < y0 + 2 || y >= y0 + h - 2 ? 10 : fill);
-  const parts = [box(1828, 66, 60, 16, 150), box(1832, 72, 52, 2, 10), box(1844, 80, 40, 10, 110), box(1844, 88, 18, 12, 120), box(1864, 88, 18, 22, 70)];
-  const gun = (x, y) => parts.map((part) => part(x, y)).findLast((value) => value !== null) ?? null;
-  const known = { x: 33, y: 284, w: 300, h: 167 };               // where the app says the map was, at the start: the default
-  const read = (...layers) => readPicture((x, y) => layers.map((layer) => layer(x, y)).find((value) => value !== null), { known }).unarmed;
-  const sky = (x, y) => (y < 200 ? 200 : world(x, y));
-  assert.equal(read(map(33, 884), sky), true);
-  assert.equal(read(gun, map(33, 884), sky), false, 'a gun in the hands');
-  assert.equal(read(sky), false, 'no map: a story scene has no weapon in the corner either');
-  assert.equal(read(map(73, 844), sky), false, 'a setting moved the map, so the weapon is elsewhere too');
-});
-
-test('the game asks for a fight with X in its line of help', () => {
-  const picture = (x, y) => (y < 200 ? 200 : 100);
-  // The matcher gets one part of the picture at a time: the line of help is 880 wide, the corner 292.
-  const shows = (button, part) => (_data, w) => (w === part ? [{ button, x: w / 2, y: 24, size: 19, wide: 19 }] : []);
-  assert.equal(readPicture(picture, { prompts: true }, shows('X', 880)).fight, true);
-  assert.equal(readPicture(picture, { prompts: true }, shows('A', 880)).fight, undefined, 'another button');
-  assert.equal(readPicture(picture, { prompts: true }, shows('X', 292)).fight, undefined, 'in the corner X picks something up');
-});
-
 test('the black bars of the cinematic camera', () => {
-  const read = (picture) => readPicture(picture).bars;
+  /** Reads a 1080p picture given as brightness at (x, y). */
+  const read = (picture) => {
+    const parts = [];
+    globalThis.OffscreenCanvas = class {
+      getContext() {
+        return {
+          drawImage: (_frame, ...part) => parts.push(part),
+          getImageData(_x, _y, w, h) {
+            const data = new Uint8ClampedArray(w * h * 4);
+            for (const [sx, sy, sw, sh, dx, dy, dw, dh] of parts) {
+              for (let j = 0; j < dh; j++) for (let i = 0; i < dw; i++) data.fill(picture(sx + (i + 0.5) * sw / dw, sy + (j + 0.5) * sh / dh), ((dy + j) * w + dx + i) * 4, ((dy + j) * w + dx + i) * 4 + 3);
+            }
+            return { data };
+          },
+        };
+      }
+    };
+    try { return createScan(PARTS, () => () => [])({}, { width: 1920, height: 1080 }).bars; }
+    finally { delete globalThis.OffscreenCanvas; }
+  };
   const bar = (y) => y < 60 || y >= 1020;
   const world = (x, y) => 90 + (x + y) % 40;
   const map = (x, y) => x > 32 && x < 334 && y > 884 && y < 1051;
@@ -371,7 +319,7 @@ test('every frame is looked at while something is changing, one at a time', asyn
   assert.equal(s.work.length, 1, 'the first is still being read');
   await s.finish();
   assert.deepEqual(s.reads, [640, 292, 880, 1280], 'one frame feeds everything');
-  assert.deepEqual({ ...s.seen[0], hits: [...s.seen[0].hits] }, { ui: null, ...NOTHING, bars: null, blank: true, unarmed: false, hits: [] });
+  assert.deepEqual({ ...s.seen[0], hits: [...s.seen[0].hits] }, { ui: null, ...NOTHING, bars: null, blank: true, hits: [] });
   await s.tick(16);
   await s.frame();
   assert.equal(s.work.length, 1);
