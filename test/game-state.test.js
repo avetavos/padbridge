@@ -155,7 +155,7 @@ for (const lowLatency of [false, true]) {
     assert.deepEqual(w.using(), ['LY'], 'seeing it never sends anything');
     drag(w);
     show(w, CLEAR, 60);
-    assert.deepEqual(w.pad().axes, [0, -1, 1, 0], 'one miss is nothing');
+    assert.deepEqual(w.pad().axes, [0.005, -1, 1, 0], 'one miss is nothing');
     show(w, RING, 60);
     w.down('ArrowRight');
     w.wait(160);

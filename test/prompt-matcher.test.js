@@ -154,25 +154,98 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
-test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
-  // Only what the labels need of a page: what is in the box, and where.
-  let made = 0, box;
+test('tells the left stick pushed down, an L with an arrow under it, from the whole stick', () => {
+  const W = 100, H = 60;
+  /** A white disc of 20 at `cx`, 30 with a dark edge around it. `ink(u, v)`: where it is black, from its middle. */
+  const picture = (ink, behind, known, cx = 50) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = x + dx - cx, v = y + dy - 30, far = Math.hypot(u, v);
+        sum += far < 9.9 ? (ink(u, v) ? 5 : 252) : far < 11.5 ? 20 : behind;
+      }
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    return matchPrompts(rgba, W, H, known).map(({ button, x, y }) => [button, Math.hypot(x - cx, y - 30) <= 1.5]);
+  };
+  const letter = (u, v) => (Math.abs(u + 1.6) < 0.8 && v > -4.3 && v < 4.6) || (u > -2.4 && u < 3.1 && v > 3.3 && v < 4.6);
+  const arrow = (u, v) => v > 5.7 && v < 8.9 && Math.abs(u - 0.45) < (8.9 - v) * 0.8;
+  for (const behind of [30, 90, 170]) {
+    assert.deepEqual(picture((u, v) => letter(u, v) || arrow(u, v), behind), [['LS_DOWN', true]], `on ${behind}`);
+    for (const [what, ink] of [['no arrow', letter], ['an arrow up', (u, v) => letter(u, v) || arrow(u, -v)], ['nothing', () => false]]) {
+      assert.ok(picture(ink, behind).every(([button]) => button !== 'LS_DOWN'), `${what}, on ${behind}`);
+    }
+    // It has not been seen down. And where it just was, the little that is asked of a button that is down would
+    // make it of the next button that comes up close by.
+    const known = [{ button: 'LS_DOWN', x: 50, y: 30, size: 21, wide: 22 }];
+    assert.deepEqual(picture((u, v) => letter(u, v) || arrow(u, v), behind, known), [['LS_DOWN', true]], `still there, on ${behind}`);
+    assert.deepEqual(picture((u, v) => Math.abs(u) < 4.4 && Math.abs(v) < 4.4 && strokes.B(u / 1.1, v / 1.1), behind, known, 63), [['B', true]], `B next to where it was, on ${behind}`);
+  }
+});
+
+/** Only what the labels need of a page: what is in the box, and where. The video is 1280 wide in it, or `wide`. */
+function labelPage(t, wide = 1280) {
+  const page = { made: 0, box: null };
   const createElement = (tag) => {
-    made += tag === 'kbd';
+    page.made += tag === 'kbd';
     const node = { style: {}, children: [], append(child) { node.children.push(child); child.parent = node; }, replaceChildren() { node.children = []; } };
     node.remove = () => { if (node.parent) node.parent.children = node.parent.children.filter((child) => child !== node); };
     return node;
   };
-  const document = { createElement, body: { appendChild(node) { box = node; } } };
   const place = ({ style }) => style.translate.match(/\d+/g).map(Number);
-  const inOrder = () => [...box.children].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]);
-  const texts = () => inOrder().map(({ children: [cap] }) => cap.textContent);
-  const page = { document, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: 1280 };
-  Object.assign(globalThis, page);
-  t.after(() => { for (const name of Object.keys(page)) delete globalThis[name]; });
-  const label = createLabels();
-  const video = { videoWidth: 1920, videoHeight: 1080, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) };
-  const at = (button, x, y, more) => ({ button, x, y, size: 18, wide: 18, ...more });
+  const inOrder = () => [...page.box.children].sort((a, b) => place(a)[1] - place(b)[1] || place(a)[0] - place(b)[0]);
+  const world = { document: { createElement, body: { appendChild(node) { page.box = node; } } }, getComputedStyle: () => ({ objectFit: 'contain' }), innerWidth: wide };
+  Object.assign(globalThis, world);
+  t.after(() => { for (const name of Object.keys(world)) delete globalThis[name]; });
+  return Object.assign(page, {
+    label: createLabels(), inOrder,
+    video: { videoWidth: 1920, videoHeight: 1080, getBoundingClientRect: () => ({ left: 0, top: 0, width: wide, height: wide * 9 / 16 }) },
+    at: (button, x, y, more) => ({ button, x, y, size: 18, wide: 18, ...more }),
+    texts: () => inOrder().map(({ children: [cap] }) => cap.textContent),
+    /** Of each label: the key, how wide and high its white cap is, and the edge around that. */
+    caps: () => inOrder().map(({ style, children: [cap] }) => [cap.textContent, parseFloat(style.width) - 2 * parseFloat(style.padding), parseFloat(style.height) - 2 * parseFloat(style.padding), parseFloat(style.padding)]),
+  });
+}
+
+test('every key is as big as any other, whatever the button under it', (t) => {
+  const { label, video, at, caps } = labelPage(t);
+  const keys = { A: 'Space', X: 'E', LB: 'Q', LT: 'M2', LS_DOWN: 'Ctrl', Y: 'F' };
+  const hits = [at('LS_DOWN', 300, 300, { size: 21, wide: 22 }), at('LB', 700, 400, { size: 11, wide: 21 }), at('LT', 700, 440, { size: 17, wide: 18 }),
+    at('A', 1244, 611, { size: 19, wide: 19 }), at('X', 1244, 645, { size: 17, wide: 17 })];
+  label(keys, video, hits);
+  assert.deepEqual(caps(), [['Ctrl', 24, 24, 0], ['Q', 24, 24, 0], ['M2', 24, 24, 0], ['Space', 24, 24, 0], ['E', 24, 24, 0]], 'a long name, a flat button, a small one');
+  label(keys, video, [at('Y', 1244, 611, { ring: true, held: 0.5 }), at('X', 1244, 660)]);
+  assert.deepEqual(caps(), [['F', 24, 24, 3], ['E', 24, 24, 0]], 'one to hold has the ring of the game around it, and is no bigger inside');
+  const big = labelPage(t, 1920);
+  big.label(keys, big.video, hits);
+  assert.deepEqual(big.caps().map(([, ...size]) => size.join()), Array(5).fill('36,36,0'), 'in a bigger window all of them are bigger');
+});
+
+test('the keys of buttons to press together stay apart: they get smaller, each as much as the other', (t) => {
+  const { label, video, at, caps, inOrder } = labelPage(t);
+  const keys = { LS: 'Shift', RS: 'C', A: 'Space', X: 'E', LT: 'M2', RT: 'M1' };
+  const gaps = () => inOrder().map(({ style }) => [parseFloat(style.translate), parseFloat(style.width)]).map(([left, wide], i, all) => (all[i + 1] ? all[i + 1][0] - left - wide : null)).slice(0, -1);
+  // "Focus [L][R] to locate the package": 24 apart in a 720p picture, as wide as a key.
+  label(keys, video, [at('LS', 101, 208), at('RS', 125, 208), at('A', 1244, 691)]);
+  assert.deepEqual(caps(), [['Shift', 21, 21, 0], ['C', 21, 21, 0], ['Space', 24, 24, 0]], 'and one that is alone stays as it was');
+  assert.equal(gaps()[0], 3);
+  label(keys, video, [at('LS', 101, 208), at('RS', 125, 208), at('X', 151, 208)]);
+  assert.deepEqual(caps().map(([, side]) => side), [21, 21, 21], 'a third beside them, though it has room for more');
+  assert.deepEqual(gaps(), [3, 5]);
+  label(keys, video, [at('A', 1244, 657), at('X', 1244, 679)]);
+  assert.deepEqual(caps().map(([, side]) => side), [19, 19], 'one above the other');
+  label(keys, video, [at('LT', 500, 300, { ring: true }), at('RT', 530, 300, { ring: true })]);
+  assert.deepEqual(caps(), [['M2', 21, 21, 3], ['M1', 21, 21, 3]], 'the edges of two to hold stay apart as well');
+  assert.equal(gaps()[0], 3);
+  label(keys, video, [at('LS', 101, 208), at('RS', 105, 208)]);
+  assert.deepEqual(caps().map(([, side]) => side), [14, 14], 'no smaller than can be read');
+  label(keys, video, [at('A', 1244, 657), at('X', 1244, 691)]);
+  assert.deepEqual(caps().map(([, side]) => side), [24, 24], 'the lines of the game are far enough apart');
+});
+
+test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
+  const page = labelPage(t), { label, video, at, texts, inOrder } = page;
   const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { foot: { A: 'Space', LB: 'Tab' }, drive: { A: 'Space', LB: 'Tab', RB: 'N', tap: { LB: 'R' } } } };
   const hits = [at('LB', 32, 62), at('RB', 680, 62), at('A', 900, 300), at('LB', 900, 340), at('RB', 900, 380), at('A', 1150, 691), at('B', 1244, 691)];
   label(labels, video, hits);
@@ -199,21 +272,18 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   assert.deepEqual(dimmed(), [], 'and white again when it can be used');
   label(labels, video, hits.slice(2));
   assert.deepEqual(texts(), ['↵', 'Q', 'E', '↵', '⌫'], 'not in a menu without tabs');
-  const before = made;
+  const before = page.made;
   label(labels, video, hits.slice(2).map((hit) => ({ ...hit, x: hit.x - 30 })));
-  assert.equal(made, before, 'a label that moves is the same one');
+  assert.equal(page.made, before, 'a label that moves is the same one');
   assert.equal(texts().length, 5);
   const first = (keys, more) => { label(keys, video, [at('A', 1244, 691, { first: true, ...more })]); return texts().join(); };
   assert.equal(first({ A: 'Space', first: 'E' }), 'E', 'one key for whatever the game offers first');
   assert.equal(first({ A: 'Space', first: 'E' }, { ring: true }), 'Space', 'but SKIP is not offered until A is down, and E is not A before that');
   assert.equal(first({ first: 'E' }, { ring: true }), 'E', 'unless A has no key');
-  label(labels, video, [at('LB', 700, 400, { size: 11, wide: 21 })]);
-  const { width, height } = box.children[0].style;
-  assert.deepEqual([parseFloat(width), parseFloat(height)], [21, 17], 'no wider than LB: the name of the item to pick up is right beside it');
   label(null);
-  assert.equal(box.children.length, 0);
+  assert.equal(page.box.children.length, 0);
   assert.equal(label.key('Shift ซ้าย').textContent, 'Shift ซ้าย', 'a key for the key map');
-  assert.equal(box.children.length, 0, 'is not a label');
+  assert.equal(page.box.children.length, 0, 'is not a label');
 });
 
 test('there is a picture for every key that a command has', () => {

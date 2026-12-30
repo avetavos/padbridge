@@ -9,12 +9,12 @@ const { layout } = require('../src/recognition');
 const { makeWorld } = require('./world');
 
 // ── What is found in a picture ──
-const NOTHING = { map: false, clock: false, card: false, panel: false, air: false };
+const NOTHING = { map: false, clock: false, card: false, panel: false, air: false, route: false };
 const MAP = { ...NOTHING, map: true };
 function randomizer(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 
 /** A noisy corner of a picture, with the game's small map drawn on it if asked. */
-function corner({ map, clock, card, sign, district, turn, air, icons = 1, x = 32, y = 284, size = 1, noise = 30, night = false } = {}) {
+function corner({ map, clock, card, sign, district, turn, air, lit, route, mark, icons = 1, x = 32, y = 284, size = 1, noise = 30, night = false } = {}) {
   const W = 640, H = 480, grey = new Uint8Array(W * H);
   const random = randomizer(3);
   for (let i = 0; i < grey.length; i++) grey[i] = (night ? 25 : 90) + random() * noise;
@@ -32,6 +32,9 @@ function corner({ map, clock, card, sign, district, turn, air, icons = 1, x = 32
     if (air) for (let at = y + 3 * size; at < y + h - 4; at += 15.9 * size) fill(x + w / 2 - 8 * size, at, 16 * size, 2, () => 250);
   }
   const text = (x0, y0, w0, h0) => fill(x0, y0, w0, h0, (i, j) => (i % 6 < 2 ? 245 : grey[j * W + i]));
+  // How far it is to the destination, as "444 ft": pure white. `mark`: something else that is lit there, two letters wide.
+  if (route) fill(x + 11 * size, y + 12 * size, 52 * size, 15 * size, (i, j) => (i % 6 < 2 ? 255 : grey[j * W + i]));
+  if (mark) fill(x + 12 * size, y + 12 * size, 28 * size, 14 * size, (i, j) => (i % 6 < 2 ? 255 : grey[j * W + i]));
   if (clock) {
     fill(x + 182 * size, y + 8 * size, 112 * size, 30 * size, () => 80);
     text(x + 194 * size, y + 14 * size, 64 * size, 18 * size);
@@ -46,6 +49,15 @@ function corner({ map, clock, card, sign, district, turn, air, icons = 1, x = 32
     const lines = sign ? [[-100, 180]] : { 1: [[-79, 180]], 2: [[-107, 180], [-79, 40]], 3: [[-135, 90], [-107, 180], [-79, 40]] }[card];
     for (const [at, wide] of lines) text(x + (151 - wide / 2) * size, up + at * size, wide * size, 19 * size);
     fill(x, up - 48 * size, w, 39 * size, (i) => 68 - (i - x) * 0.06);
+    // The two icons under the name, lit as on a boat or in a plane: a ring with something in it.
+    if (lit) {
+      for (const middle of [131, 171]) {
+        fill(x + (middle - 14) * size, up - 42 * size, 28 * size, 28 * size, (i, j) => {
+          const far = Math.hypot(i - x - middle * size, j - up + 28 * size) / size;
+          return (far > 10.3 && far < 13) || far < 6.8 ? 200 : grey[j * W + i];
+        });
+      }
+    }
   }
   if (district) {
     fill(x, y - 50 * size, w, 40 * size, () => 38);
@@ -68,6 +80,7 @@ test('the map, its clock, the vehicle card and the scale of an aircraft are foun
       assert.deepEqual(look({ night, map: true }, known), MAP);
       assert.deepEqual(look({ night, map: true, clock: true }, known), { ...MAP, clock: true });
       for (const card of [1, 2, 3]) assert.deepEqual(look({ night, map: true, card }, known), { ...MAP, card: true, panel: true }, `${card} lines`);
+      assert.deepEqual(look({ night, map: true, card: 2, clock: true, lit: true }, known), { ...MAP, card: true, panel: true, clock: true }, 'its icons lit, as on a boat');
       assert.deepEqual(look({ night, map: true, sign: true }, known), { ...MAP, panel: true }, 'a lit window at night');
       assert.deepEqual(look({ night, map: true, air: true }, known), { ...MAP, air: true });
       assert.deepEqual(look({ night, map: true, district: true }, known), MAP, 'the name of a district');
@@ -80,6 +93,19 @@ test('the map, its clock, the vehicle card and the scale of an aircraft are foun
       assert.deepEqual(look({ night, map: true, card: 2, size: 1.2, y: 260 }, known), { ...MAP, card: true, panel: true }, 'larger, with its card');
     }
     assert.deepEqual(look({ night, map: true, icons: 9 }, usual), MAP, 'icons along one side');
+  }
+});
+
+test('the distance of a route is read off the top left corner of the map, and an icon there is not one', () => {
+  const usual = { x: 33, y: 284, w: 300, h: 167 };
+  const look = (options, known) => { const { at, ...seen } = findHud(corner({ map: true, ...options }), known); return seen; };
+  for (const night of [false, true]) {
+    for (const known of [usual, undefined]) {
+      assert.deepEqual(look({ night, route: true }, known), { ...MAP, route: true });
+      assert.deepEqual(look({ night, route: true, turn: true, clock: true, card: 2 }, known), { ...MAP, route: true, clock: true, card: true, panel: true }, 'with all the rest');
+      assert.deepEqual(look({ night, route: true, size: 1.2, y: 260 }, known), { ...MAP, route: true }, 'larger');
+      assert.deepEqual(look({ night, mark: true }, known), MAP, 'too short for a distance');
+    }
   }
 });
 

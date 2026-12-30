@@ -69,7 +69,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
     poll(ms = 0) { now += ms; return navigator.getGamepads(); },
     get prompts() { return prompts; },
     get pressed() { return [...pressed]; },
-    look() { eyes.saw({ ui: null, map: true, clock: false, card: false, panel: false, air: false, bars: false, blank: false }); },
+    look(more) { eyes.saw({ ui: null, map: true, clock: false, card: false, panel: false, air: false, bars: false, blank: false, ...more }); },
     capture() { input('keydown', { code: 'F8' }); },
   };
 }
@@ -91,7 +91,7 @@ test('polls preserve real controller slots and return independent virtual snapsh
   assert.equal(held.buttons[0].value, 1);
   assert.deepEqual([...held.axes], [1 / Math.SQRT2, -1 / Math.SQRT2, 0, 0]);
   assert.equal(released.buttons[0].value, 0);
-  assert.deepEqual([...released.axes], [0, -1, 0, 0]);
+  assert.deepEqual([...released.axes], [0.005, -1, 0, 0]);     // never exactly 0 beside a pushed axis
   assert.equal(released.timestamp - held.timestamp, 34);
   p.input('blur');
   assert.deepEqual([...p.poll()[1].axes], [0, 0, 0, 0]);
@@ -107,7 +107,7 @@ test('repeated polls keep held input private and give it a new meaning in a vehi
   pad.axes[1] = 0;
   pad.buttons[10].pressed = false;
   const [held] = p.poll(50);
-  assert.deepEqual([...held.axes], [0, -1, 0, 0]);
+  assert.deepEqual([...held.axes], [0.005, -1, 0, 0]);
   assert.equal(held.buttons[10].pressed, true);
   p.up('ShiftLeft');
   p.down('F1');
@@ -453,7 +453,7 @@ test('F3 brings up the menu keys, and the first WASD press goes back to walking 
     p.input('mousedown', { button: 0 });
     p.down(code);
     const [pad] = p.poll(50);                    // a click just before is still passed on
-    assert.deepEqual([...pad.axes], [x, y, 0, 0]);
+    assert.deepEqual([...pad.axes], [x || 0.005, y || 0.005, 0, 0]);
     assert.ok(pad.buttons.every((button) => !button.pressed));
     assert.equal(p.elements.div.textContent, 'เดินเท้า');
     p.input('mouseup', { button: 0 });
@@ -468,6 +468,27 @@ test('F3 brings up the menu keys, and the first WASD press goes back to walking 
   p.down('F1');
   assert.equal(p.poll()[0].axes[1], -1);
   assert.equal(p.poll()[0].buttons[7].pressed, false);
+});
+
+test('holding Space skips a scene in a plane too, where it fires otherwise', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  p.down('F2');
+  p.look();
+  const held = () => { const { buttons } = p.poll(16)[0]; return ['A', 'RB'].filter((name, i) => buttons[[0, 5][i]].pressed).join(); };
+  const space = () => { p.down('Space'); const now = [held(), p.prompts.labels.A]; p.up('Space'); p.poll(300); return now; };
+  assert.deepEqual(space(), ['RB', '↵'], 'flying, Space fires and only Enter is A');
+  p.look({ bars: true });
+  p.look({ bars: true });
+  assert.deepEqual(space(), ['A', 'Space'], 'in a scene Space is A, and the label of SKIP says so');
+  p.look();
+  p.look();
+  assert.deepEqual(space(), ['RB', '↵'], 'and it fires again after the scene');
+  p.down('F1');
+  p.look({ bars: true });
+  p.look({ bars: true });
+  assert.deepEqual(space(), ['A', 'Space'], 'on foot Space was A all along');
 });
 
 test('PC labels follow the situation, rebinds and capture', (t) => {
@@ -488,7 +509,8 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.equal(drive.tap.B, 'H', 'a short press of X would not be one: it ducks');
   assert.deepEqual([foot.A, foot.DOWN, foot.R, foot.L], ['Space', 'Z', 'เมาส์', 'WASD'], 'for the pages that tell how to play');
   assert.deepEqual([drive.RT, drive.LT, drive.RB, drive.L, fly.X, fly.L], ['W', 'S', 'M1', 'AD', 'A', '↑←↓→']);
-  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', 'Q', '←', 'Alt', 'G'], 'holding and pressing are two commands');
+  assert.deepEqual([foot.LS_DOWN, drive.LS_DOWN, fly.LS_DOWN], ['S', 'Ctrl', '↓'], 'one way of the stick has a key of its own, also one with a long name');
+  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', '←', undefined, '→', undefined], 'holding and pressing are two commands, or one key does both');
   p.down('F3');
   p.down('F1');
   assert.deepEqual([p.prompts.labels.B, p.prompts.labels.tap.B], ['X', 'H']);
@@ -507,11 +529,15 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.equal(p.prompts.mode, null);
   p.down('F4');
   const profile = sanitize().profiles.gta6;
-  profile.keys.foot.RELOAD = ['KeyU'];
+  profile.keys.foot.RELOAD = ['KeyL'];
   profile.keys.foot.CROUCH = profile.keys.foot.CANCEL = [];
+  profile.keys.fly.PITCH_UP = ['ControlLeft', 'Numpad5'];
   p.setProfile(profile);
-  assert.equal(p.prompts.labels.X, 'U');
+  assert.equal(p.prompts.labels.X, 'L');
   assert.equal(p.prompts.labels.B, undefined);
+  p.down('F3');
+  assert.deepEqual([p.prompts.labels.game.fly.LS_DOWN, p.prompts.labels.game.fly.L], ['Ctrl', '↑←→'], 'to take off: the key is on the stick with the arrow down, and stays out of the label of the whole stick');
+  p.down('F3');
   p.down('F8');
   assert.equal(p.prompts.mode, null);
 });

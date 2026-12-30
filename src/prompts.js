@@ -2,7 +2,8 @@
 
 /**
  * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
- * its press, RY the right stick with arrows up and down. The game puts a ring around a button to be held,
+ * its press, RY the right stick with arrows up and down, LS_DOWN the left stick with an arrow under its L:
+ * pull it back. The game puts a ring around a button to be held,
  * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
  * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
  * down, `down`, it can only be told by that, or by being in a line of text: `along`, how far it may be to
@@ -78,6 +79,13 @@ function createMatcher() {
       '..#####......######..', '-######.-..--.#####.-', '-######.-###--######-', '.######.-.#.--######-', '.######.-----.######-', '.######.-..-.#######-',
       '-######.-##--#######-', '-######.-##.-.#####.-', '-.#####..###..#####..', '.-################.-.', '...####.----.#####-..', '..-.####.---.####.-..',
       '...-.####...###.-....', '.....-..#####..-.....', '.......--...--.......',
+    ],
+    // Only the L, the arrow under it and what is lit around them. With all of the disc, any disc would fit.
+    LS_DOWN: [
+      '......................', '......................', '.........####.........', '......................', '........####..........', '........####..........',
+      '......................', '.......#.-.#..........', '.......#.-.#..........', '-.##...#.-.#......##..', '-.##...#.-.#......##..', '-.##...#.-.#......##..',
+      '-.##...#.-.#..........', '.......#.-............', '......................', '........######........', '......##.----.##......', '.......##.--.##.......',
+      '........##..##........', '......................', '......................',
     ],
     UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'),
   };
@@ -198,8 +206,9 @@ function createMatcher() {
         best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5);
         const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5);
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
-        // The whole stick, R, is not unlike the one with arrows. And buttons have no colour, unlike a small square on a map.
-        if (score < (button === 'RY' ? 0.9 : 0.77) || tint(middle) > 40) continue;
+        // The whole stick, R, is not unlike the one with arrows. The stick pulled back is 0.99 in a recording, L without
+        // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
+        if (score < ({ RY: 0.9, LS_DOWN: 0.94 }[button] ?? 0.77) || tint(middle) > 40) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
@@ -266,6 +275,8 @@ function createMatcher() {
     // While a button is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow is all
     // white. That is too little to go by anywhere but where the button just was.
     for (const { button, x, y, size, wide, along } of known) {
+      // The stick pulled back has not been seen down, and so little is drawn of it that a B close by would do.
+      if (button === 'LS_DOWN') continue;
       const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
       if (Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || (!along && Math.hypot(m.x - x, m.y - y) < 12))) continue;
       if (!drawing) {                                         // a disc of 14 or so, told by its letter
@@ -385,42 +396,55 @@ function createLabels(file) {
     const x0 = rect.left + (rect.width - w * sx) / 2;
     const y0 = rect.top + (rect.height - h * sy) / 2;
     const unit = sy * h / 720;
-    const next = [];
+    // Every key is as big as any other, whatever the button under it: a bigger one looks more important.
+    // 24 in a 720p picture goes over the biggest button of the game, 22 by 21.
+    const side = Math.max(17, Math.round(24 * unit));
+    const next = [], middle = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
-    for (const { x, y, size, wide, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
+    for (const { x, y, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
       const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js. But to skip a scene, which is to hold A,
       // is only offered once A is down: that takes the key of A itself.
       const name = (first && !(ring && button === 'A' && set.A) && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
       if (!name) continue;
-      // The edge goes over the ring, which is 28 wide whatever the button.
-      const edge = ring ? Math.round(3.5 * unit) : 0;
-      // LB and RB are wide enough for a key as they are, and can have the name of an item right beside them.
-      const flat = wide > size * 1.5, room = flat ? 0 : 4;
-      const height = Math.max(17, Math.round((ring ? Math.max(22, size + 4) : size + room) * unit));
-      const least = Math.max(height, ring ? 0 : Math.round((wide + room) * sx * w / 1280));
-      // There is a word on both sides of a button, so the key goes right over it and hardly any wider.
-      const width = Math.round(Math.max(least, Math.min(least * (flat && !ring ? 1 : 1.2), (picture(name)?.shape ?? 9) * height)));
-      const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - width / 2);
-      const top = Math.round(y0 + (y + 0.5) * unit - height / 2);
-      next.push({ name, button, left, top, width, height, edge, held, dim, low });
+      // One to hold has an edge around the key, over the ring of the game, which is 28 wide whatever the button.
+      const edge = ring ? Math.round(2.5 * unit) : 0;
+      middle.push([x0 + (x + 0.5) * sx * w / 1280, y0 + (y + 0.5) * unit]);
+      next.push({ name, button, side, edge, held, dim, low });
     }
+    // Buttons to press together stand side by side, no further apart than a key is wide. Their keys get smaller,
+    // each as much as the other, and stay `gap` apart; but no smaller than can still be read.
+    const gap = Math.max(2, Math.round(3 * unit)), least = Math.round(side * 0.6), close = [];
+    for (let i = 0; i < next.length; i++) {
+      for (let j = i + 1; j < next.length; j++) {
+        const a = next[i], b = next[j];
+        const room = Math.round(Math.max(Math.abs(middle[i][0] - middle[j][0]), Math.abs(middle[i][1] - middle[j][1]))) - a.edge - b.edge - gap;
+        if (room >= side) continue;
+        close.push([a, b]);
+        a.side = b.side = Math.max(least, Math.min(a.side, b.side, room));
+      }
+    }
+    for (let even = false; !even;) {
+      even = true;
+      for (const [a, b] of close) if (a.side !== b.side) { a.side = b.side = Math.min(a.side, b.side); even = false; }
+    }
+    next.forEach((key, i) => { key.left = Math.round(middle[i][0] - key.side / 2); key.top = Math.round(middle[i][1] - key.side / 2); });
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
     const free = shown;
-    shown = next.map(({ name, button, left, top, width, height, edge, held, dim, low }) => {
+    shown = next.map(({ name, button, left, top, side, edge, held, dim, low }) => {
       const at = free.findIndex((key) => key.name === name);
       const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button, low };
       Object.assign(key.node.style, {
-        translate: `${left - edge}px ${top - edge}px`, width: `${width + 2 * edge}px`, height: `${height + 2 * edge}px`, padding: `${edge}px`,
+        translate: `${left - edge}px ${top - edge}px`, width: `${side + 2 * edge}px`, height: `${side + 2 * edge}px`, padding: `${edge}px`,
         background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
         filter: dim ? 'brightness(.42)' : 'none',          // white becomes the grey of the game's button
       });
       key.cap.style.boxShadow = edge ? `0 0 0 ${edge * 0.35}px #111` : '0 0 0 1px #0008';
-      if (!picture(name)) Object.assign(key.cap.style, { lineHeight: `${height}px`, fontSize: `${Math.min(0.58, 2 / name.length) * height}px` });
+      if (!picture(name)) Object.assign(key.cap.style, { lineHeight: `${side}px`, fontSize: `${Math.min(0.58, 2 / name.length) * side}px` });
       sink(key);
       return key;
     });

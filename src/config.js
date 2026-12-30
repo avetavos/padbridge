@@ -22,6 +22,8 @@ const APP_ACTIONS = [
   { id: 'PROMPTS', label: 'ป้ายปุ่ม PC บนภาพ / แถบเทียบปุ่ม / ปิด', keys: ['F4'] },
   { id: 'STATS', label: 'แสดง / ซ่อน ping และสถานะเกม', keys: ['F6'] },
   { id: 'CALIBRATE', label: 'วัดความเร็วกล้อง', keys: ['F7'] },
+  { id: 'LOOK_MODE', label: 'สลับวิธีหมุนกล้องด้วยเมาส์', keys: ['F12'] },
+  { id: 'STEER_MODE', label: 'สลับพวงมาลัย: หักสุดทันที / ค่อยๆ หัก', keys: ['BracketRight'] },
 ];
 
 /**
@@ -31,9 +33,12 @@ const APP_ACTIONS = [
  *   hold    buttons pressed while the key is down
  *   least   keep them down at least this long, ms: a shorter press means something else to the game
  *   tap     buttons pressed for a moment, however long the key is down
+ *   step    a notch of the mouse wheel is one short press of its own, as in a list
  *   steps   buttons pressed in sequence, [buttons, ms, scene]: move on early once that is on screen
  *   aim     used instead while aiming
  *   undo    used instead while the cinematic camera is on
+ *   offer   used instead while the game shows `seen`
+ *   half    a trigger held half way; the numbers above the letters adjust it
  *   first   press what the game offers first in the bottom right corner, if anything
  *   slot    pick this slot of the weapon wheel, clockwise from the top;  turn: go this many further
  *   move    walking and driving: a key held while the situation changes goes on with its new meaning
@@ -54,6 +59,7 @@ const MOVING = [
   cmd('LOOK_BACK', 'มองหลัง / ซูมตอนเล็ง', ['KeyC'], { hold: ['RS'] }),
   cmd('CAMERA', 'เปลี่ยนมุมกล้อง', ['KeyV'], { hold: ['VIEW'] }),
   cmd('STICK', 'ดันก้านขวาค้างด้วยเมาส์ / กดไกทีละนิด', ['KeyT'], { stick: true }),
+  cmd('HALF_LT', 'ค้าง LT ครึ่งเดียว (7 ลด 8 เพิ่ม)', ['KeyU'], { half: 'LT' }), cmd('HALF_RT', 'ค้าง RT ครึ่งเดียว (9 ลด 0 เพิ่ม)', ['KeyO'], { half: 'RT' }),
 ];
 const ITEMS = [
   cmd('WEAPONS', 'วงล้ออาวุธ (แตะ = เก็บปืน)', ['Tab'], { hold: ['LB'], opens: 'weapons' }),
@@ -89,7 +95,7 @@ const COMMANDS = {
         cmd('LEFT', 'ซ้าย', [A], { hold: ['LS_LEFT'], move: true }), cmd('RIGHT', 'ขวา', [D], { hold: ['LS_RIGHT'], move: true }),
         cmd('SPRINT', 'วิ่ง', SHIFT, { hold: ['LS'] }),
         cmd('JUMP', 'กระโดด / ปีน / หลบ', ['Space'], { hold: ['A'] }),
-        cmd('CROUCH', 'ย่อ (ค้าง = พัก)', CTRL, { hold: ['B'] }),
+        cmd('CROUCH', 'ย่อ (ค้าง = พัก) / ดำน้ำ', CTRL, { hold: ['B'], offer: { seen: 'water', hold: ['RB'] } }),
         cmd('COVER', 'เข้าที่กำบัง / ดำน้ำ', ['KeyQ', 'Mouse4'], { hold: ['RB'] }),
         cmd('VEHICLE', 'ขึ้นยานพาหนะ', ['KeyF'], { hold: ['Y'] }),
         cmd('INTERACT', 'โต้ตอบ', ['KeyE'], { hold: ['Y'], first: true }),
@@ -114,6 +120,7 @@ const COMMANDS = {
         cmd('PHONE', 'มือถือ (ค้าง = สแกน WAiNK)', ['ArrowUp', 'Mouse1'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'แผนที่ย่อและเวลา (ค้าง = นำทางด่วน)', ['KeyZ', 'ArrowDown'], { hold: ['DOWN'], opens: 'markers' }),
         cmd('RADIO', 'วิทยุหูฟัง', ['ArrowLeft'], { hold: ['LEFT'], opens: 'radio' }),
+        cmd('DPAD_RIGHT', 'D-pad ขวา (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner' }),
         ...PARTNER, ...SYSTEM,
       ],
     },
@@ -126,11 +133,11 @@ const COMMANDS = {
         cmd('GAS', 'เร่ง', [W], { hold: ['RT'], move: true }), cmd('BRAKE', 'เบรก / ถอย', [S], { hold: ['LT'], move: true }),
         cmd('LEFT', 'เลี้ยวซ้าย', [A, 'Numpad4'], { hold: ['LS_LEFT'], move: true }), cmd('RIGHT', 'เลี้ยวขวา', [D, 'Numpad6'], { hold: ['LS_RIGHT'], move: true }),
         cmd('LEAN_FORWARD', 'โน้มไปหน้า', [...SHIFT, 'Numpad8'], { hold: ['LS_UP'] }), cmd('LEAN_BACK', 'โน้มไปหลัง', [...CTRL, 'Numpad5'], { hold: ['LS_DOWN'] }),
-        cmd('HANDBRAKE', 'เบรกมือ / ปั่นเร็ว', ['Space'], { hold: ['A'] }),
+        cmd('HANDBRAKE', 'เบรกมือ / ปั่นเร็ว', ['Space'], { hold: ['A'], offer: { seen: 'autodrive', steps: [[['B'], 1500]] } }),
         cmd('VEHICLE', 'ลงยานพาหนะ', ['KeyF'], { hold: ['Y'] }),
         cmd('HORN', 'แตร / ไนตรัส', ['KeyE'], { hold: ['LS'] }),
         cmd('LIGHTS', 'ไฟหน้า', ['KeyH'], { tap: ['B'] }),
-        cmd('SIGNAL_LEFT', 'ไฟเลี้ยวซ้าย', ['ArrowLeft'], { tap: ['LEFT'] }), cmd('SIGNAL_RIGHT', 'ไฟเลี้ยวขวา', ['ArrowRight'], { tap: ['RIGHT'] }),
+        cmd('SIGNAL_LEFT', 'ไฟเลี้ยวซ้าย (ค้าง = เมนูรถ)', ['ArrowLeft'], { hold: ['LEFT'], opens: 'radio' }), cmd('SIGNAL_RIGHT', 'ไฟเลี้ยวขวา (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner' }),
         cmd('CINEMATIC', 'เปิด / ปิดกล้องภาพยนตร์', ['KeyR'], { steps: [[['DOWN'], DPAD_HOLD], [['DOWN', 'MENU'], 120], [['DOWN'], 80]], undo: { steps: [[['DOWN'], 900]] } }),
         cmd('AUTO_DRIVE', 'เริ่ม / หยุดขับอัตโนมัติไปจุดหมาย', ['KeyN'], { steps: [[['DOWN'], DPAD_HOLD], [['DOWN', 'MENU'], 120], [[], 1500, 'cinema'], ...AUTO_DRIVE], undo: { steps: AUTO_DRIVE } }),
       ],
@@ -163,7 +170,8 @@ const COMMANDS = {
         cmd('GEAR', 'เก็บ / กางล้อ', ['KeyG'], { hold: ['LS'] }),
         cmd('VEHICLE', 'ลงจากเครื่อง', ['KeyF'], { hold: ['Y'] }),
       ],
-      ต่อสู้: [cmd('FIRE', 'ยิง', ['Space', 'Mouse2'], { hold: ['RB'] }), ...ITEMS],
+      // A scene is skipped by holding A, which no key is for in a plane: there the key that fires does it.
+      ต่อสู้: [cmd('FIRE', 'ยิง / ข้ามฉากเนื้อเรื่อง (ค้าง)', ['Space', 'Mouse2'], { hold: ['RB'], offer: { seen: 'cinema', hold: ['A'] } }), ...ITEMS],
       วิทยุ: RADIO,
       'กล้อง มือถือ เมนู': [
         ...MOVING,
@@ -259,6 +267,8 @@ const COMMANDS = {
         cmd('ITEMS', 'อาวุธ / ไอเทม', ['KeyQ', 'KeyE'], { hold: ['RB'] }),
         cmd('USE', 'แต่งปืน / ใช้ไอเทม (A)', ['Mouse0', 'Enter'], { hold: ['A'] }), cmd('DROP', 'ทิ้ง (B)', ['Backspace'], { hold: ['B'] }),
         cmd('DETAILS', 'รายละเอียด', ['Mouse1'], { hold: ['RS'] }),
+        // As the mouse wheel of GTA V there: the other guns of the slot under the pointer.
+        cmd('NEXT_GUN', 'ปืนถัดไปในช่อง', ['WheelDown'], { hold: ['RT'], step: true }), cmd('PREV_GUN', 'ปืนก่อนหน้าในช่อง', ['WheelUp'], { hold: ['LT'], step: true }),
       ],
     },
   },
@@ -312,7 +322,7 @@ const LAYERS = Object.keys(COMMANDS);
 // Curve Standard and right deadzone 0. In-game calibration replaces them with the player's own, but
 // for `verticalTurn`: up and down are always that much slower than sideways.
 const MOUSE = {
-  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, driveScale: 1, flyScale: 1, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false,
+  dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, driveScale: 1, flyScale: 1, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false, vodka: false, steerAtOnce: false,
   autoBreakIn: false, hudOCR: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 148, verticalTurn: 0.65, fps: 30, calibrated: false,
 };
@@ -372,7 +382,7 @@ function sanitizeProfile(input) {
     if (['verticalTurn', 'adsTurn'].includes(key) && rev < REV) continue;   // used to be measured, badly
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
-  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'autoBreakIn', 'hudOCR']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
+  for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'vodka', 'steerAtOnce', 'autoBreakIn', 'hudOCR']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse };
 }

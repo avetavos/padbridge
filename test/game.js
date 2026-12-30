@@ -17,12 +17,13 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     scene: scene || idle,      // the cinematic camera, or a story scene
     idle,                      // it came by itself while nobody was playing, and goes at the first button
     near: false,               // close to the destination, where the cinematic camera shows the small map too
+    route: false,              // on the way there: the map shows how far it is
   };
   const later = [];
   const at = (ms, fn) => later.push([world.now + ms, fn]);
   const hud = { map: place !== 'foot' || destination, clock: -Infinity, card: -Infinity };
   let open = null;             // what the picture shows as open
-  let before = new Set(), since = {}, moving = null;
+  let before = new Set(), since = {}, moving = null, hidden = -Infinity;
   const pictures = [];
 
   function go(screen, ms) {
@@ -44,6 +45,8 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     moving = null;
   }
   game.arrive = arrive;
+  /** Where a route ends the game can stop the car and take the player out by itself. A card that is up stays. */
+  game.park = (ms) => { game.route = false; at(ms, () => { game.place = 'foot'; }); };
   function door() {
     if (moving) return;
     if (game.place === 'foot') {
@@ -86,6 +89,8 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
         const [x, y] = axes.slice(2);
         if (Math.hypot(x, y) > 0.6) game.pointed = (Math.round(Math.atan2(x, -y) / (Math.PI / 4)) + 8) % 8;
         for (const id of ['X', 'Y']) if (pressed(id)) game.done.push(`wheel ${id}`);
+        // The triggers go through the guns of the slot under the pointer.
+        for (const [id, way] of [['RT', 'next'], ['LT', 'previous']]) if (pressed(id)) game.done.push(`${way} gun`);
       } else if (was) {
         game.weapon = game.pointed;
         game.done.push(`weapon ${game.weapon}`);
@@ -107,9 +112,11 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     const ui = open === 'map' ? 'map' : open ? 'list' : null;
     const behind = (ui && open !== 'phone') || game.scene;
     const map = (!behind || game.near) && (hud.map || now < hud.clock || !!game.parachute);
+    if (!map || ui) hidden = now;                // the map fades in, and what is written on it can be read a little later
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
-      bars: game.scene, blank: false, zoom: !!game.scope, hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
+      route: map && !ui && game.route && now - hidden > 200,
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
     };
   }
 
