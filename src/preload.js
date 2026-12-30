@@ -239,14 +239,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.lift) sight.liftAt = now;
     if (seen.studio) sight.studioAt = now;
     if (seen.map || (seen.ui && now - sight.bareAt > 1000)) sight.bareAt = 0;
+    exit = seen.hits?.find(({ button, x, y }) => button === 'B' && Math.abs(x - 1244) < 6 && Math.abs(y - 691) < 6);
     // RERACK is where menus have their way out, and so is CAMERA with the markers, which show while a key is held.
-    if (lifting(now) || holding(({ opens }) => opens && opens !== 'phone')) seen.ui = null;
+    if (lifting(now) || (!exit && holding(({ opens }) => opens && opens !== 'phone'))) seen.ui = null;
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
     // Menus, the map and the phone all show a way out, in the same spot. While its button is down it is small and
     // pale, and reads as no way out. Shops want it held: the menu is still there, and the key must not be let go.
-    exit = seen.hits?.find(({ button, x, y }) => button === 'B' && Math.abs(x - 1244) < 6 && Math.abs(y - 691) < 6);
     if (open && !seen.ui && exit?.down) sight.uiAt = now;
     if (!seen.ui) sight.refused = false;
     if (seen.ui && !sight.refused) {

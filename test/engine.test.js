@@ -166,6 +166,9 @@ test('a word like EXIT on what a held key shows does not let go of that key', as
     for (let i = 0; i < 20; i++) { world.api.saw({ ui: 'list', map: false, clock: false, card: false, air: false, bars: false, blank: false }); world.advance(16); }
     assert.ok(world.using().includes(button), `${key}: ${world.using()}`);
     if (key === 'KeyZ') assert.deepEqual(['LB', 'X', 'VIEW', 'first'].map((id) => world.labels[id]), ['ล้อ↑', 'V', 'M', undefined], 'the keys of what it shows');
+    // From the markers M leads to a list over the map, which has a real way out.
+    for (let i = 0; i < 20; i++) { world.api.saw({ ui: 'list', map: false, clock: false, card: false, air: false, bars: false, blank: false, hits: [{ button: 'B', x: 1244, y: 691 }] }); world.advance(16); }
+    assert.equal(world.labels.B, '⌫', 'a menu, though the key is still down');
     world.up(key);
   }
 });
