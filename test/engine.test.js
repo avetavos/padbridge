@@ -705,6 +705,19 @@ test('the phone leaves the player walking', async () => {
   game.wait(200);
   assert.deepEqual(game.done.slice(-2), ['back', 'phone']);
 });
+test('what opens right after the phone was put away is not the phone', async () => {
+  for (const [what, open] of [['Escape', (g) => g.world.escape()], ['P', (g) => g.game.tap('KeyP')], ['a shop', (g) => { g.game.tap('KeyF'); g.game.go('shop', 300); }]]) {
+    const g = await play(), { world, game } = g;
+    game.tap('ArrowUp');
+    game.wait(1800);
+    world.escape();
+    game.wait(1200);
+    assert.equal(game.keys(), 'foot', 'the phone is away');
+    open(g);
+    game.wait(1000);
+    assert.equal(game.keys(), 'menu', what);
+  }
+});
 test('F3 is right when the picture is wrong', async () => {
   const { game } = await play();
   game.tap('F3');

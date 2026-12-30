@@ -1056,7 +1056,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     taps.push({ buttons: [open || outside || lifting(now) ? 'B' : 'MENU'], until: now + (leaves ? LEAVE_MS : 100), leaves });
     used.key = now;
     setRing(false);
-    if (open) startClosing(now, 'B');
+    if (open) startClosing(now, 'B'); else used.phone = -Infinity;
     cached = null;
     showPresses('Escape');
   });
@@ -1164,6 +1164,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (place === 'foot') { if (!open && command.hold?.includes('Y')) { used.door = now; byHand = false; } }
     else if (command.id === 'VEHICLE' && !isTester) stepOut(now);
     if (command.opens === 'phone') used.phone = now;
+    // What this brings up is not the phone, however short ago that was put away.
+    else if (!open && (command.steps || command.hold?.some((button) => button === 'Y' || button === 'MENU'))) used.phone = -Infinity;
     if (open || command.opens || command.steps || command.id === 'PAUSE' || command.id === 'VEHICLE') used.key = now;
     if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
 
