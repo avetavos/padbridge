@@ -7,7 +7,7 @@
 
 ดาวน์โหลดจาก [Releases](https://github.com/avetavos/padbridge/releases)
 
-- **Windows (x64):** เปิด `PadBridge-2.0.0-win-x64.exe` ถ้า SmartScreen เตือน เลือก More info > Run anyway
+- **Windows (x64):** เปิด `PadBridge-2.1.0-win-x64.exe` ถ้า SmartScreen เตือน เลือก More info > Run anyway
 - **macOS:** เปิด `.dmg` แล้วลาก `PadBridge.app` ไปที่ Applications ครั้งแรก macOS จะไม่ให้เปิด
   ให้ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway
 
