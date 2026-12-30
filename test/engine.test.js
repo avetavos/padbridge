@@ -625,3 +625,32 @@ test('the stick model is recovered from measured speeds', () => {
   const fit = fitStick([0.15, 0.2, 0.3, 0.45, 0.6, 0.75, 0.9].map((stick) => [stick, speed(stick)]));
   assert.ok(Math.abs(fit.maxTurn - 218) < 2 && Math.abs(fit.curve - 2.6) < 0.05 && Math.abs(fit.deadzone - 0.08) < 0.01, JSON.stringify(fit));
 });
+
+test('while the stick key is held the triggers are pressed a little at a time, everywhere else at once', async () => {
+  const world = await makeWorld();
+  const rt = () => world.pad().buttons[7].value;
+  world.fire('mousedown', { button: 0 });
+  assert.equal(rt(), 1, 'a gun fires at once');
+  world.fire('mouseup', { button: 0 });
+  world.wait(100);
+  assert.equal(rt(), 0);
+
+  world.down('KeyT');
+  world.fire('mousedown', { button: 0 });
+  world.wait(500);
+  const half = rt();
+  assert.ok(half > 0.3 && half < 0.5, `after half a second ${half}`);
+  world.fire('mouseup', { button: 0 });
+  world.wait(200);
+  const less = rt();
+  assert.ok(less > 0.2 && less < half, `eases off, not to nothing: ${less}`);
+  world.fire('mousedown', { button: 0 });
+  world.wait(100);
+  world.up('KeyT');
+  assert.ok(rt() < 0.5, 'letting go of the stick key does not press the trigger to the end');
+  world.fire('mouseup', { button: 0 });
+  world.wait(100);
+  assert.equal(rt(), 0);
+  world.fire('mousedown', { button: 0 });
+  assert.equal(rt(), 1, 'and a gun fires at once again');
+});
