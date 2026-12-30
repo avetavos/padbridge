@@ -222,6 +222,28 @@ test('every key is as big as any other, whatever the button under it', (t) => {
   assert.deepEqual(big.caps().map(([, ...size]) => size.join()), Array(5).fill('36,36,0'), 'in a bigger window all of them are bigger');
 });
 
+test('the keys of buttons to press together stay apart: they get smaller, each as much as the other', (t) => {
+  const { label, video, at, caps, inOrder } = labelPage(t);
+  const keys = { LS: 'Shift', RS: 'C', A: 'Space', X: 'E', LT: 'M2', RT: 'M1' };
+  const gaps = () => inOrder().map(({ style }) => [parseFloat(style.translate), parseFloat(style.width)]).map(([left, wide], i, all) => (all[i + 1] ? all[i + 1][0] - left - wide : null)).slice(0, -1);
+  // "Focus [L][R] to locate the package": 24 apart in a 720p picture, as wide as a key.
+  label(keys, video, [at('LS', 101, 208), at('RS', 125, 208), at('A', 1244, 691)]);
+  assert.deepEqual(caps(), [['Shift', 21, 21, 0], ['C', 21, 21, 0], ['Space', 24, 24, 0]], 'and one that is alone stays as it was');
+  assert.equal(gaps()[0], 3);
+  label(keys, video, [at('LS', 101, 208), at('RS', 125, 208), at('X', 151, 208)]);
+  assert.deepEqual(caps().map(([, side]) => side), [21, 21, 21], 'a third beside them, though it has room for more');
+  assert.deepEqual(gaps(), [3, 5]);
+  label(keys, video, [at('A', 1244, 657), at('X', 1244, 679)]);
+  assert.deepEqual(caps().map(([, side]) => side), [19, 19], 'one above the other');
+  label(keys, video, [at('LT', 500, 300, { ring: true }), at('RT', 530, 300, { ring: true })]);
+  assert.deepEqual(caps(), [['M2', 21, 21, 3], ['M1', 21, 21, 3]], 'the edges of two to hold stay apart as well');
+  assert.equal(gaps()[0], 3);
+  label(keys, video, [at('LS', 101, 208), at('RS', 105, 208)]);
+  assert.deepEqual(caps().map(([, side]) => side), [14, 14], 'no smaller than can be read');
+  label(keys, video, [at('A', 1244, 657), at('X', 1244, 691)]);
+  assert.deepEqual(caps().map(([, side]) => side), [24, 24], 'the lines of the game are far enough apart');
+});
+
 test('in a page of the pause menu the text gets the keys of the game, and the rest those of the menu', (t) => {
   const page = labelPage(t), { label, video, at, texts, inOrder } = page;
   const labels = { A: '↵', B: '⌫', LB: 'Q', RB: 'E', game: { foot: { A: 'Space', LB: 'Tab' }, drive: { A: 'Space', LB: 'Tab', RB: 'N', tap: { LB: 'R' } } } };

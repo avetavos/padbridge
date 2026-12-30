@@ -399,7 +399,7 @@ function createLabels(file) {
     // Every key is as big as any other, whatever the button under it: a bigger one looks more important.
     // 24 in a 720p picture goes over the biggest button of the game, 22 by 21.
     const side = Math.max(17, Math.round(24 * unit));
-    const next = [];
+    const next = [], middle = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
     // game is not what it does in a menu, but for those at the top and the bottom.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
@@ -411,10 +411,26 @@ function createLabels(file) {
       if (!name) continue;
       // One to hold has an edge around the key, over the ring of the game, which is 28 wide whatever the button.
       const edge = ring ? Math.round(2.5 * unit) : 0;
-      const left = Math.round(x0 + (x + 0.5) * sx * w / 1280 - side / 2);
-      const top = Math.round(y0 + (y + 0.5) * unit - side / 2);
-      next.push({ name, button, left, top, side, edge, held, dim, low });
+      middle.push([x0 + (x + 0.5) * sx * w / 1280, y0 + (y + 0.5) * unit]);
+      next.push({ name, button, side, edge, held, dim, low });
     }
+    // Buttons to press together stand side by side, no further apart than a key is wide. Their keys get smaller,
+    // each as much as the other, and stay `gap` apart; but no smaller than can still be read.
+    const gap = Math.max(2, Math.round(3 * unit)), least = Math.round(side * 0.6), close = [];
+    for (let i = 0; i < next.length; i++) {
+      for (let j = i + 1; j < next.length; j++) {
+        const a = next[i], b = next[j];
+        const room = Math.round(Math.max(Math.abs(middle[i][0] - middle[j][0]), Math.abs(middle[i][1] - middle[j][1]))) - a.edge - b.edge - gap;
+        if (room >= side) continue;
+        close.push([a, b]);
+        a.side = b.side = Math.max(least, Math.min(a.side, b.side, room));
+      }
+    }
+    for (let even = false; !even;) {
+      even = true;
+      for (const [a, b] of close) if (a.side !== b.side) { a.side = b.side = Math.min(a.side, b.side); even = false; }
+    }
+    next.forEach((key, i) => { key.left = Math.round(middle[i][0] - key.side / 2); key.top = Math.round(middle[i][1] - key.side / 2); });
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
