@@ -1440,7 +1440,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       // The game does not always tell which of the two it wants. Without `least` the key to hold does both.
       for (const button of both) delete tap[button];
       // B in the cinematic camera of a car lets it drive itself, which has a key of its own.
-      if (sight.bars) for (const [code, [, { undo }]] of keys) if (undo) { const [button] = undo.steps.at(-1)[0]; hold[button] = pictureOf(code); delete tap[button]; }
+      // Down is still the small map when pressed briefly.
+      if (sight.bars) for (const [code, [, { undo }]] of keys) if (undo) {
+        const [button] = undo.steps.at(-1)[0];
+        const brief = [...keys].find(([, [, { opens, hold: [first] = [] }]]) => opens && first === button);
+        hold[button] = pictureOf(code);
+        if (brief) tap[button] = pictureOf(brief[0]); else delete tap[button];
+      }
       const labels = { ...tap, ...hold, tap, chord };
       if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
       for (const way in long) labels[way] ??= long[way];

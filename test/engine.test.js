@@ -252,6 +252,8 @@ test('N lets the car drive itself, also when its engine is not running yet', asy
   assert.equal(done(), 'auto drive on,auto drive off');
   // The ring of ENABLE AUTO DRIVE is not always seen, and the label is the same without it.
   assert.deepEqual([world.labels.B, world.labels.tap.B], ['N', undefined], 'the key that does it');
+  // "Press down to reveal the HUD": held, down is the way out of this camera.
+  assert.deepEqual([world.labels.DOWN, world.labels.tap.DOWN], ['R', 'Z']);
 });
 test('thrown out of the car, or in the cinematic camera', async () => {
   const { game } = await play({ place: 'car' });
