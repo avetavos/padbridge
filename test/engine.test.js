@@ -226,7 +226,7 @@ test('something that is not quite a card is not one, also while the time shows',
   assert.equal(game.keys(), 'foot');
 });
 test('N lets the car drive itself, also when its engine is not running yet', async () => {
-  const { game } = await play({ place: 'car' });
+  const { game, world } = await play({ place: 'car' });
   const done = () => game.done.filter((what) => /auto|pause/.test(what)).join();
   game.wait(3000);
   game.tap('KeyN');
@@ -236,6 +236,8 @@ test('N lets the car drive itself, also when its engine is not running yet', asy
   game.tap('KeyN');                                               // the prompt is long gone
   game.wait(6500);
   assert.equal(done(), 'auto drive on,auto drive off');
+  // The ring of ENABLE AUTO DRIVE is not always seen, and the label is the same without it.
+  assert.deepEqual([world.labels.B, world.labels.tap.B], ['N', undefined], 'the key that does it');
 });
 test('thrown out of the car, or in the cinematic camera', async () => {
   const { game } = await play({ place: 'car' });

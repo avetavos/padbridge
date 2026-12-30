@@ -87,19 +87,18 @@ test('Ctrl dives in the water, where the game offers it, and crouches on land', 
   world.up('ControlLeft');
 });
 
-test('Space starts and stops the automatic drive when the game offers it in the cinematic camera', async () => {
+test('Space is the handbrake in the cinematic camera also, where only N starts the automatic drive', async () => {
   const world = await makeWorld();
   const game = startGame(world, { place: 'car' });
   game.wait(1500);
   world.down('KeyW'); game.wait(300); world.up('KeyW');
-  world.down('Space'); game.wait(100);
-  assert.deepEqual(game.on, ['A'], 'the handbrake');
-  world.up('Space');
   game.scene = true;
   game.wait(800);
-  world.down('Space'); game.wait(200); world.up('Space');
+  world.down('Space'); game.wait(100);
+  assert.deepEqual(game.on, ['A']);
+  world.up('Space');
   game.wait(2000);
-  assert.ok(game.done.includes('auto drive on'), `${game.done}`);
+  assert.ok(!game.done.includes('auto drive on'), `${game.done}`);
 });
 
 test('the mouse as VODKA does it: quick to answer, at rest 40 ms after the hand, F12 changes back', async () => {

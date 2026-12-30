@@ -136,7 +136,7 @@ const COMMANDS = {
         cmd('GAS', 'เร่ง', [W], { hold: ['RT'], move: true }), cmd('BRAKE', 'เบรก / ถอย / ต่อสายสตาร์ทรถ (ค้าง)', [S], { hold: ['LT'], move: true, offer: { seen: 'pull', hold: ['RS_DOWN'] } }),
         cmd('LEFT', 'เลี้ยวซ้าย', [A], { hold: ['LS_LEFT'], move: true }), cmd('RIGHT', 'เลี้ยวขวา', [D], { hold: ['LS_RIGHT'], move: true }),
         cmd('LEAN_FORWARD', 'โน้มไปหน้า', SHIFT, { hold: ['LS_UP'] }), cmd('LEAN_BACK', 'โน้มไปหลัง', CTRL, { hold: ['LS_DOWN'] }),
-        cmd('HANDBRAKE', 'เบรกมือ / ปั่นเร็ว', ['Space'], { hold: ['A'], offer: { seen: 'autodrive', steps: [[['B'], 1500]] } }),
+        cmd('HANDBRAKE', 'เบรกมือ / ปั่นเร็ว', ['Space'], { hold: ['A'] }),
         cmd('VEHICLE', 'ลงยานพาหนะ', ['KeyF'], { hold: ['Y'] }),
         cmd('HORN', 'แตร / ไนตรัส', ['KeyE'], { hold: ['LS'] }),
         cmd('LIGHTS', 'ไฟหน้า', ['KeyH'], { tap: ['B'] }),
