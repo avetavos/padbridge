@@ -116,6 +116,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (command && layer === 'foot' && lifting() && command.hold?.some((button) => button === 'LT' || button === 'RT')) return undefined;
       if (command) return command;
     }
+    // Like Escape: the arrows go through a menu whatever its keys are, and no label or setting tells of it.
+    if (open === 'menu' && code.startsWith('Arrow')) return [...tables.menu.values()].find(({ hold }) => hold?.[0] === code.slice(5).toUpperCase());
     return undefined;
   }
   const holding = (test) => [...held.values()].some(({ command }) => test(command));

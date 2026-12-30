@@ -512,6 +512,14 @@ test('in a page of a menu that scrolls with the right stick, the mouse wheel doe
   game.wait(60);
   assert.deepEqual(world.using(), ['DOWN'], 'the list');
   world.up('KeyS');
+  game.wait(300);
+  for (const way of ['Up', 'Down', 'Left', 'Right']) {
+    world.down(`Arrow${way}`);
+    game.wait(60);
+    assert.deepEqual(world.using(), [way.toUpperCase()], 'the arrows do it also');
+    world.up(`Arrow${way}`);
+    game.wait(300);
+  }
 });
 test('in the Photo Studio W A S D and the mouse move the camera, also with its menu hidden', async () => {
   const { world, game } = await play();
