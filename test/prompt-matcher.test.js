@@ -169,6 +169,11 @@ test('finds the arrow that is meant, and the triggers', () => {
     for (const [name, on] of Object.entries(lit)) {
       const [hit] = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) ? 72 : undefined), 145);
       assert.equal(hit?.button, name, `${name} on the sea`);
+      // On the land, brighter still, between two rows.
+      const between = (x, y) => [-0.25, 0.25].flatMap((u) => [0.25, 0.75].map((v) => [x + u, y + v]))
+        .reduce((sum, [u, v]) => sum + (inside(u, v, 0.5) ? (on(u, v) ? 250 : 103) : inside(u, v, 1.5) ? 8 : 160) / 4, 0);
+      const [there] = picture(between, 160);
+      assert.equal(there?.button, name, `${name} on the land`);
     }
     const hits = picture((x, y) => (block(x, y, 0) ? (letters(x, y) ? 5 : 250) : block(x, y, 1) ? 5 : undefined), behind);
     assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);

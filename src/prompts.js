@@ -204,7 +204,7 @@ function createMatcher() {
         const pale = light < 130 && grey[at - 4] > light;
         let wrong = 0, i = 0;
         for (; i < n; i++) {
-          const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = pale && !least[i] ? 0.72 * light : most[i] * light;
+          const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = pale && !least[i] ? 0.85 * light : most[i] * light;
           const fit = (v) => v >= low && v <= high;
           if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * 0.1) break;
         }
