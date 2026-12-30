@@ -370,7 +370,7 @@ function createScan(parts, matcher) {
   const paint = context(640, 512);
   const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
-  let whole, wheel, area, centre, text, scene, corner = [], marks = [], band = 0;
+  let whole, wheel, area, centre, text, scene, corner = [], marks = [], band = 0, lately = [], after = 0;
   const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
   /** What has not really moved stays exactly where it was. A disc that is down is smaller, all at once: its label is not. */
   const steady = (hit, old) => (old ? {
@@ -468,7 +468,12 @@ function createScan(parts, matcher) {
       // The help text is one line in the middle, and can name a button that is down already too. What looks like
       // a button there is one. When the text changes, all that was there before is gone.
       const inHelp = ({ x, y }) => x >= 240 && x < 1040 && Math.abs(y - 690) < 10;
-      const help = search(200, 666, 880, 48, held.map((button) => ({ ...button, x: 640, along: 400 }))).filter(inHelp);
+      // Letting go of the aim half way through the tutorial leaves its LT drawn as down.
+      if (held.length) lately = held;
+      after = held.length ? 0 : after + 1;
+      if (after > 60) lately = [];                                // some seconds of pictures
+      const help = search(200, 666, 880, 48, lately.map((button) => ({ ...button, x: 640, along: 400 }))).filter(inHelp);
+      if (help.some(({ button, down: low }) => low && lately.some((old) => old.button === button))) after = 0;
       marks = [];
       for (const mark of found) {
         if (!fresh(mark, seen.marks) || (mark.missed && help.length && inHelp(mark))) continue;

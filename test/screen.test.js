@@ -614,10 +614,16 @@ test('a button on something in the world is found and followed, and forgotten wh
       const { marks, hits } = look();
       assert.deepEqual([marks.map((mark) => [mark.button, mark.x]), hits], [[[button, x]], []], `${button} at ${x}, and only that`);
     }
-    target = { button: 'LT', x: 632, y: 690, pale: true };
+    target = { button: 'RB', x: 632, y: 690, pale: true };
     assert.deepEqual(until(3).marks, [], 'not what the player holds');
+    target.button = 'LT';
     assert.deepEqual(look(['RT', 'LT']).marks.map(({ button, x }) => [button, x]), [['LT', 632]], 'hold LT to aim, while aiming');
     assert.equal(until(9).marks.length, 1);
+    // Letting go of the aim half way brings the first line back, and the game goes on drawing its LT as down.
+    target = { button: 'R', x: 590, y: 690 };
+    look(['LT']);
+    target = { button: 'LT', x: 632, y: 690, pale: true };
+    assert.equal(until(9).marks.length, 1, 'what the player has just let go of');
     for (const [x, y] of [[1030, 600], [1036, 600], [1044, 600], [1050, 600], [1100, 470], [1100, 484], [1100, 490]]) {
       target = { x, y };
       assert.deepEqual(until(6).marks.map((mark) => [mark.x, mark.y, mark.ring]), [[x, y, true]], `with all that is around it, at ${x}, ${y}`);
