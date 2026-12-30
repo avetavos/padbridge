@@ -574,6 +574,29 @@ test('a shop is left by holding its way out, which looks like another button mea
     assert.deepEqual(game.done.filter((what) => what !== 'ask'), ['left']);
   }
 });
+test('with the radio held open, A and D change the station, and a steering key that was down goes on', async () => {
+  const { world, game } = await play({ place: 'car' });
+  world.down('KeyW');
+  world.down('KeyA');
+  world.down('KeyQ');
+  game.wait(300);
+  assert.deepEqual(world.using(), ['RT', 'LEFT', 'LX']);
+  assert.deepEqual([world.labels.LB, world.labels.RB], ['A', 'D']);
+  world.up('KeyA');
+  game.wait(200);
+  for (const [key, button] of [['KeyD', 'RB'], ['KeyA', 'LB']]) {
+    world.down(key);
+    game.wait(40);
+    assert.deepEqual(world.using(), [button, 'RT', 'LEFT'], `${key} changes the station and does not steer`);
+    world.up(key);
+    game.wait(200);
+  }
+  world.up('KeyQ');
+  game.wait(300);
+  world.down('KeyD');
+  game.wait(200);
+  assert.deepEqual(world.using(), ['RT', 'LX'], 'steers again');
+});
 test('M opens the map, however long the pause menu takes, and W moves it', async () => {
   const { world, game } = await play();
   game.tap('KeyM');

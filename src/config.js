@@ -277,7 +277,7 @@ const COMMANDS = {
     when: 'เลื่อนเมาส์ขึ้นลงเพื่อเปลี่ยนแถว',
     groups: {
       วิทยุและเมนูรถ: [
-        cmd('NEXT', 'ถัดไป', ['WheelDown', 'Period'], { tap: ['RB'] }), cmd('PREV', 'ก่อนหน้า', ['WheelUp', 'Comma'], { tap: ['LB'] }),
+        cmd('NEXT', 'ถัดไป', [D, 'WheelDown', 'Period'], { tap: ['RB'] }), cmd('PREV', 'ก่อนหน้า', [A, 'WheelUp', 'Comma'], { tap: ['LB'] }),
         cmd('USE', 'เปิด / ปิด (A)', ['Mouse0', 'Enter'], { hold: ['A'] }), cmd('DETAILS', 'รายละเอียดรถ', ['Mouse1'], { hold: ['RS'] }),
       ],
     },
