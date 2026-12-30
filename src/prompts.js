@@ -150,6 +150,8 @@ function createMatcher() {
       // An upright line can resemble an L, and the lines of the menu button are thin. Where the same button just
       // was, 0.8 will do: of 16,000 places without one, 4 at most come to that.
       if (score < ({ L: 0.93, MENU: 0.78 }[button] ?? (only ? 0.8 : 0.87)) || (only && button !== only)) return;
+      // So little is asked of the menu button that a lamp or a railing can do. Its disc has no colour: 10 at most, a violet lamp 25.
+      if (button === 'MENU' && ring.filter(([dx, dy]) => tint(4 * (Math.round(y + dy * size * 0.39) * width + Math.round(x + dx * size * 0.39))) > 17).length >= 8) return;
       add({ button, x, y, size, wide: size, score });
     }
 

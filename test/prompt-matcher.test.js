@@ -16,11 +16,13 @@ const strokes = {
   // Left of the middle, as in the help boxes of the tutorial.
   L: (x, y) => y < 3.85 && x > -2.3 && (x < -0.74 || (y > 2.3 && x < 2.85)),
   I: (x) => Math.abs(x + 1.5) < 0.8,
+  '=': (x, y) => [-3.4, -0.3, 3].some((line) => Math.abs(y - line) < 0.6),
   O: (x, y) => Math.abs(Math.hypot(x, y) - 3.2) < 0.9,
   '+': (x, y) => Math.abs(x) < 0.85 || Math.abs(y) < 0.85,
   ' ': () => false,
 };
-function detect(symbols, size, light) {
+/** `blue`: how much more of it there is than of red and green. */
+function detect(symbols, size, light, blue = 0) {
   const width = 40, height = symbols.length * 40;
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -34,6 +36,7 @@ function detect(symbols, size, light) {
       }
       const i = 4 * (y * width + x);
       rgba.fill(light * bright / 4, i, i + 3);
+      rgba[i + 2] += blue * bright / 4;
       rgba[i + 3] = 255;
     }
   }
@@ -52,6 +55,12 @@ test('locates each face button once at the sizes of the game and at several brig
 });
 test('finds the L of the whole left stick, whose letter is not in the middle of the disc', () => {
   for (const size of [18, 19, 20]) assert.deepEqual(detect('L', size, 250).map(({ button, x }) => [button, Math.abs(x - 20) <= 1]), [['L', true]], `of ${size}`);
+});
+test('a violet lamp with lines across it is not the menu button, which has no colour', () => {
+  for (const size of [17, 18, 19]) {
+    assert.deepEqual(detect('=', size, 225).map((hit) => hit.button), ['MENU'], `of ${size}`);
+    assert.deepEqual(detect('=', size, 225, 28), [], `a lamp of ${size}`);
+  }
 });
 test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(detect('O+ ', 18, 185), []);
