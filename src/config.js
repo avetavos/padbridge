@@ -292,7 +292,7 @@ const COMMANDS = {
       นำทางด่วน: [
         cmd('SET', 'ตั้งเป็นจุดหมาย', ['Mouse0'], { hold: ['RS'] }),
         cmd('NEXT', 'หมุดชุดถัดไป', ['WheelDown'], { tap: ['RB'] }), cmd('PREV', 'หมุดชุดก่อนหน้า', ['WheelUp'], { tap: ['LB'] }),
-        cmd('DISTANCE', 'ระยะกล้อง 1 / 2 / 3', ['KeyV'], { hold: ['X'] }), cmd('CINEMATIC', 'กล้องภาพยนตร์', ['KeyR'], { hold: ['MENU'] }),
+        cmd('DISTANCE', 'ระยะกล้อง 1 / 2 / 3', ['KeyV'], { hold: ['X'] }), cmd('ON_MAP', 'ดูบนแผนที่', ['KeyM'], { hold: ['VIEW'] }), cmd('CINEMATIC', 'กล้องภาพยนตร์', ['KeyR'], { hold: ['MENU'] }),
       ],
     },
   },

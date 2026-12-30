@@ -158,6 +158,17 @@ test('a menu that stays open while its key is held hides the map, which means no
   game.wait(600);
   assert.equal(game.keys(), 'vehicle');
 });
+test('a word like EXIT on what a held key shows does not let go of that key', async () => {
+  for (const [key, button] of [['KeyZ', 'DOWN'], ['Tab', 'LB']]) {
+    const { world, game } = await play();
+    world.down(key);
+    game.wait(500);
+    for (let i = 0; i < 20; i++) { world.api.saw({ ui: 'list', map: false, clock: false, card: false, air: false, bars: false, blank: false }); world.advance(16); }
+    assert.ok(world.using().includes(button), `${key}: ${world.using()}`);
+    if (key === 'KeyZ') assert.deepEqual(['LB', 'X', 'VIEW', 'first'].map((id) => world.labels[id]), ['ล้อ↑', 'V', 'M', undefined], 'the keys of what it shows');
+    world.up(key);
+  }
+});
 test('F with nothing to get into changes nothing', async () => {
   for (const destination of [false, true]) {
     const { game } = await play({ vehicle: null, destination });

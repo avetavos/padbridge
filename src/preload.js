@@ -239,7 +239,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.lift) sight.liftAt = now;
     if (seen.studio) sight.studioAt = now;
     if (seen.map || (seen.ui && now - sight.bareAt > 1000)) sight.bareAt = 0;
-    if (lifting(now)) seen.ui = null;                             // RERACK is where menus have their way out
+    // RERACK is where menus have their way out, and so is CAMERA with the markers, which show while a key is held.
+    if (lifting(now) || holding(({ opens }) => opens && opens !== 'phone')) seen.ui = null;
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
@@ -1427,8 +1428,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           // The keys of the whole stick, L, go together on one label, a letter each. One with a long name is only for
           // the stick with an arrow, which the game shows for one way of it: pull back to take off.
           if (button.startsWith('LS_') && name.length > 1) { long[button] ??= name; continue; }
-          // The pages of the phone each have something else first, where A and B are always the same.
-          if (command.first && from[0] === 'phone') continue;
+          // The pages of the phone each have something else first, where A and B are always the same. What a held
+          // key opens has a key for each of its buttons.
+          if (command.first && ['phone', 'radio', 'markers', 'partner'].includes(from[0])) continue;
           const mark = command.first ? 'first' : button;
           if ((owner[mark] ??= layer) !== layer || into[mark]) continue;
           into[mark] = name;
