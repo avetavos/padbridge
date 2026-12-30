@@ -445,6 +445,10 @@ function createScan(parts, matcher) {
       if (corner.some(({ button }) => button === 'UD')) seen.zoom = true;
       // Swimming, the game offers RESET (View) and DIVE (RB) together.
       if (['VIEW', 'RB'].every((id) => corner.some(({ button }) => button === id))) seen.water = true;
+      // At a workout LIFT, or LOWER, has both triggers side by side, over the B to stop.
+      const rt = corner.find(({ button }) => button === 'RT');
+      const beside = ({ button, x, y }) => (button === 'LT' && Math.abs(y - rt.y) < 4 && rt.x - x > 0 && rt.x - x < 40) || (button === 'B' && y > rt.y + 20);
+      if (rt && corner.filter(beside).length === 2) seen.lift = true;
       seen.marks = [...corner];
       const fresh = (hit, among) => among.every((other) => apart(hit, other) > 10);
       // The help text is one line in the middle, and can name a button that is down already too. What looks like

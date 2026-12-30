@@ -403,6 +403,26 @@ test('the wheel zooms while the game offers it, whatever the keys were, and aimi
   game.wait(120);
   assert.deepEqual(world.using().sort(), ['LT', 'UP'], 'a gun, also without the words');
 });
+test('weights are lifted with Page Up and Page Down only, and the labels say so', async () => {
+  const { world, game } = await play();
+  const key = (code) => { world.down(code); const on = world.using().join(); game.wait(120); world.up(code); game.wait(120); return on; };
+  const click = (button) => { world.fire('mousedown', { button }); const on = world.using().join(); game.wait(120); world.fire('mouseup', { button }); game.wait(120); return on; };
+  assert.deepEqual([click(0), click(2), key('PageUp'), key('PageDown')], ['RT', 'LT', '', ''], 'walking');
+  game.weights = true;
+  game.wait(500);
+  assert.deepEqual([world.labels.RT, world.labels.LT], ['PgUp', 'PgDn']);
+  for (const weights of ['up', true, 'up']) {
+    game.weights = weights;
+    game.wait(600);
+    assert.deepEqual([key('PageUp'), key('PageDown'), click(0), click(2)], ['RT', 'LT', '', ''], String(weights));
+    assert.deepEqual([key('Backspace'), key('ControlLeft'), world.labels.B], ['B', 'B', '⌫'], 'put down');
+  }
+  world.escape();
+  assert.deepEqual(world.using(), ['B'], 'Escape stops too');
+  game.weights = false;
+  game.wait(1000);
+  assert.deepEqual([click(0), click(2), world.labels.RT], ['RT', 'LT', 'M1'], 'and walking again');
+});
 test('with the weapon wheel held open, the mouse wheel goes through the guns of the slot', async () => {
   const { world, game } = await play();
   const notch = (deltaY) => world.fire('wheel', { deltaY });

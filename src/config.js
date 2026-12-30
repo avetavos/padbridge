@@ -302,6 +302,17 @@ const COMMANDS = {
       ],
     },
   },
+  workout: {
+    name: 'ออกกำลังกาย',
+    when: 'สลับให้เองเมื่อเกมให้ยกน้ำหนัก ปุ่มเมาส์จะไม่ยกน้ำหนัก',
+    groups: {
+      ออกกำลังกาย: [
+        // The same way round as in menus, which some of these screens are read as.
+        cmd('RT', 'ยก / ลดน้ำหนัก (RT)', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ยก / ลดน้ำหนัก (LT)', ['PageDown'], { hold: ['LT'] }),
+        cmd('STOP', 'วางน้ำหนัก / เลิก (B)', ['Backspace'], { hold: ['B'] }),
+      ],
+    },
+  },
   partner: {
     name: 'คู่หู',
     when: 'ปุ่มคำสั่งเปลี่ยนตามสถานการณ์ในเกม',

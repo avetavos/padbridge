@@ -20,7 +20,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const LEAVE_MS = 2000;          // at most this long Escape holds the B of a shop; the ring takes 0.8 s to fill
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
-  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope'];      // keys laid over those of a place
+  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'workout'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
   const CARRY_MS = 300;
@@ -104,19 +104,22 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (outside) return ['xbox'];
     if (open && open !== 'phone') return [open];
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
-    return [opener?.command.opens, open, (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
+    return [opener?.command.opens, open, lifting(now) ? 'workout' : (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
   }
   function commandFor(code) {
     // With a list over the map, the key that closes the map still does.
     for (const layer of open === 'menu' && sight.overMap ? [...layers(), 'map'] : layers()) {
       const command = tables[layer].get(code);
+      // Weights go up with the keys of 'workout' alone: the buttons of the mouse stay out of it.
+      if (command && layer === 'foot' && lifting() && command.hold?.some((button) => button === 'LT' || button === 'RT')) return undefined;
       if (command) return command;
     }
     return undefined;
   }
   const holding = (test) => [...held.values()].some(({ command }) => test(command));
+  const lifting = (now = performance.now()) => place === 'foot' && !outside && now - sight.liftAt < 500;
   // LT means "aim" on foot but "brake" in a car.
-  const aiming = () => place === 'foot' && !outside && (!open || open === 'phone') && holding(({ hold }) => hold?.includes('LT'));
+  const aiming = () => place === 'foot' && !outside && !lifting() && (!open || open === 'phone') && holding(({ hold }) => hold?.includes('LT'));
 
   function setHeld(code, command, at = performance.now()) {
     held.set(code, { command, at });
@@ -187,7 +190,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, liftAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -226,6 +229,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
     if (seen.zoom) sight.zoomAt = now;
     if (seen.water) sight.waterAt = now;
+    if (seen.lift) sight.liftAt = now;
+    if (lifting(now)) seen.ui = null;                             // RERACK is where menus have their way out
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
@@ -1021,7 +1026,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const now = performance.now();
     // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
     const leaves = open && !outside && exit?.ring;
-    taps.push({ buttons: [open || outside ? 'B' : 'MENU'], until: now + (leaves ? LEAVE_MS : 100), leaves });
+    taps.push({ buttons: [open || outside || lifting(now) ? 'B' : 'MENU'], until: now + (leaves ? LEAVE_MS : 100), leaves });
     used.key = now;
     setRing(false);
     if (open) startClosing(now, 'B');

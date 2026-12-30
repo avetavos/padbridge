@@ -523,6 +523,21 @@ test('a new stream is told apart, so that a clip never has pictures of two', asy
   assert.deepEqual(streams, [1, 1, 2]);
 });
 
+test('both triggers side by side over a B are weights to lift, and nothing else is', () => {
+  let source, shown = [];
+  const saved = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class {
+    getContext() { return { canvas: this, drawImage(_, x, y) { source = { x: x / 1.5, y: y / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }; }
+  };
+  const matcher = () => (_, w, h) => shown.map(([button, x, y]) => ({ button, x: x - source.x, y: y - source.y, size: 17, wide: 17, ring: true })).filter(({ x, y }) => x > 9 && y > 9 && x < w - 9 && y < h - 9);
+  try {
+    const lifts = (...marks) => { shown = marks; return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).lift; };
+    const LT = ['LT', 1215, 656], RT = ['RT', 1244, 656], B = ['B', 1244, 691];
+    assert.equal(lifts(LT, RT, B), true, 'LIFT, and PUT DOWN');
+    for (const marks of [[RT, B], [LT, B], [LT, RT], [['LT', 1244, 621], RT, B], [['LT', 1100, 656], RT, B]]) assert.equal(lifts(...marks), undefined, JSON.stringify(marks));
+  } finally { globalThis.OffscreenCanvas = saved; }
+});
+
 test('a button on something in the world is found and followed, and forgotten when it is gone', () => {
   // A canvas that only remembers which part of the picture it holds, and a matcher that looks there.
   let source, target = null, heading = 0, asked = [];
