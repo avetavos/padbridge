@@ -261,7 +261,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.route || (!seen.map && now - sight.routeAt < 5000)) sight.routeAt = now;
     if (seen.ui || (open && open !== 'phone') || SCENES[wordsAt(now)?.cue]) sight.mapAt = sight.mapFrom = sight.hiddenAt = now;
     else if (!seen.blank) watchPlace(seen, now);
-    else if (now - sight.blank > 500) sure = sight.focus = false;               // loading, or waking up somewhere else
+    else {
+      // The map cannot show in a black picture, and comes back after it: RESET took 3 s, and the map 0.4 s more.
+      sight.mapAt = Math.max(sight.mapAt, now - 1500);
+      if (now - sight.blank > 500) sure = sight.focus = false;                  // loading, or waking up somewhere else
+    }
     watchRing(seen.breakIn && !seen.card, now);
     if (showStats === 2) renderStats();
   }

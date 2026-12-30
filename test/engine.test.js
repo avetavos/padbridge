@@ -651,6 +651,28 @@ test('with the radio held open, one move of the mouse pushes the stick once: hel
     assert.equal(world.pad().axes[3], 0, 'and after it');
   }
 });
+test('RESET puts the car back on the road through a black picture: the keys stay those of the car', async () => {
+  const { world, game } = await play({ place: 'car' });
+  game.wait(12000);
+  game.blank = true;
+  game.wait(3000);
+  game.blank = false;
+  game.focus = true;                            // the small map comes back a little after the picture
+  for (let ms = 0; ms < 400; ms += 50) { game.wait(50); assert.equal(game.keys(), 'vehicle', `${ms} ms after the picture came back`); }
+  game.focus = false;
+  game.wait(5000);
+  assert.equal(game.keys(), 'vehicle');
+});
+test('waking up on foot after a black picture has the keys for walking about a second later', async () => {
+  const { world, game } = await play({ place: 'car' });
+  game.wait(12000);
+  game.blank = true;
+  game.wait(3000);
+  game.arrive('foot');
+  game.blank = false;
+  game.wait(1400);
+  assert.equal(game.keys(), 'foot');
+});
 test('M opens the map, however long the pause menu takes, and W moves it', async () => {
   const { world, game } = await play();
   game.tap('KeyM');
