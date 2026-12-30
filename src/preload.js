@@ -1245,7 +1245,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     const labelsOf = (from) => {
-      const keys = new Map(), owner = {}, hold = {}, tap = {};
+      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set();
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       for (const [code, [layer, command]] of keys) {
         const name = pictureOf(code);
@@ -1254,9 +1254,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           // The keys of the whole stick, L, go together on one label.
           if (!button || more.length || (button.startsWith('LS_') && name.length > 1)) continue;
           const mark = command.first ? 'first' : button;
-          if ((owner[mark] ??= layer) === layer) into[mark] ??= name;
+          if ((owner[mark] ??= layer) !== layer || into[mark]) continue;
+          into[mark] = name;
+          if (into === hold && !command.least) both.add(mark);
         }
       }
+      // The game does not always tell which of the two it wants. Without `least` the key to hold does both.
+      for (const button of both) delete tap[button];
       const labels = { ...tap, ...hold, tap };
       if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
       // The right stick is the mouse, except where that moves something else.
