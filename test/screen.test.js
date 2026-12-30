@@ -143,7 +143,7 @@ const LETTERS = {
   K: '##.##..|##.##..|##.##..|####...|#####..|##.##..|##.##..|##..#..|##..##.',
   M: '##...##|##...##|###.###|#######|##.#.##|##.#.##|##...##|##...##|##...##',
   N: '##..##|##..##|##..##|###.##|######|##.###|##..##|##..##|##..##',
-  O: '.###.|#####|##.##|##.##|##.##|##.##|##.##|#####|.###.',
+  O: '.####.|######|##..##|##..##|##..##|##..##|##..##|######|.####.',
   P: '####.|#####|##.##|##.##|#####|####.|##...|##...|##...',
   R: '####.|#####|##.##|##.##|####.|##.##|##.##|##.##|##.##',
   T: '######|######|..##..|..##..|..##..|..##..|..##..|..##..|..##..',
@@ -171,12 +171,13 @@ function prompt(word, { light = 235, behind = 60, noise = 12 } = {}) {
   }
   return grey;
 }
-test('BACK, EXIT and CLOSE MENU tell that something is open, other prompts do not', () => {
+test('BACK, EXIT, CLOSE MENU and the NO of a question tell that something is open, other prompts do not', () => {
   for (const behind of [20, 60, 150]) {
     assert.equal(findExit(prompt('BACK', { behind })), true, `BACK on ${behind}`);
     assert.equal(findExit(prompt('EXIT', { behind })), true, `EXIT on ${behind}`);
     assert.equal(findExit(prompt('MENU', { behind })), true, `the end of CLOSE MENU on ${behind}`);
-    for (const word of ['DROP', 'TAXI', 'ROPE', 'PUTON', '']) assert.equal(findExit(prompt(word, { behind })), false, `${word} on ${behind}`);
+    assert.equal(findExit(prompt('NO', { behind })), true, `YES or NO on ${behind}`);
+    for (const word of ['DROP', 'TAXI', 'ROPE', 'PUTON', 'ON', 'NOD', 'RUNTO', '']) assert.equal(findExit(prompt(word, { behind })), false, `${word} on ${behind}`);
   }
   assert.equal(findExit(new Uint8Array(800).fill(255)), false);
 });
