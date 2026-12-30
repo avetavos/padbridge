@@ -119,7 +119,7 @@ test('finds the arrow that is meant, and the triggers', () => {
     return matchPrompts(rgba, W, H, known);
   };
   const inside = (x, y, r) => (Math.abs(x) <= 2 + r && Math.abs(y) <= 8 + r) || (Math.abs(y) <= 2 + r && Math.abs(x) <= 8 + r);
-  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2 };
+  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2, UD: (x, y) => Math.abs(y) > 2 };
   // LT: a block with its bottom right corner cut round, and letters with stems of two pixels.
   const block = (x, y, r) => Math.abs(x + 0.5) <= 7.5 + r && Math.abs(y) <= 8 + r && !(x > 2 && y > 2 && Math.hypot(x - 2, y - 2) > 6.5 + r);
   const letters = (x, y) => ((x === -5 || x === -4) && y >= -4 && y <= 3) || (y === 3 && x >= -5 && x <= -2) || (y === -4 && x >= 0 && x <= 5) || ((x === 2 || x === 3) && y >= -4 && y <= 3);
@@ -135,7 +135,7 @@ test('finds the arrow that is meant, and the triggers', () => {
     assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
     // While it is down the game draws it at 86%, without the outline, with pale letters, and an arrow all white.
     const small = (ink, by = 0.86) => (x, y) => [-0.25, 0.25].flatMap((u) => [-0.25, 0.25].map((v) => ink(Math.round((x + u) / by), Math.round((y + v) / by)) ?? behind)).reduce((a, b) => a + b) / 4;
-    for (const [button, ink] of [['LT', (x, y) => (block(x, y, 0) ? (letters(x, y) ? 165 : 250) : undefined)], ['UP', (x, y) => (inside(x, y, 0) ? 250 : undefined)]]) {
+    for (const [button, ink] of [['LT', (x, y) => (block(x, y, 0) ? (letters(x, y) ? 165 : 250) : undefined)], ['UP', (x, y) => (inside(x, y, 0) ? 250 : undefined)], ['UD', (x, y) => (inside(x, y, 0) ? 250 : undefined)]]) {
       const known = [{ button, x: 47, y: 34, size: 17, wide: 17 }];
       assert.deepEqual(picture(small(ink), behind), [], 'too little to go by');
       const [hit, ...more] = picture(small(ink), behind, known);
@@ -222,5 +222,5 @@ test('there is a picture for every key that a command has', () => {
     const name = names.pictures[code] ?? names.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
     assert.ok(pictures.has(name), `${code}: ${name}`);
   }
-  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'Esc']) assert.ok(pictures.has(name), name);
+  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'ล้อ↕', 'Esc']) assert.ok(pictures.has(name), name);
 });

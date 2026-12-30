@@ -151,7 +151,7 @@ test('a wheel tap temporarily overlays the held controls without sticking', () =
   p.input('mousedown', { button: 2 });
   assert.equal(p.poll()[0].buttons[6].pressed, true);
   p.input('wheel', { deltaY: -1 });
-  assert.equal(p.poll(79)[0].buttons[12].pressed, true);
+  assert.equal(p.poll(149)[0].buttons[12].pressed, true);
   assert.equal(p.poll(1)[0].buttons[12].pressed, false);
   const [held] = p.poll(8);
   assert.equal(held.buttons[6].pressed, true);
@@ -479,6 +479,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'first'), { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
   assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
   assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
+  assert.equal(p.prompts.labels.UD, 'ล้อ↕', 'up and down, which is zoom, before the keys for it are up');
   p.down('F3');
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
   const { foot, drive, fly } = p.prompts.labels.game;
