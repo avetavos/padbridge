@@ -1802,7 +1802,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (isTester || !document.body) return;
     if (!statsBox) {
       statsBox = document.createElement('div');
-      statsBox.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;padding:4px 10px;border-radius:6px;' +
+      statsBox.style.cssText = 'position:fixed;top:17vh;right:12px;z-index:2147483647;padding:4px 10px;border-radius:6px;' +
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
@@ -1810,7 +1810,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
-    // The game has its money and stars there, so while playing it goes away again, unless the connection is poor.
+    // It is under the ammunition, the stars and the money. While playing it goes away again, unless the connection is poor.
     if (mode !== told) { told = mode; clearTimeout(tellTimer); tellTimer = mode && setTimeout(() => { tellTimer = 0; renderStats(); }, 3000); }
     const poor = statsText && statsColor !== GOOD;
     statsBox.hidden = !statsBox.textContent || (showStats === 1 ? active && !tellTimer && !poor : !showStats);

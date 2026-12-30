@@ -67,7 +67,7 @@ const MOVING = [
 const ITEMS = [
   cmd('WEAPONS', 'วงล้ออาวุธ (แตะ = เก็บปืน)', ['Tab'], { hold: ['LB'], opens: 'weapons' }),
   cmd('HEAL', 'กินยา', ['KeyB'], { steps: [[['LB'], 700, 'weapons'], [['LB', 'X'], 100], [['LB'], 100]] }),
-  cmd('ARMOR', 'ใส่เกราะ', ['KeyY'], { steps: [[['LB'], 700, 'weapons'], [['LB', 'Y'], 100], [['LB'], 100]] }),
+  cmd('ARMOR', 'ใช้ขวดหัวใจทอง', ['KeyY'], { steps: [[['LB'], 700, 'weapons'], [['LB', 'Y'], 100], [['LB'], 100]] }),
 ];
 const PARTNER = [
   cmd('PARTNER', 'สั่งคู่หู', ['AltLeft'], { hold: ['RIGHT'], least: DPAD_HOLD, opens: 'partner' }),
@@ -266,7 +266,7 @@ const COMMANDS = {
     when: 'ชี้อาวุธด้วยเมาส์แล้วปล่อยปุ่ม',
     groups: {
       วงล้ออาวุธ: [
-        cmd('HEAL', 'กินยา (X)', ['KeyR'], { hold: ['X'] }), cmd('ARMOR', 'ใส่เกราะ (Y)', ['KeyF'], { hold: ['Y'] }),
+        cmd('HEAL', 'กินยา (X)', ['KeyR'], { hold: ['X'] }), cmd('ARMOR', 'ใช้ขวดหัวใจทอง (Y)', ['KeyF'], { hold: ['Y'] }),
         cmd('ITEMS', 'อาวุธ / ไอเทม', ['KeyE'], { hold: ['RB'] }),
         cmd('USE', 'แต่งปืน / ใช้ไอเทม (A)', ['Mouse0'], { hold: ['A'] }), cmd('DROP', 'ทิ้ง (B)', ['Backspace'], { hold: ['B'] }),
         cmd('DETAILS', 'รายละเอียด', ['Mouse1'], { hold: ['RS'] }),
