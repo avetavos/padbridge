@@ -299,13 +299,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (place === 'foot') { sure = false; asks = 0; }
     }
     if (map) {
-      if (now - sight.mapAt > 150) {                              // a flash can hide it for a moment
+      // A flash can hide it for a moment. And when nothing changes there can be 150 ms from one look to the next.
+      if (now - sight.mapAt > (sight.noMap ? 150 : 700)) {
         sight.mapFrom = now;
         // Without the player doing anything it can be a mission, but also the wheel of a car.
         if (place === 'foot' && now - sight.hiddenAt > 2000) { sure = false; asks = 0; }
       }
       sight.mapAt = now;
     }
+    sight.noMap = !map;
     const there = map ? now - sight.mapFrom : 0;
     const gone = now - sight.mapAt;
     const sinceDoor = now - used.door;

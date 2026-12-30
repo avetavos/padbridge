@@ -172,6 +172,22 @@ test('a word like EXIT on what a held key shows does not let go of that key', as
     world.up(key);
   }
 });
+test('looking less often is not the small map going away: on foot the game is asked once', async () => {
+  const { world, game } = await play({ destination: true });
+  world.down('Tab'); game.wait(600); world.up('Tab');             // something that hid the map before
+  let asks = 0, was = false, clock = -Infinity;
+  for (let t = 0, look = 0; t < 60000; t += 16) {
+    if (t >= look) {
+      world.api.saw({ ui: null, map: true, clock: t - clock < 8000, card: false, air: false, bars: false, blank: false });
+      look = t + (world.api.watching() ? 160 : 16);               // 90 ms between looks, and a slow computer
+    }
+    world.advance(16);
+    const down = world.pad().buttons[13].pressed;
+    if (down && !was) { asks += 1; clock = t; }
+    was = down;
+  }
+  assert.ok(asks <= 1, `asked ${asks} times in a minute`);
+});
 test('F with nothing to get into changes nothing', async () => {
   for (const destination of [false, true]) {
     const { game } = await play({ vehicle: null, destination });
