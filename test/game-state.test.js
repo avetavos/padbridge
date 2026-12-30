@@ -32,7 +32,7 @@ test('F6 follows the player through the doors of a car, and says what that rests
   assert.deepEqual(now(), ['ON_FOOT', 'high', 'exit', 'foot']);
   game.wait(4000);
   assert.deepEqual(now(), ['ON_FOOT', 'high', 'noMap', 'foot']);
-  game.tap('KeyP');
+  world.escape();
   game.wait(1500);
   assert.equal(now()[0], 'MENU');
 });

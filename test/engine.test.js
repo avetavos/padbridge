@@ -275,7 +275,7 @@ test('the end of a route asks the game twice at most, and only in a vehicle', as
   game.scene = false;
   game.wait(12000);
   assert.deepEqual(game.done, [], 'hidden is not ended');
-  game.tap('KeyP');                                                // nor does the pause menu end it
+  world.escape();                                                  // nor does the pause menu end it
   game.wait(12000);
   world.escape();
   game.wait(12000);
@@ -315,7 +315,7 @@ test('the end of a route asks the game twice at most, and only in a vehicle', as
 
 test('menus get menu keys the moment they show, and the game its own when they are gone', async () => {
   const { world, game } = await play({ place: 'car' });
-  game.tap('KeyP');
+  world.escape();
   assert.ok(game.until('menu') < 560);
   game.done.length = 0;
   world.fire('mousedown', { button: 0 }); game.wait(60); world.fire('mouseup', { button: 0 });
@@ -479,10 +479,10 @@ test('in a page of a menu that scrolls with the right stick, the mouse wheel doe
   game.wait(60);
   assert.ok(game.axes[3] < -0.9, 'and up');
   game.wait(500);
-  world.down('ArrowDown');
+  world.down('KeyS');
   game.wait(60);
   assert.deepEqual(world.using(), ['DOWN'], 'the list');
-  world.up('ArrowDown');
+  world.up('KeyS');
 });
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
@@ -708,7 +708,7 @@ test('M opens the map, however long the pause menu takes, and W moves it', async
 });
 test('the phone leaves the player walking', async () => {
   const { world, game } = await play();
-  game.tap('ArrowUp');
+  game.tap('Mouse1');
   game.wait(1800);
   assert.equal(game.screen, 'phone');
   world.down('KeyW');
@@ -720,14 +720,14 @@ test('the phone leaves the player walking', async () => {
   assert.equal(game.done.at(-1), 'UP', 'the arrows now work the phone');
   world.escape();
   game.wait(400);
-  game.tap('ArrowUp');
+  game.tap('Mouse1');
   game.wait(200);
   assert.deepEqual(game.done.slice(-2), ['back', 'phone']);
 });
 test('what opens right after the phone was put away is not the phone', async () => {
-  for (const [what, open] of [['Escape', (g) => g.world.escape()], ['P', (g) => g.game.tap('KeyP')], ['a shop', (g) => { g.game.tap('KeyF'); g.game.go('shop', 300); }]]) {
+  for (const [what, open] of [['Escape', (g) => g.world.escape()], ['a shop', (g) => { g.game.tap('KeyF'); g.game.go('shop', 300); }]]) {
     const g = await play(), { world, game } = g;
-    game.tap('ArrowUp');
+    game.tap('Mouse1');
     game.wait(1800);
     world.escape();
     game.wait(1200);
@@ -779,9 +779,9 @@ test('the wheel of the mouse goes on by one from the weapon in hand, past empty 
   game.wait(1500);
   assert.equal(game.weapon, 7);
 });
-test('J takes painkillers through the wheel', async () => {
+test('B takes painkillers through the wheel', async () => {
   const { game } = await play();
-  game.tap('KeyJ');
+  game.tap('KeyB');
   game.wait(1500);
   assert.deepEqual(game.done, ['wheel X', 'weapon 2']);
 });
@@ -792,7 +792,7 @@ test('outside the game the keys are those for the Xbox itself', async () => {
   front(false);
   assert.equal(world.api.watching(), null, 'no need to look at the picture');
   for (const [code, button] of [['ArrowUp', 'UP'], ['Enter', 'A'], ['Backspace', 'B'], ['Space', 'X'], ['KeyF', 'Y'], ['KeyQ', 'LB'], ['KeyE', 'RB'],
-    ['PageUp', 'LT'], ['PageDown', 'RT'], ['KeyV', 'VIEW'], ['KeyM', 'MENU'], ['KeyG', 'GUIDE'], ['ShiftLeft', 'LS'], ['ControlLeft', 'RS'],
+    ['PageUp', 'RT'], ['PageDown', 'LT'], ['KeyV', 'VIEW'], ['KeyM', 'MENU'], ['F9', 'GUIDE'], ['ShiftLeft', 'LS'], ['ControlLeft', 'RS'],
     ['KeyW', 'LY'], ['KeyA', 'LX'], ['KeyI', 'RY'], ['KeyL', 'RX']]) {
     world.down(code);
     game.wait(60);

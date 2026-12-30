@@ -6,10 +6,11 @@ const { COMMANDS, LAYERS, changes, commandsOf, sanitize } = require('../src/conf
 /** What the app makes of a saved GTA VI profile. */
 const read = (profile) => sanitize({ profiles: { gta6: { rev: 4, ...profile } } }).profiles.gta6;
 
-test('every command has a key, and no key is used twice in a situation', () => {
+test('every command has a key or is done by another one, and no key is used twice in a situation', () => {
   const p = sanitize().profiles.gta6;
   for (const layer of LAYERS) {
-    for (const [id, codes] of Object.entries(p.keys[layer])) assert.ok(codes.length, `${layer} ${id}`);
+    // Escape opens the menu of the game, and Space is A.
+    for (const [id, codes] of Object.entries(p.keys[layer])) assert.ok(codes.length || (['foot', 'drive', 'fly'].includes(layer) && ['PAUSE', 'CONFIRM'].includes(id)), `${layer} ${id}`);
     const codes = [...Object.values(p.keys[layer]), ...Object.values(p.app)].flat();
     assert.deepEqual(codes.filter((c, i) => codes.indexOf(c) !== i), []);
     const ids = commandsOf(layer).map(({ id }) => id);
@@ -106,19 +107,41 @@ test('what GTA V has too is on the key it has there', () => {
     foot: {
       FORWARD: 'KeyW', BACK: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', SPRINT: 'ShiftLeft', JUMP: 'Space', CROUCH: 'ControlLeft', COVER: 'KeyQ',
       VEHICLE: 'KeyF', INTERACT: 'KeyE', AIM: 'Mouse2', FIRE: 'Mouse0', RELOAD: 'KeyR', THROW: 'KeyG', WEAPONS: 'Tab', NEXT: 'WheelDown', PREV: 'WheelUp',
-      SLOT2: 'Digit1', SLOT5: 'Digit2', SLOT0: 'Digit6', FOCUS: 'CapsLock', LOOK_BACK: 'KeyC', CAMERA: 'KeyV', PHONE: 'ArrowUp', HUD: 'KeyZ', PARTNER: 'AltLeft', SWITCH: 'F5', PAUSE: 'KeyP',
+      SLOT2: 'Digit1', SLOT5: 'Digit2', SLOT0: 'Digit6', FOCUS: 'CapsLock', LOOK_BACK: 'KeyC', CAMERA: 'KeyV', PHONE: 'Mouse1', HUD: 'KeyZ', PARTNER: 'AltLeft', SWITCH: 'F5',
     },
     drive: {
       GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', LEAN_FORWARD: 'ShiftLeft', LEAN_BACK: 'ControlLeft', HANDBRAKE: 'Space', VEHICLE: 'KeyF', HORN: 'KeyE',
-      LIGHTS: 'KeyH', CINEMATIC: 'KeyR', FIRE: 'Mouse0', DRAW: 'Mouse2', DUCK: 'KeyX', RADIO: 'KeyQ', RADIO_NEXT: 'Period', RADIO_PREV: 'Comma', LOOK_BACK: 'KeyC', CAMERA: 'KeyV',
+      LIGHTS: 'KeyH', CINEMATIC: 'KeyR', FIRE: 'Mouse0', DRAW: 'Mouse2', DUCK: 'KeyX', RADIO: 'KeyQ', RADIO_NEXT: 'WheelDown', RADIO_PREV: 'WheelUp', LOOK_BACK: 'KeyC', CAMERA: 'KeyV',
     },
-    fly: { GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', PITCH_DOWN: 'Numpad8', PITCH_UP: 'Numpad5', ROLL_LEFT: 'Numpad4', ROLL_RIGHT: 'Numpad6', MOUSE_FLY: 'Mouse0', GEAR: 'KeyG', VEHICLE: 'KeyF' },
+    fly: { GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', MOUSE_FLY: 'Mouse0', GEAR: 'KeyG', VEHICLE: 'KeyF' },
     menu: {
-      UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space', OPTION2: 'Tab',
+      SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space',
       PREV_TAB: 'KeyQ', NEXT_TAB: 'KeyE', RT: 'PageUp', LT: 'PageDown', PAUSE: 'KeyP',
     },
-    phone: { UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space', OPTION2: 'Delete' },
+    phone: { UP: 'ArrowUp', DOWN: 'ArrowDown', LEFT: 'ArrowLeft', RIGHT: 'ArrowRight', SELECT: 'Enter', BACK: 'Backspace', OPTION: 'Space' },
   };
   const { keys } = sanitize().profiles.gta6;
   for (const [layer, wanted] of Object.entries(V)) assert.deepEqual(Object.fromEntries(Object.keys(wanted).map((id) => [id, keys[layer][id]?.[0]])), wanted, layer);
+});
+
+test('one key for a command: in play that is all, in lists the mouse points and clicks as well', () => {
+  const lists = ['menu', 'map', 'xbox', 'phone', 'radio'];
+  const { keys } = sanitize().profiles.gta6;
+  for (const [layer, commands] of Object.entries(keys)) {
+    for (const [id, codes] of Object.entries(commands)) {
+      const mouse = codes.filter((code) => /^(Mouse|Wheel)/.test(code));
+      assert.ok(codes.length - mouse.length <= 1 && codes.length <= (lists.includes(layer) ? 2 : 1), `${layer} ${id}: ${codes}`);
+    }
+  }
+});
+
+test('in play the left hand stays at W A S D and the right one on the mouse', () => {
+  const near = /^(Key[QWERTASDFGZXCVBY]|Digit[1-6]|Tab|CapsLock|ShiftLeft|ControlLeft|AltLeft|Space|Mouse\d|Wheel\w+)$/;
+  // What nobody does in a hurry, and what a hand has to leave W A S D for in GTA V too.
+  const calm = ['SWITCH', 'MAP', 'GUIDE', 'CANCEL', 'CONFIRM', 'HALF_LT', 'HALF_RT', 'RADIO', 'DPAD_RIGHT', 'SIGNAL_LEFT', 'SIGNAL_RIGHT', 'LIGHTS', 'AUTO_DRIVE',
+    'SLOT1', 'SLOT3', 'PITCH_DOWN', 'PITCH_UP', 'ROLL_LEFT', 'ROLL_RIGHT'];
+  const { keys } = sanitize().profiles.gta6;
+  for (const layer of ['foot', 'drive', 'fly']) {
+    for (const [id, codes] of Object.entries(keys[layer])) if (!calm.includes(id)) for (const code of codes) assert.match(code, near, `${layer} ${id}`);
+  }
 });

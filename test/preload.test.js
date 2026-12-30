@@ -349,9 +349,13 @@ test('the key map shows the keys as the labels over the game do', () => {
   p.down('Backquote');
   assert.equal(rows['เดินหน้า'], '[W]');
   assert.equal(rows['เมนูของเกม หรือย้อนกลับ'], '[Esc]', 'which is no key of a command');
+  assert.equal(rows['เลือก (A)'], undefined, 'keys of a menu, on foot');
+  const profile = sanitize().profiles.gta6;
+  profile.keys.foot.COVER = ['KeyQ', 'Mouse4'];
+  profile.keys.foot.SPRINT = ['ShiftLeft', 'ShiftRight'];
+  p.setProfile(profile);
   assert.equal(rows['เข้าที่กำบัง / ดำน้ำ'], '[Q] [M5]');
   assert.equal(rows['วิ่ง'], '[Shift]', 'the left and the right one do the same');
-  const profile = sanitize().profiles.gta6;
   profile.keys.foot.SPRINT = ['ShiftLeft'];
   p.setProfile(profile);
   assert.equal(rows['วิ่ง'], '[Shift ซ้าย]');
@@ -447,9 +451,8 @@ test('F3 brings up the menu keys, and the first WASD press goes back to walking 
     p.down('F3');
     p.up('F3');
     assert.equal(p.elements.div.textContent, 'เมนู');
-    p.down('ArrowUp');
+    p.input('wheel', { deltaY: -100 });
     assert.equal(p.poll(50)[0].buttons[12].pressed, true);
-    p.up('ArrowUp');
     p.input('mousedown', { button: 0 });
     p.down(code);
     const [pad] = p.poll(50);                    // a click just before is still passed on
@@ -499,18 +502,18 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   const shown = (...buttons) => Object.fromEntries(buttons.map((button) => [button, p.prompts.labels[button]]));
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'first'), { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
   assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
-  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
+  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: 'M3', DOWN: 'Z', LEFT: '←', MENU: 'Esc', VIEW: 'V' });
   assert.equal(p.prompts.labels.UD, 'ล้อ↕', 'up and down, which is zoom, before the keys for it are up');
   assert.equal(p.prompts.labels.RY, 'เมาส์↕');
-  p.down('ArrowUp');
-  p.up('ArrowUp');
+  p.input('mousedown', { button: 1 });
+  p.input('mouseup', { button: 1 });
   p.poll(300);
   p.look({ ui: 'list' });
   assert.deepEqual(shown('RY', 'B'), { RY: '↑↓', B: '⌫' }, 'SCROLL in the messages of the phone');
   p.poll(4000);
   p.look();
   p.down('F3');
-  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
+  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'F', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
   const { foot, drive, fly } = p.prompts.labels.game;
   assert.equal(drive.LB, 'Tab', 'opens the weapon wheel in a vehicle too');
   assert.equal(drive.tap.LB, undefined, 'the text "Hold LB" cannot be told from "Press LB", and Tab does both');
@@ -525,7 +528,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   p.down('AltLeft');
   p.poll(300);
   p.look();
-  assert.deepEqual([p.prompts.labels.Y, p.prompts.labels.B, p.prompts.labels.tap.B, p.prompts.labels.RT], ['E', 'X', undefined, 'W'], 'what is open decides first');
+  assert.deepEqual([p.prompts.labels.Y, p.prompts.labels.B, p.prompts.labels.tap.B, p.prompts.labels.RT], ['F', 'X', undefined, 'W'], 'what is open decides first');
   p.up('AltLeft');
   p.poll(300);
   p.look();
