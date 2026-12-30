@@ -1802,7 +1802,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (isTester || !document.body) return;
     if (!statsBox) {
       statsBox = document.createElement('div');
-      statsBox.style.cssText = 'position:fixed;top:17vh;right:12px;z-index:2147483647;padding:4px 10px;border-radius:6px;' +
+      statsBox.style.cssText = 'position:fixed;top:24vh;right:12px;z-index:2147483647;padding:4px 10px;border-radius:6px;' +
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
