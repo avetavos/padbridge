@@ -36,11 +36,11 @@ for (const fps of [30, 60]) {
     });
   }
 }
-test('movement the game cannot follow is dropped, but for the last moment', async () => {
+test('movement the game cannot follow is dropped: the camera turns as long as the hand moves', async () => {
   const model = { deadzone: 0, maxTurn: 200, curve: 2 };
   const world = await makeWorld({ ...model, dpi: 800, cm360: 30, fps: 60 });
   const { camera } = turn(world, { fps: 60, ms: 100, speed: 2000, model });
-  assert.ok(camera > 25 && camera < 35, `turned ${camera}`);
+  assert.ok(camera > 20 && camera < 27, `turned ${camera}`);      // 100 ms at 200 degrees a second, and until the stop is seen
 });
 
 // How the real game's camera follows the stick, as measured: degrees a second sideways, up and down being

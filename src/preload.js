@@ -23,9 +23,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const PLACES = ['foot', 'drive', 'fly'];
   const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'camera', 'workout', 'studio'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
-  // Movement faster than the game can turn is finished afterwards, up to this long.
-  // It was 300: a camera that goes on after the hand has stopped makes players sick.
-  const CARRY_MS = 50;
+  // Movement faster than the game can turn is lost, but for what one report of the mouse and this many ms bring.
+  // It was finished afterwards: a camera that goes on after the hand has stopped makes players sick.
+  const CARRY_MS = 4;
+  // A hand that stops ends the turn at once if the stick is still out this far by then, as after about 40 degrees
+  // a second. After a slower move the last frame of the game is finished: aiming needs the distance.
+  const SWEEP = 0.1;
   // Steering with keys: first response, then the time to reach full lock and to let go.
   const STEER_START = 0.25;
   const STEER_IN_MS = 160;
@@ -644,6 +647,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       stepX: 0, stepY: 0, at: 0,  // the latest mouse event: its share, and when it happened
       gap: s.gap ?? 8,            // usual time between mouse events, ms
       givenX: 0, givenY: 0,       // passed on, which the game can only follow so fast
+      since: null,                // when the stick left its middle
       going: 0,                   // 0 to 1: how far the game has got up to speed
       trail: [], polled: performance.now(), outX: 0, outY: 0,
     });
@@ -659,9 +663,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         s.askedX += x;
         s.askedY += y;
       },
-      /** Stick as fractions of the top speed. `ramp`: ms the game takes to move as fast as the stick says. */
-      stick(now, topX, topY, frame, { carry = CARRY_MS, smoothing = 0, ramp = 0 } = {}) {
+      /**
+       * Stick as fractions of the top speed. `ramp`: ms the game takes to move as fast as the stick says.
+       * `still`: the hand has stopped. `carry`: finish this much, ms, instead of dropping what is too fast.
+       */
+      stick(now, topX, topY, frame, { carry, still = false, smoothing = 0, ramp = 0 } = {}) {
         const elapsed = now - s.polled;
+        // A push shorter than a frame of the game could fall between two of them.
+        if (still && s.since !== null && now - s.since >= frame && Math.hypot(s.outX, s.outY) > SWEEP) reset();
         if (elapsed > 0) {
           s.polled = now;
           if (ramp) {
@@ -682,7 +691,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           s.givenX += x * share;
           s.givenY += y * share;
           const left = [s.askedX - s.givenX, s.askedY - s.givenY];
-          const keep = Math.min(1, carry / (timeFor(...left) || 1));
+          const over = timeFor(...left), limit = carry ?? s.gap + CARRY_MS;
+          const keep = Math.min(1, limit / (over || 1));
           s.askedX = s.givenX + left[0] * keep;
           s.askedY = s.givenY + left[1] * keep;
 
@@ -695,6 +705,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           const old = smoothing ** (elapsed / 8);
           s.outX = s.outX * old + speed(s.givenX, 1, topX) * (1 - old);
           s.outY = s.outY * old + speed(s.givenY, 2, topY) * (1 - old);
+          if (carry === undefined && over > limit) {      // faster than the game can turn: all of the stick, now
+            const size = Math.hypot(x / topX, y / topY);
+            s.outX = x / topX / size;
+            s.outY = y / topY / size;
+            s.trail = [[now - frame, s.givenX - s.outX * topX * frame / 1000, s.givenY - s.outY * topY * frame / 1000], [now, s.givenX, s.givenY]];
+          }
+          if (Math.hypot(s.outX, s.outY) < 0.0002) s.since = null; else s.since ??= now;
         }
         return [s.outX, s.outY];
       },
@@ -821,7 +838,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const gap = at - look.lastEvent;
     if (gap > 0 && gap < 25) plain.gap += (gap - plain.gap) * 0.2;
   }
-  const stopped = (now) => now - look.lastEvent > plain.gap * 1.5 + 4 && !mouse.dx && !mouse.dy && Math.hypot(plain.x, plain.y) > 0.15;
+  const atRest = (now) => now - look.lastEvent > plain.gap * 1.5 + 4;
+  const stopped = (now) => atRest(now) && !mouse.dx && !mouse.dy && Math.hypot(plain.x, plain.y) > 0.15;
   function plainLook(now, aim) {
     const m = profile.mouse, elapsed = now - plain.at;
     if (stopped(now)) { plain.x = plain.y = 0; return plain.out = [0, 0]; }
@@ -834,6 +852,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       const scale = (20 / m.cm360) * lookScale(aim) / (aim ? MOUSE_AIM : 1) / mouse.countsPerCm / FULL_SPEED / seconds;
       plain.x += weight * (mouse.dx * scale - plain.x);
       plain.y += weight * (mouse.dy * scale * m.vertical * (m.invertY ? -1 : 1) - plain.y);
+      // All of the stick is all there is: a faster hand must not be remembered while it slows down, but for
+      // the 8 ms that a report may be late.
+      const over = Math.hypot(plain.x, plain.y) / 1.5;
+      if (over > 1) { plain.x /= over; plain.y /= over; }
     }
     mouse.dx = mouse.dy = 0;
     const size = Math.hypot(plain.x, plain.y), gain = size > 0.001 ? (0.24 + 0.76 * Math.min(1, size)) / size : 0;
@@ -855,7 +877,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (m.lowLatency && !measuring) {
       fastLook(now, aim, frame, topX, topY);
       [x, y] = [look.outX, look.outY];
-    } else [x, y] = turning.stick(now, topX, topY, frame, { smoothing: m.smoothing });
+    } else [x, y] = turning.stick(now, topX, topY, frame, { smoothing: m.smoothing, still: atRest(now) });
     aimingNow = aim;
     return stickFor(x, y, aim);
   }

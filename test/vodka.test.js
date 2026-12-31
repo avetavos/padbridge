@@ -141,3 +141,52 @@ test('the VODKA mouse lets go of the stick as soon as a fast hand stops, and not
     for (let t = 0; t < 30; t += 5) { world.advance(5); assert.ok(world.pad().axes[2] > 0.2 || !i, `count ${i}`); }
   }
 });
+
+test('a fast sweep is all of the stick at once, and nothing as soon as the hand stops, either way the mouse turns', async () => {
+  for (const vodka of [false, true]) for (const every of [1, 4, 8, 16]) for (const speed of [30, 80]) {       // cm a second
+    const world = await makeWorld({ dpi: 1600, vodka });
+    const name = `${vodka ? 'VODKA' : 'measured'}, every ${every} ms, ${speed} cm/s`;
+    const push = () => Math.hypot(...world.pad().axes.slice(2));
+    const count = Math.round((speed * every / 1000) * 1600 / 2.54);
+    const sweep = (ms, way) => {
+      let least = 1;
+      for (let t = 0; t < ms; t++) {
+        if (t % every === 0) world.fire('pointerrawupdate', { movementX: count * way, movementY: 0 });
+        world.advance(1);
+        if (t >= 2 * every + 10) least = Math.min(least, push());
+      }
+      return least;
+    };
+    assert.ok(sweep(300, 1) > 0.99, `${name}: full while the hand sweeps`);
+    assert.ok(sweep(300, -1) > 0.99, `${name}: and at once the other way`);
+    assert.ok(world.pad().axes[2] < 0, name);
+    let ms = 0;
+    while (push() && ms < 200) { world.advance(1); ms += 1; }
+    assert.ok(ms <= every * 1.5 + 8, `${name}: out for ${ms} ms more`);
+    world.advance(100);
+    assert.equal(push(), 0, `${name}: and nothing comes after`);
+  }
+});
+
+test('a hand that slows down takes the camera with it, without finishing the sweep first', async () => {
+  for (const vodka of [false, true]) {
+    const world = await makeWorld({ dpi: 1600, vodka });
+    const move = (ms, speed) => { for (let t = 0; t < ms; t += 4) { world.fire('pointerrawupdate', { movementX: Math.round(speed * 4 / 1000 * 1600 / 2.54), movementY: 0 }); world.advance(4); world.pad(); } };
+    move(200, 80);
+    move(44, 1);
+    assert.ok(world.pad().axes[2] < 0.75, `${vodka}: ${world.pad().axes[2]}`);
+  }
+});
+
+test('slow aim still goes the whole way: a stop costs a slow hand nothing', async () => {
+  const world = await makeWorld({ dpi: 1600 });
+  const { deadzone, curve, maxTurn } = { deadzone: 0, curve: 3.03, maxTurn: 218 };
+  let turned = 0;
+  for (let t = 0; t < 400; t++) {
+    if (t < 200 && t % 8 === 0) world.fire('pointerrawupdate', { movementX: 8, movementY: 0 });          // 1.6 cm a second
+    world.advance(1);
+    turned += maxTurn * Math.max(0, (world.pad().axes[2] - deadzone) / (1 - deadzone)) ** curve / 1000;
+  }
+  const asked = 25 * 8 * 2.54 / 1600 / 20 * 360;
+  assert.ok(Math.abs(turned / asked - 1) < 0.08, `${turned} of ${asked} degrees`);
+});
