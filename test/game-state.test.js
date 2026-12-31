@@ -183,11 +183,11 @@ test('the ring is over when the pictures stop, and T goes on by itself', async (
   show(w, RING, 240);
   drag(w);
   w.pad();
-  w.down('KeyT');
+  w.down('KeyJ');
   w.advance(700);
   assert.deepEqual(angle(w), [1, 0]);
   show(w, RING, 240);
-  w.up('KeyT');
+  w.up('KeyJ');
   assert.deepEqual(angle(w), [1, 0]);
 });
 

@@ -7,7 +7,7 @@
     "SIGNAL_LEFT": ["ArrowLeft"], "SIGNAL_RIGHT": ["KeyE", "ArrowRight"], "RADIO": [], "FIRE": ["Mouse0", "KeyQ"]
   },
   "fly": {
-    "PHONE": ["ArrowUp", "Mouse1"], "HUD": ["KeyZ", "ArrowDown"],
+    "PHONE": ["ArrowUp", "KeyT"], "HUD": ["KeyZ", "ArrowDown"],
     "LEFT": ["KeyQ"], "RIGHT": ["KeyE"], "ROLL_LEFT": ["KeyA", "Numpad4"], "ROLL_RIGHT": ["KeyD", "Numpad6"],
     "PITCH_DOWN": ["ShiftLeft", "ShiftRight", "Numpad8"], "PITCH_UP": ["ControlLeft", "ControlRight", "Numpad5"],
     "RADIO": ["ArrowLeft"], "PARTNER": ["AltLeft", "AltRight", "ArrowRight"]

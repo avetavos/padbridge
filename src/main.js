@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, net, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -8,6 +8,7 @@ const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, saniti
 const KEY_NAMES = require('./keynames');
 const { layout, createRecognizer } = require('./recognition');
 const { createPresence } = require('./presence');
+const { findUpdate } = require('./update');
 const readPresence = createPresence(process.env);
 delete process.env.PADBRIDGE_HA_TOKEN;
 const collectClips = !app.isPackaged && process.argv.includes('--collect-clips');
@@ -271,6 +272,20 @@ handle('settings:import', async () => {
 handle('play:open', () => openPlay());
 handle('log:show', () => shell.showItemInFolder(fs.existsSync(logPath()) ? logPath() : app.getPath('userData')));
 
+/** Says so when there is a newer release. Not over the game: there the mouse is taken. */
+async function tellUpdate() {
+  const update = await findUpdate(net.fetch, app.getVersion(), process.platform, process.arch);
+  if (!update) return;
+  log('update', `${update.version} is out`);
+  if (!settingsWindow || playWindow) return;
+  const { response } = await dialog.showMessageBox(settingsWindow, {
+    type: 'info', title: 'PadBridge', message: `มี PadBridge ${update.version} แล้ว กรุณาอัปเดต`,
+    detail: `ตอนนี้ใช้รุ่น ${app.getVersion()} กดดาวน์โหลดแล้วเปิดไฟล์ที่ได้เพื่อติดตั้งทับ ปุ่มที่ตั้งไว้ยังอยู่`,
+    buttons: ['ดาวน์โหลด', 'ไว้ทีหลัง'], defaultId: 0, cancelId: 1,
+  });
+  if (response === 0) shell.openExternal(update.url);
+}
+
 // ── App ──
 if (!app.requestSingleInstanceLock()) {
   app.quit();
@@ -325,6 +340,7 @@ if (!app.requestSingleInstanceLock()) {
     }
     openSettings();
     if (process.argv.includes('--play')) openPlay();
+    if (app.isPackaged) tellUpdate();
     app.on('activate', () => {
       if (!BrowserWindow.getAllWindows().length) openSettings();
     });

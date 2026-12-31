@@ -297,7 +297,7 @@ function watcher(t, blocked = false, recognition, report) {
   const work = [], seen = [], reads = [], frames = [];
   let closed = 0, now = 0;
   const video = { videoWidth: 1920, videoHeight: 1080, srcObject: { active: true, getVideoTracks: () => [{}] }, requestVideoFrameCallback: (fn) => { frames.push(fn); } };
-  const s = { video, work, seen, reads, wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
+  const s = { video, work, seen, reads, sweeps: [], wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
   const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], looksFor: () => s.also, gameState: () => s.state(), saw: (result) => { seen.push(result); s.saw?.(result); } };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
@@ -325,6 +325,7 @@ function watcher(t, blocked = false, recognition, report) {
     postMessage(data, transfer) {
       assert.equal(blocked, false, 'a blocked worker never gets a frame, which it could not give back');
       assert.equal(transfer[0], data.frame);
+      if (data.job.sweep) { s.sweeps.push(this); return; }
       work.push(() => this.self.onmessage({ data }));
     }
     terminate() {}
@@ -376,10 +377,10 @@ test('every frame is looked at while something is changing, one at a time', asyn
 test('a label goes where the latest picture has its button, also while a whole picture is being read', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   let now = 0, frame, shown;
-  const jobs = [], video = { videoWidth: 1920, videoHeight: 1080, requestVideoFrameCallback: (fn) => { frame = fn; } };
+  const jobs = [], sweeps = [], video = { videoWidth: 1920, videoHeight: 1080, requestVideoFrameCallback: (fn) => { frame = fn; } };
   class Worker {
     constructor() { queueMicrotask(() => this.onmessage({ data: 'ready' })); }
-    postMessage({ job }) { jobs.push({ ...job, answer: async (data) => { this.onmessage({ data }); await setImmediate(); } }); }
+    postMessage({ job }) { if (job.sweep) sweeps.push(async (data) => { this.onmessage({ data }); await setImmediate(); }); else jobs.push({ ...job, answer: async (data) => { this.onmessage({ data }); await setImmediate(); } }); }
     terminate() {}
   }
   const world = {
@@ -418,6 +419,22 @@ test('a label goes where the latest picture has its button, also while a whole p
   assert.deepEqual([...shown], [150], 'one that was not found tells nothing about where it is');
   await picture(600);
   assert.equal(jobs.length, 1, 'it stands still');
+
+  // New buttons are looked for by a reader of their own, one part after another.
+  assert.equal(sweeps.length, 1, 'one part at a time');
+  assert.equal(jobs[0].found, undefined, 'until it answers, the whole picture is gone through here');
+  const hit = { button: 'X', x: 300, y: 200 };
+  await sweeps.shift()({ hits: [hit] });
+  await jobs.shift().answer(mark(150));
+  await picture();
+  assert.deepEqual([...jobs[0].found].map(({ x }) => x), [300]);
+  assert.equal(sweeps.length, 1, 'and on with the next part');
+  await jobs.shift().answer(mark(150));
+  await picture();
+  assert.deepEqual([...jobs[0].found], [], 'told once');
+  await jobs.shift().answer(mark(150));
+  await picture(600);
+  assert.equal(jobs[0].found, undefined, 'one that does not answer any more is not waited for');
 });
 test('a stream that changed during the read, or a picture that is too old, does not count', async (t) => {
   const s = watcher(t);
@@ -742,6 +759,25 @@ test('a button on something in the world is found and followed, and forgotten wh
       rare();
       assert.equal(rare().marks.length, 1, `at the second look, at ${y}`);
     }
+    // Another reader goes through the picture for new ones. One it found has its label in the next picture that has it there.
+    target = null;
+    until(3);
+    const sweeper = createScan(PARTS, matcher), swept = () => sweeper({}, { width: 1920, height: 1080, sweep: true }).hits;
+    const told = (found) => scan({}, { width: 1920, height: 1080, prompts: true, found }, () => {}).marks.map(({ x, y }) => [Math.round(x), Math.round(y)]);
+    target = { x: 500, y: 300 };
+    const found = [swept(), swept(), swept(), swept()].flat();
+    assert.deepEqual(found.map(({ x, y }) => [x, y]), [[500, 300]], 'four parts are the whole picture');
+    assert.deepEqual([told([]), told([]), told([]), told([]), told([])].flat(), [], 'it is not looked for twice');
+    target = { x: 520, y: 310 };
+    assert.deepEqual(told(found), [[520, 310]], 'where it is by now');
+    assert.deepEqual(told(found), [[520, 310]], 'and once');
+    target = { x: 640, y: 310 };
+    assert.deepEqual(told([{ button: 'Y', size: 18, wide: 18, x: 630, y: 310 }]), [[640, 310]], 'one that was lost for a moment does not get a second label');
+    target = null;
+    until(3);
+    assert.deepEqual(told(found), [], 'what is gone again gets no label');
+    target = { x: 1244, y: 691 };
+    assert.deepEqual(told([{ button: 'Y', size: 18, wide: 18, x: 1244, y: 691 }]), [[1244, 691]], 'one of the corner is there once');
     // The page with the controls always has View here. The heading over the controller says what they are for.
     target = { x: 664, y: 176, button: 'VIEW' };
     for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [55, 'aim'], [80, undefined]]) {
