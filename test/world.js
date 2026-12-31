@@ -30,7 +30,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   });
   const document = {
     body: element(), documentElement: element(), fullscreenElement: null, pointerLockElement: null, addEventListener: on, createElement: element, querySelectorAll: () => [],
-    exitPointerLock() { this.pointerLockElement = null; fire('pointerlockchange'); },
+    hasFocus: () => document.focused !== false, exitPointerLock() { this.pointerLockElement = null; fire('pointerlockchange'); },
   };
   document.body.requestPointerLock = async () => { document.pointerLockElement = document.body; fire('pointerlockchange'); };
   class Navigator { getGamepads() { return [null, null, null, null]; } }
@@ -52,12 +52,13 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   const install = new Function(...Object.keys(globals), `return (${load('installVirtualPad')})`)(...Object.values(globals));
   const nothing = () => {};
   let escape, labels;
+  const reported = [];                      // what the main process is told about the mouse
   const more = { shadow, ocrLayout: mouse.hudOCR && require('../src/recognition').layout };
-  const api = install(profile, nothing, false, nothing, nothing, (fn) => { escape = fn; }, { ...assets, ...more }, nothing, (mode, next) => { labels = next; });
+  const api = install(profile, nothing, false, nothing, (on) => reported.push(on), (fn) => { escape = fn; }, { ...assets, ...more }, nothing, (mode, next) => { labels = next; });
   new window.RTCPeerConnection().createDataChannel('message');
 
   const world = {
-    api, fire,
+    api, fire, document, reported,
     escape: () => escape(),
     /** The console says which title is in front. */
     message: (title) => hear({ data: JSON.stringify({ target: '/streaming/properties/titleinfo', content: JSON.stringify(title) }) }),

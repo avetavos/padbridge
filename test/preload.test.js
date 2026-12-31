@@ -26,6 +26,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
       document.dispatchEvent(new Event('pointerlockchange'));
     },
   };
+  document.hasFocus = () => true;
   document.exitPointerLock = () => {
     document.pointerLockElement = null;
     document.dispatchEvent(new Event('pointerlockchange'));

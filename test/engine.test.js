@@ -396,6 +396,32 @@ test('menus get menu keys the moment they show, and the game its own when they a
   game.wait(800);
   assert.equal(game.screen, 'pause');
 });
+test('Escape is the menu of the game however it arrives, and only F8 stops', async () => {
+  const lost = ({ document, fire }) => { document.pointerLockElement = null; fire('pointerlockchange'); };
+  const key = ({ fire }) => fire('keydown', { code: 'Escape' });
+  for (const [how, arrives] of [['the browser took the mouse away', lost], ['as a key', key], ['both', (w) => { lost(w); key(w); }], ['the other way round', (w) => { key(w); lost(w); }]]) {
+    const { world, game } = await play();
+    arrives(world);
+    game.wait(1000);
+    assert.equal(game.screen, 'pause', how);
+    assert.deepEqual(game.done, ['pause'], `${how}: once`);
+    game.tap('KeyS');
+    game.wait(300);
+    assert.equal(game.done.at(-1), 'DOWN', `${how}: the keys still work`);
+    assert.equal(world.reported.at(-1), world.document.pointerLockElement ? true : 'again', `${how}: the mouse comes back`);
+  }
+  const { world, game } = await play();
+  game.tap('F8');
+  world.down('KeyW');
+  assert.equal(world.pad()?.buttons.some(({ pressed }) => pressed) ?? false, false, 'F8 stops');
+});
+test('losing the mouse with the window in the background is no Escape', async () => {
+  const { world, game } = await play();
+  world.document.focused = false;
+  world.document.exitPointerLock();
+  game.wait(1000);
+  assert.equal(game.screen, null);
+});
 test('M closes the map right into the game and Escape goes back to the menu, but a stray click does nothing', async () => {
   const { world, game } = await play();
   game.tap('KeyM');

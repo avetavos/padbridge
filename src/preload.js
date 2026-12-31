@@ -1071,9 +1071,19 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     updateCapture();
   }
+  /** Without a mouse to give back there is no event either. */
+  function stopCapture() {
+    wantLock = false;
+    document.exitPointerLock();
+    updateCapture();
+  }
   let pageButton = null;
   function updateCapture() {
-    if (!document.pointerLockElement) wantLock = false;
+    if (!document.pointerLockElement && wantLock) {
+      // The browser gives the mouse back on Escape when the system did not hand us the key. Only F8 is to stop.
+      if (active && !isTester && document.hasFocus()) { escape(true); reportCapture('again'); return; }
+      wantLock = false;
+    }
     if (active === wantLock) return;
     active = wantLock;
     rawMouse = false;
@@ -1098,10 +1108,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   window.addEventListener('blur', () => { region = null; releaseAll(); });
   // Escape means "pause" or "back" in the game. The main process catches the key for us,
   // because the browser would otherwise use it to release the mouse.
-  onEscape(() => {
-    if (!active) return;
-    if (calibration || measuring) { stopCalibration(); return; }
+  // `late`: it came by way of the browser, which can tell of one press twice.
+  let escaped = -Infinity;
+  function escape(late) {
     const now = performance.now();
+    if (!active || (late && now - escaped < 150)) return;
+    escaped = now;
+    if (calibration || measuring) { stopCalibration(); return; }
     // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
     const leaves = open && !outside && exit?.ring;
     const wait = open ? startClosing(now, 'B') : 0;
@@ -1111,7 +1124,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!open) used.phone = -Infinity;
     cached = null;
     showPresses('Escape');
-  });
+  }
+  onEscape(() => escape());
 
   // ── Input ──
   // Capture phase on window: we see events before the page and hide them from it.
@@ -1284,13 +1298,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (action === 'TOGGLE' && (active || !isTyping(e.target))) {
       swallow(e);
       if (e.repeat) return;
-      if (active) { report(e.code); document.exitPointerLock(); } else startCapture();
+      if (active) { report(e.code); stopCapture(); } else startCapture();
       return;
     }
     // The button for the key map names its key, and is only there while the mouse is free.
     if (action === 'OVERLAY' && !active && !isTester && !isTyping(e.target)) { swallow(e); if (!e.repeat) toggleOverlay(); return; }
-    // Release explicitly: Electron does not always do it for Escape as Chrome does.
-    if (active && e.code === 'Escape') { swallow(e); document.exitPointerLock(); return; }
+    if (active && e.code === 'Escape') { swallow(e); if (isTester) stopCapture(); else if (!e.repeat) escape(true); return; }
     const caps = e.code === 'CapsLock' ? CAPS_TAP_MS : 0;
     // The tester lights up keys even before capture starts, without blocking the page.
     if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) press(e.code, caps);
@@ -1358,7 +1371,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (stillHere()) return;
     const action = shortcuts.get(code);
     if (calibration || measuring) return;
-    if (action === 'TOGGLE') { document.exitPointerLock(); return; }
+    if (action === 'TOGGLE') { stopCapture(); return; }
     if (action) runAppAction(action);
     else {
       down.set(code, performance.now());
@@ -1717,7 +1730,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         // Not when the player went back to the list of consoles.
         if (!document.querySelector('video') && !/\/remoteplay\/./.test(location.pathname)) return;
         lost = true;
-        if (wantLock) document.exitPointerLock();                 // F5 is a key of the game until then
+        if (wantLock) stopCapture();                 // F5 is a key of the game until then
         renderHud();
       }, LOST_MS);
     }
@@ -2177,7 +2190,7 @@ if (isSettings || isXbox) {
       (callback) => { ipcRenderer.on('profile:changed', (_e, profile) => callback(profile)); },
       isSettings,
       (result) => { ipcRenderer.send('calibration:save', result); },
-      (on) => { ipcRenderer.send('input:captured', !!on); },
+      (on) => { ipcRenderer.send('input:captured', on === 'again' ? on : !!on); },
       (callback) => { ipcRenderer.on('escape:pressed', () => callback()); },
       assets,
       () => { calibrate(); },
