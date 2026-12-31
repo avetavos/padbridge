@@ -395,6 +395,8 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');
   assert.deepEqual(texts(), ['Q', 'E', 'Space', 'R', 'N', 'Tab', 'Tab', '↵', '⌫'], 'the keys of a car, and another one to hold than to press');
   assert.deepEqual(inOrder().map(({ style }) => /[\d.]+turn/.exec(style.background)?.[0]).filter(Boolean), ['0.25turn'], 'as full as the ring of the game');
+  label({ ...labels, chord: {}, game: { foot: { LS: 'Shift', RS: 'C', chord: { 'LS+RS': 'Caps' } } } }, video, [...hits.slice(0, 2), at('LS', 900, 300), at('RS', 925, 300)]);
+  assert.deepEqual(texts(), ['Q', 'E', 'Caps'], 'one key for two buttons to press together');
   label(labels, video, [...hits.slice(0, 2), at('A', 1248, 352), at('B', 1244, 691)]);
   assert.deepEqual(texts(), ['Q', 'E', '↵', '⌫'], 'a shop has tabs too, and its own buttons in the last column, where no text of the pause menu comes');
   label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');

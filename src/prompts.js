@@ -466,16 +466,16 @@ function createLabels(file) {
     // buttons of their own in the last column, at 1248: the text of the pause menu ends at 1222.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
     for (const { x, y, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
+      const set = (page && y > 90 && y < 660 && x < 1236 && labels.game?.[about]) || labels;
       // Two to press together are one key, when there is one that does it: its label goes over both.
       let chord;
-      const other = labels.chord && hits.find((hit) => hit.button !== button && Math.abs(hit.y - y) < 4 && Math.abs(hit.x - x) < 40 && (chord = labels.chord[[button, hit.button].sort().join('+')]));
+      const other = set.chord && hits.find((hit) => hit.button !== button && Math.abs(hit.y - y) < 4 && Math.abs(hit.x - x) < 40 && (chord = set.chord[[button, hit.button].sort().join('+')]));
       if (other) {
         if (other.x < x) continue;
         middle.push([x0 + ((x + other.x) / 2 + 0.5) * sx * w / 1280, y0 + (y + 0.5) * unit]);
         next.push({ name: chord, button, side, wide: Math.round((other.x - x) * sx * w / 1280), edge: 0, held: 0, dim, low });
         continue;
       }
-      const set = (page && y > 90 && y < 660 && x < 1236 && labels.game?.[about]) || labels;
       // One key does whatever the game offers first; see `first` in config.js. But to skip a scene, which is to hold A,
       // is only offered once A is down: that takes the key of A itself.
       const name = (first && !(ring && button === 'A' && set.A) && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
