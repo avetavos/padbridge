@@ -111,9 +111,20 @@ function updateInput() {
   const uncoalesced = playing && activeProfile().mouse.uncoalesced;
   const applied = nativeMouse?.setUncoalesced(uncoalesced);
   if (uncoalesced) log('mouse', applied ? 'AppKit uncoalesced' : 'AppKit unavailable');
-  if (playing === globalShortcut.isRegistered('Escape')) return;
-  if (playing) globalShortcut.register('Escape', () => playWindow?.webContents.send('escape:pressed'));
-  else globalShortcut.unregister('Escape');
+  // With Shift as well: a key held down makes it another shortcut, and the player may be running.
+  for (const keys of ['Escape', 'Shift+Escape']) {
+    if (playing === globalShortcut.isRegistered(keys)) continue;
+    if (!playing) globalShortcut.unregister(keys);
+    else if (!globalShortcut.register(keys, () => playWindow?.webContents.send('escape:pressed'))) log('escape', `${keys} is taken by another program`);
+  }
+}
+/** Chromium gave the mouse back on Escape. It refuses to take it again for 1.25 s, and without a click or key. */
+function recapture() {
+  setTimeout(() => {
+    if (!captured || !playWindow?.isFocused()) return;
+    playWindow.webContents.executeJavaScript('document.pointerLockElement || (document.fullscreenElement || document.body).requestPointerLock({ unadjustedMovement: true })', true)
+      .catch((err) => log('escape', `mouse not taken again: ${err.message}`));
+  }, 1300);
 }
 function setCaptured(on) { captured = on; updateInput(); }
 
@@ -206,7 +217,7 @@ ipcMain.handle('game:ocr', (e, pixels) => {
 });
 ipcMain.on('keys:get', (e) => { e.returnValue = KEY_PICTURES; });
 ipcMain.on('input:captured', (e, on) => {
-  if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) setCaptured(on === true);
+  if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) { if (on === 'again') recapture(); else setCaptured(on === true); }
 });
 // Comes from the Xbox page's window, so accept nothing but the measured numbers.
 ipcMain.on('calibration:save', (e, result) => {
