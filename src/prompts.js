@@ -34,9 +34,9 @@ function createMatcher() {
     const arm = (name) => (lit.includes(name) ? '#' : '+').repeat(5);
     const side = (name) => (lit.includes(name) ? '######' : '++++++');
     return [
-      ...Array(5).fill(`......-${arm('UP')}-......`), '------.+++++.------',
+      ...Array(5).fill(`......-${arm('UP')}-......`), `------.${arm('UP')}.------`,
       ...Array(5).fill(`-${side('LEFT').slice(1)}.+++++.${side('RIGHT').slice(1)}-`),
-      '------.+++++.------', ...Array(5).fill(`......-${arm('DOWN')}-......`),
+      `------.${arm('DOWN')}.------`, ...Array(5).fill(`......-${arm('DOWN')}-......`),
     ];
   };
   const drawings = {
@@ -123,7 +123,7 @@ function createMatcher() {
       button, n, across: reach('x'), along: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
       least: Float32Array.from(points, ({ want }) => 0.72 * want / base), most: Float32Array.from(points, ({ want }) => (want ? 1.35 * want : 0.45 * Math.max(base, 0.6)) / base),
       up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
-      x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
+      arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
     };
   });
 
@@ -208,6 +208,16 @@ function createMatcher() {
       return best;
     }
     const none = { score: 0, scale: 1, dx: 0, dy: 0 };
+    /** How well what is inside of the outline fits there. */
+    function filling({ n, xs, ys, least }, left, top, scale) {
+      let count = 0, v1 = 0, v2 = 0, w1 = 0, w2 = 0, dot = 0;
+      for (let i = 0; i < n; i++) {
+        if (!least[i]) continue;
+        const v = sample(left + xs[i] * scale, top + ys[i] * scale), w = least[i];
+        count += 1; v1 += v; v2 += v * v; w1 += w; w2 += w * w; dot += v * w;
+      }
+      return (dot - v1 * w1 / count) / Math.sqrt(Math.max(1, (v2 - v1 * v1 / count) * (w2 - w1 * w1 / count)));
+    }
 
     /**
      * Whether one of the other buttons has its left edge here. Most places are ruled out by a few points,
@@ -215,7 +225,7 @@ function createMatcher() {
      */
     function shape(left, top, light) {
       for (const drawing of shapes) {
-        const { button, n, across, along, xs, ys, least, most, up, x, y, size, wide } = drawing;
+        const { button, n, across, along, xs, ys, least, most, up, arrow, x, y, size, wide } = drawing;
         if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
         const at = top * width + left;
         // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
@@ -227,6 +237,7 @@ function createMatcher() {
         let wrong = 0, i = 0;
         // Most of the time goes here, so it is all written out.
         for (; i < n; i++) {
+          if (pale && arrow && !least[i]) continue;             // the outline can be missing there
           const k = at + offsets[i], low = least[i] * light, high = pale && !least[i] ? 0.85 * light : most[i] * light;
           let v = grey[k];
           if (v >= low && v <= high) continue;
@@ -238,7 +249,7 @@ function createMatcher() {
         }
         if (i < n) continue;
         let best = closer(drawing, up, left, top, none, [pale ? 1 : 1.06], 1);
-        if (best.score < 0.6) continue;
+        if (best.score < (pale && arrow ? 0.5 : 0.6)) continue;
         best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5);
         const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5);
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
@@ -249,9 +260,12 @@ function createMatcher() {
         // A grey stick on the sea comes to 0.73 at least, and a flag in a shop to 0.64.
         // Left and right together are 0.94, and two of the dots that count the pages of a panel 0.79.
         const stick = button === 'LS' || button === 'RS';
-        if (score < ({ RY: 0.93, LY: 0.93, LS_DOWN: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
+        // An arrow on something brighter, with its outline missing on some sides, fits to 0.65 at least. What is inside of
+        // the outline then comes to 0.995, and things that are not an arrow to 0.973.
+        const inner = pale && arrow && score > 0.6 ? filling(drawing, left + dx, top + dy, scale) : 0;
+        if (score < (inner > 0.985 ? 0.6 : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
         // The four arrows are grey all over, 15 on average at most in the stream. A white dot between the houses of the map: 33.
-        if (/^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button) && [0, 5, -5, 5 * width, -5 * width].reduce((sum, by) => sum + tint(middle + 4 * by), 0) > 5 * 25) continue;
+        if (arrow && [0, 5, -5, 5 * width, -5 * width].reduce((sum, by) => sum + tint(middle + 4 * by), 0) > 5 * 25) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }

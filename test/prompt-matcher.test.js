@@ -183,6 +183,9 @@ test('finds the arrow that is meant, and the triggers', () => {
         .reduce((sum, [u, v]) => sum + (inside(u, v, 0.5) ? (on(u, v) ? 250 : 103) : inside(u, v, 1.5) ? 8 : 160) / 4, 0);
       const [there] = picture(between, 160);
       assert.equal(there?.button, name, `${name} on the land`);
+      // The outline is a pixel and a half in a 1080p picture. On its way to 720p the light street behind can be left of one side.
+      const [thin] = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) && x < 9 ? (Math.abs(x) > 3 && Math.abs(y) === 3 ? 142 : 5) : undefined), 191);
+      if (!on(-8, 0)) assert.equal(thin?.button, name, `${name} on a light street`);     // not where the left one is lit: see docs/plan.md
     }
     const hits = picture((x, y) => (block(x, y, 0) ? (letters(x, y) ? 5 : 250) : block(x, y, 1) ? 5 : undefined), behind);
     assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
