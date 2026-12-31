@@ -1,7 +1,8 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 455 474" font-family="system-ui, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#111">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 455 510" font-family="system-ui, sans-serif" font-size="16" font-weight="700" text-anchor="middle" fill="#111">
   <!-- What the labels over the game show for each key, after the prompts of GTA V on PC. Read once, when the
        app starts; see createLabels() in prompts.js. The id is the name of the key. All are 28 high. Keys
-       without a picture of their own, such as another four than WASD, are put together from their letters. -->
+       without a picture of their own, such as another four than WASD, are put together from their letters.
+       An id that ends in " mac" is what is printed on that key of a Mac. It takes the place of the other one there. -->
   <rect width="100%" height="100%" fill="#f7f7f7"/>
   <svg id="A" x="8" y="6" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">A</text></svg>
   <svg id="B" x="34" y="6" width="14" height="28" viewBox="0 0 14 28"><text x="7" y="19.7">B</text></svg>
@@ -117,4 +118,10 @@
   <svg id="ContextMenu" x="239" y="438" width="44" height="28" viewBox="0 0 44 28"><text x="22" y="19.7" textLength="39.5" lengthAdjust="spacingAndGlyphs">Menu</text></svg>
   <svg id="IntlBackslash" x="295" y="438" width="29" height="28" viewBox="0 0 29 28"><text x="14.5" y="19.7" textLength="24.7" lengthAdjust="spacingAndGlyphs">&lt; &gt;</text></svg>
   <svg id="Num Enter" x="336" y="438" width="50" height="28" viewBox="0 0 50 28"><text x="25" y="19.7" textLength="45.6" lengthAdjust="spacingAndGlyphs">Num ↵</text></svg>
+  <svg id="Ctrl mac" x="8" y="474" width="34" height="28" viewBox="0 0 34 28"><path d="M12 10.5l5-5 5 5" fill="none" stroke="#111" stroke-width="2"/><text x="17" y="24.5" font-size="12" textLength="31" lengthAdjust="spacingAndGlyphs">control</text></svg>
+  <svg id="Alt mac" x="54" y="474" width="34" height="28" viewBox="0 0 34 28"><path d="M9 4.5h5l5.5 7.5H25M18.5 4.5H25" fill="none" stroke="#111" stroke-width="2"/><text x="17" y="24.5" font-size="12" textLength="31" lengthAdjust="spacingAndGlyphs">option</text></svg>
+  <svg id="↵ mac" x="100" y="474" width="34" height="28" viewBox="0 0 34 28"><g transform="translate(8 -1) scale(.75)"><path d="M20 5.5v9.2H9" fill="none" stroke="#111" stroke-width="2"/><path d="M2.5 14.7l8-5v10Z"/></g><text x="17" y="24.5" font-size="12" textLength="31" lengthAdjust="spacingAndGlyphs">return</text></svg>
+  <svg id="⌫ mac" x="146" y="474" width="34" height="28" viewBox="0 0 34 28"><g transform="translate(8 -1.5) scale(.75)"><path d="M8.6 5H21.5v14H8.6L2.5 12ZM11.5 9l6 6M17.5 9l-6 6" fill="none" stroke="#111" stroke-width="2"/></g><text x="17" y="24.5" font-size="12" textLength="31" lengthAdjust="spacingAndGlyphs">delete</text></svg>
+  <svg id="ShiftCtrl mac" x="192" y="474" width="34" height="28" viewBox="0 0 34 28"><text x="17" y="12" font-size="13" textLength="27" lengthAdjust="spacingAndGlyphs">shift</text><text x="17" y="25" font-size="13" textLength="32" lengthAdjust="spacingAndGlyphs">control</text></svg>
+  <svg id="Delete mac" x="238" y="474" width="24" height="28" viewBox="0 0 24 28"><g transform="translate(0 2)"><path d="M15.4 5H2.5v14h12.9l6.1-7ZM6.5 9l6 6M12.5 9l-6 6" fill="none" stroke="#111" stroke-width="2"/></g></svg>
 </svg>

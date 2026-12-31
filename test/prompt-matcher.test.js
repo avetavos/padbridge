@@ -479,6 +479,19 @@ test('there is a picture for every key that a command has', () => {
   for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'เมาส์↓', 'ล้อ↕', 'Esc', 'ShiftCtrl']) assert.ok(pictures.has(name), name);
 });
 
+test('the labels say what is printed on the keys of this computer: a Mac has its own, Windows and Linux are the same', () => {
+  const file = readFileSync(require.resolve('../src/keys.svg'), 'utf8');
+  // As createLabels() reads them: of two with the same name the last one counts.
+  const drawn = (platform) => new Map(Array.from(names.forComputer(platform, file).file.matchAll(/<svg id="([^"]+)"[^>]*>(.*?)<\/svg>/g), ([, id, inside]) => [id, inside.replace(/<[^>]+>/g, ' ').trim()]));
+  const mac = drawn('darwin'), windows = drawn('win32');
+  assert.deepEqual(['Ctrl', 'Alt', '↵', '⌫', 'Shift', 'E'].map((name) => mac.get(name)), ['control', 'option', 'return', 'delete', 'Shift', 'E']);
+  assert.deepEqual(['Ctrl', 'Alt', '↵', '⌫', 'Shift', 'E'].map((name) => windows.get(name)), ['Ctrl', 'Alt', '', '', 'Shift', 'E']);
+  assert.deepEqual(names.forComputer('linux', file), names.forComputer('win32', file));
+  const { full, pictures } = names.forComputer('darwin', file).keys;
+  assert.deepEqual([full.ControlLeft, full.AltRight, full.ShiftLeft], ['control ซ้าย', 'option ขวา', 'Shift ซ้าย'], 'in the key map');
+  assert.deepEqual([names.full.ControlLeft, pictures], ['Ctrl ซ้าย', names.pictures], 'what a key is called inside the app stays');
+});
+
 test('the arrow that opens the list is found on bright land of the map, where its outline falls between two pixels', () => {
   const W = 80, H = 60;
   // In 1080p: a cross of 28 with arms of 8, an outline of 1, and the right arm lit.

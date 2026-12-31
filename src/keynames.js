@@ -25,4 +25,13 @@ const PICTURES = {
   ShiftLeft: 'Shift', ShiftRight: 'Shift', ControlLeft: 'Ctrl', ControlRight: 'Ctrl', AltLeft: 'Alt', AltRight: 'Alt',
 };
 
-module.exports = { full: FULL, short: SHORT, pictures: PICTURES };
+const MAC = { ControlLeft: 'control ซ้าย', ControlRight: 'control ขวา', AltLeft: 'option ซ้าย', AltRight: 'option ขวา' };
+
+/** The names and the pictures, `file`, for what is drawn over the game. A Mac prints other words on some keys. */
+function forComputer(platform, file) {
+  const keys = { full: FULL, short: SHORT, pictures: PICTURES };
+  // Its pictures are at the end of keys.svg, and the last one of a name counts.
+  return platform === 'darwin' ? { keys: { ...keys, full: { ...FULL, ...MAC } }, file: file.replaceAll(' mac"', '"') } : { keys, file };
+}
+
+module.exports = { full: FULL, short: SHORT, pictures: PICTURES, forComputer };
