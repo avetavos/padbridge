@@ -27,6 +27,7 @@ button:hover:enabled, button:focus-visible { border-color: #0070d1; color: #0070
 #consoles small::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #9aa3ad; }
 #consoles small.on::before { background: #1f9d55; }
 #consoles small.rest::before { background: #e09f1f; }
+#consoles small.away::before { background: #0070d1; }
 #consoles em { margin: 18px 24px 0; padding: 9px 24px; border-radius: 999px; color: #fff; background: #0070d1; font-style: normal; font-weight: 600; }
 /* One console, the usual case: the picture beside the words, across the whole width. */
 #consoles button:only-child { grid-column: 1 / -1; grid-template: 1fr auto auto auto 1fr / minmax(220px, 36%) 1fr; padding: 0; }

@@ -97,6 +97,20 @@ function consoleList(account, found) {
     });
 }
 
+/**
+ * How chiaki-ng is started for a console: straight to its address on this network, or, with no address,
+ * through PSN to wherever the console is (our command in chiaki-ng, see scripts/chiaki/padbridge.cpp).
+ */
+const streamArgs = ({ name, duid }, host) => (host ? ['--exit-app-on-stream-exit', 'stream', name, host] : ['padbridge', 'stream', duid]);
+
+/** Why a console elsewhere could not be played on, for the player; the keys are the errors of our stream command. */
+const AWAY = {
+  start: 'ติดต่อเครื่องผ่าน PlayStation Network ไม่ได้ ตรวจว่าเครื่องเปิดหรือพักอยู่และต่ออินเทอร์เน็ต แล้วกด F5',
+  unreachable: 'อินเทอร์เน็ตของคอมพิวเตอร์กับของเครื่องต่อถึงกันโดยตรงไม่ได้ ลองเครือข่ายอื่นหรือเปิด UPnP ที่เราเตอร์ แล้วกด F5',
+  connect: 'ต่อเครื่องผ่านอินเทอร์เน็ตไม่สำเร็จ กด F5 เพื่อลองใหม่',
+  psn: 'ถาม PlayStation Network ไม่สำเร็จ ตรวจอินเทอร์เน็ต หรือกด F5 แล้วลงชื่อเข้าใช้ใหม่',
+};
+
 // A console answers a search on the local network: a PS5 on port 9302, a PS4 on 987.
 const SEARCH = [[9302, '00030010'], [987, '00020020']];
 
@@ -209,6 +223,7 @@ function createBridge(dir, log, say) {
           if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error/i.test(line)) log(name, line);
           if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแสดงไม่ได้ กด F5 เพื่อลองใหม่');
           if (/No configuration found/.test(line)) why = 'เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์เครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
+          why = AWAY[padAnswer(line).error] ?? why;
         }
       });
     }
@@ -229,25 +244,30 @@ function createBridge(dir, log, say) {
     const chosen = known.find((one) => one.name === name);
     if (!chosen) return 'ไม่รู้จักเครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
     wanted = true;
-    if (!chosen.registered) {
-      say(`กำลังลงทะเบียน ${name} กับคอมพิวเตอร์เครื่องนี้ ครั้งแรกใช้เวลาสักครู่`);
-      if ((await ask(['register', chosen.duid])).name !== name) return `ลงทะเบียน ${name} ไม่สำเร็จ ตรวจว่าเครื่องเปิดอยู่หรือพักอยู่ และต่ออินเทอร์เน็ต แล้วกด F5`;
-      chosen.registered = true;
+    let host = '';
+    // Not on this network: chiaki-ng finds the way through PSN, wakes the console and registers for the session itself.
+    if (chosen.awake === null) say(`กำลังต่อ ${name} ผ่านอินเทอร์เน็ต ใช้เวลาได้ถึงหนึ่งนาที`);
+    else {
+      if (!chosen.registered) {
+        say(`กำลังลงทะเบียน ${name} กับคอมพิวเตอร์เครื่องนี้ ครั้งแรกใช้เวลาสักครู่`);
+        if ((await ask(['register', chosen.duid])).name !== name) return `ลงทะเบียน ${name} ไม่สำเร็จ ตรวจว่าเครื่องเปิดอยู่หรือพักอยู่ และต่ออินเทอร์เน็ต แล้วกด F5`;
+        chosen.registered = true;
+      }
+      // Where it is now: it may have gone to sleep or got another address since the list was made.
+      const here = async () => (await findConsoles({ wanted: name })).find((one) => one.name === name);
+      let seen = await here();
+      if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจว่าเครื่องต่อเครือข่ายเดียวกับคอมพิวเตอร์ แล้วกด F5`;
+      const key = seen.awake ? '' : await credential(name);
+      // Asked again every time: one packet can get lost, and a PS5 takes about 10 s to wake up.
+      for (let tries = 0; key && wanted && !seen.awake && tries < 20; tries++) {
+        if (!tries) say(`กำลังปลุก ${name}`);
+        wake(seen, key);
+        await new Promise((done) => { setTimeout(done, 2000); });
+        seen = await here() ?? seen;
+      }
+      if (!seen.awake) return `${name} พักอยู่และแอปปลุกไม่สำเร็จ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่อง แล้วกด F5`;
+      ({ host } = seen);
     }
-    // Where it is now: it may have gone to sleep or got another address since the list was made.
-    const here = async () => (await findConsoles({ wanted: name })).find((one) => one.name === name);
-    let seen = await here();
-    if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจว่าเครื่องต่อเครือข่ายเดียวกับคอมพิวเตอร์ แล้วกด F5`;
-    const key = seen.awake ? '' : await credential(name);
-    // Asked again every time: one packet can get lost, and a PS5 takes about 10 s to wake up.
-    for (let tries = 0; key && wanted && !seen.awake && tries < 20; tries++) {
-      if (!tries) say(`กำลังปลุก ${name}`);
-      wake(seen, key);
-      await new Promise((done) => { setTimeout(done, 2000); });
-      seen = await here() ?? seen;
-    }
-    if (!seen.awake) return `${name} พักอยู่และแอปปลุกไม่สำเร็จ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่อง แล้วกด F5`;
-    const { host } = seen;
     if (!wanted) return '';                                     // the window was closed meanwhile
     if (!server) {
       secret = crypto.randomBytes(24).toString('hex');
@@ -270,7 +290,7 @@ function createBridge(dir, log, say) {
       for (const key of ['codec_local_ps5', 'codec_remote_ps5']) await new Promise((done) => { execFile('defaults', ['write', SETTINGS, `settings.${key}`, 'h264'], done); });
       if (!wanted || client) return '';
       // SDL_AUDIODRIVER: the play window plays the sound, so chiaki-ng must not play it as well.
-      const mine = client = run('chiaki', found.chiaki, ['--exit-app-on-stream-exit', 'stream', name, host], {
+      const mine = client = run('chiaki', found.chiaki, streamArgs(chosen, host), {
         CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy', PADBRIDGE_NO_WINDOW: '1',
         CHIAKI_STREAM_OUT_URL: `rtsp://${USER}:${secret}@127.0.0.1:${PORTS.rtsp}/console`,
       });
@@ -324,4 +344,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, parseConsole, findConsoles, wakeCredential, wake, createBridge };
+module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, streamArgs, parseConsole, findConsoles, wakeCredential, wake, createBridge };

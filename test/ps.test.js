@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, parseConsole, findConsoles, wakeCredential, wake, PORTS } = require('../src/ps');
+const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS } = require('../src/ps');
 const { sanitize, changes } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -136,8 +136,12 @@ test('a console that is asleep is told to wake up, with the key of its registrat
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
 test('chiaki-ng is asked only for commands that our file in it has, and the build script puts that file in', () => {
-  const asked = [...new Set([...read('src/ps.js').matchAll(/ask\(\['(\w+)'/g)].map(([, command]) => command))].sort();
-  assert.deepEqual(asked, ['consoles', 'register', 'signin']);
+  // A console at home is played on straight at its address; one that is elsewhere, through PSN by its id.
+  const duid = 'ab'.repeat(32), one = { name: 'PS5-123', duid };
+  assert.deepEqual(streamArgs(one, '192.168.1.20'), ['--exit-app-on-stream-exit', 'stream', 'PS5-123', '192.168.1.20']);
+  assert.deepEqual(streamArgs(one, ''), ['padbridge', 'stream', duid]);
+  const asked = [...new Set([...[...read('src/ps.js').matchAll(/ask\(\['(\w+)'/g)].map(([, command]) => command), streamArgs(one, '')[1]])].sort();
+  assert.deepEqual(asked, ['consoles', 'register', 'signin', 'stream']);
   for (const command of asked) assert.ok(read('scripts/chiaki/padbridge.cpp').includes(`command == "${command}"`), command);
   assert.match(read('scripts/ps-bridge.sh'), /chiaki\/padbridge\.cpp" "\$CHIAKI\/gui\/src\/padbridge\.cpp"/);
   // The window of chiaki-ng stays away while the play window shows the game.

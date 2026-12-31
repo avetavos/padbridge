@@ -2,16 +2,20 @@
 //
 // Commands of PadBridge for chiaki-ng, see NOTICE beside this file. scripts/ps-bridge.sh builds this
 // file into chiaki-ng. With these, PadBridge signs the player in to PSN, lists the consoles of the
-// account and registers one, without the window of chiaki-ng:
+// account, registers one and plays on one that is not on this network, without the window of chiaki-ng:
 //
 //   chiaki padbridge consoles          the PS5 consoles of the account, and where to sign in
 //   chiaki padbridge signin            takes the address Sony sent the browser back to, on stdin
 //   chiaki padbridge register <duid>   registers that console with this computer, through PSN
+//   chiaki padbridge stream <duid>     plays on that console through PSN, wherever it is, until the stream ends
 //
 // The answer is one line on stdout: PADBRIDGE and JSON. No answer carries a token or a key.
+// stream answers only when it cannot play.
 
 #include "psnaccountid.h"
 #include "psntoken.h"
+#include "qmlbackend.h"
+#include "qmlmainwindow.h"
 #include "settings.h"
 #include "streamsession.h"
 
@@ -173,6 +177,39 @@ int enroll(QCoreApplication &app, Settings *settings, const QString &duid)
 	return answer({{"name", name}});
 }
 
+// A console that is not on this network. chiaki-ng finds the way to it through PSN, wakes it and
+// registers for this one session. The picture goes where CHIAKI_STREAM_OUT_URL says, as for a console at home.
+int play(QCoreApplication &app, Settings *settings, const QString &duid)
+{
+	bool signedOut = false;
+	if(token(settings, signedOut).isEmpty())
+		return answer(failed("psn"));
+	StreamSessionConnectInfo info(settings, CHIAKI_TARGET_PS5_1, QString(), QString(), QByteArray(), QByteArray(), QString(), duid, false, false, false, false);
+	QmlMainWindow window(info);   // chiaki-ng streams in its window, and this one is never shown
+	QmlBackend *backend = window.getBackend();
+	// chiaki-ng tells a failure in that window, where nobody is looking, and waits there.
+	QObject::connect(backend, &QmlBackend::connectStateChanged, &app, [backend] {
+		const char *error = nullptr;
+		switch(backend->connectState())
+		{
+			case QmlBackend::PsnConnectState::ConnectFailedStart: error = "start"; break;
+			case QmlBackend::PsnConnectState::ConnectFailedConsoleUnreachable: error = "unreachable"; break;
+			case QmlBackend::PsnConnectState::ConnectFailed: error = "connect"; break;
+			default: return;
+		}
+		answer({{"error", error}});
+		_exit(1);
+	});
+	// The session is there only once the way through PSN is: chiaki-ng's own "quit when it ends" comes too early for it.
+	QObject::connect(backend, &QmlBackend::sessionChanged, &app, [&app](StreamSession *session) {
+		if(session)
+			QObject::connect(session, &StreamSession::SessionQuit, &app, &QCoreApplication::quit, Qt::QueuedConnection);
+		else
+			app.quit();
+	});
+	return app.exec();
+}
+
 } // namespace
 
 int PadBridgeCommand(QCoreApplication &app, const QStringList &args, Settings *settings)
@@ -184,5 +221,7 @@ int PadBridgeCommand(QCoreApplication &app, const QStringList &args, Settings *s
 		return signin(settings);
 	if(command == "register" && args.size() == 3)
 		return enroll(app, settings, args[2]);
+	if(command == "stream" && args.size() == 3)
+		return play(app, settings, args[2]);
 	return answer({{"error", "command"}});
 }
