@@ -1040,18 +1040,48 @@ test('what looks like a slot in a bright door before the wheel can be there does
   assert.ok(game.now() - from >= 400, `LB was down for ${game.now() - from} ms: a tap takes out the last weapon instead`);
   assert.equal(game.done.at(-1), 'weapon 6');
 });
-test('the wheel of the mouse goes on by one from the weapon in hand, past empty places', async () => {
+test('the wheel of the mouse goes on by one from the weapon in hand, past empty places, bare hands and binoculars', async () => {
   const { world, game } = await play();
   const notch = (deltaY) => { world.fire('wheel', { deltaY }); game.wait(60); };
-  notch(100);                                   // down is the next one, as in GTA V
-  game.wait(1500);
-  assert.equal(game.weapon, 3);
-  notch(100); notch(100);                       // 4 is empty, 5 and 6 are empty too
-  game.wait(1500);
-  assert.equal(game.weapon, 0);
-  notch(-100);
+  notch(100);                                   // down is the next one, as in GTA V: 3 is the binoculars, 4 to 6 are empty
   game.wait(1500);
   assert.equal(game.weapon, 7);
+  notch(100); notch(100);
+  game.wait(1500);
+  assert.equal(game.weapon, 1);
+  notch(100);                                   // 2 is the bare hands
+  game.wait(1500);
+  assert.equal(game.weapon, 7);
+  notch(-100);
+  game.wait(1500);
+  assert.equal(game.weapon, 1);
+});
+test('each notch is the next weapon, also when the last wheel was seen fading with the old one lit', async () => {
+  const { world, game } = await play({ filled: 0b10111 });
+  game.tap('Digit6');
+  game.wait(1500);
+  for (const weapon of [1, 4, 0, 1]) {
+    world.fire('wheel', { deltaY: 100 });
+    game.wait(1500);
+    assert.equal(game.weapon, weapon);
+  }
+});
+test('the first notch waits to see which places are empty, later ones do not', async () => {
+  const { world, game } = await play({ filled: 0b100110 });
+  game.slotsAt = 650;                           // as in the game: blurred first, the places a little later
+  const notch = () => {
+    const from = game.now();
+    world.fire('wheel', { deltaY: 100 });
+    game.wait(100);
+    while (game.on.includes('LB')) game.wait(10);
+    game.wait(300);
+    return game.now() - from - 300;
+  };
+  notch();
+  assert.equal(game.weapon, 5, '3 and 4 hold nothing to fight with');
+  const took = notch();
+  assert.equal(game.weapon, 1);
+  assert.ok(took < 650, `${took} ms`);
 });
 test('from M until the map is there nothing else gets through, not even what was held before', async () => {
   const { world, game } = await play();

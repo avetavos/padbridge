@@ -257,7 +257,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     exit = seen.hits?.find(({ button, x, y }) => button === 'B' && Math.abs(x - 1244) < 6 && Math.abs(y - 691) < 6);
     // RERACK is where menus have their way out, and so is the EXIT of a lift, and CAMERA with the markers, which show while a key is held.
     if (lifting(now) || working(now) || (!exit && holding(({ opens }) => opens && opens !== 'phone'))) seen.ui = null;
-    if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
+    if (seen.slot !== undefined && seen.slot !== null) {
+      sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now;
+      // While the wheel fades, the place that was lit before the choice still is.
+      if (now - choseAt > 500) lastSlot = seen.slot;
+    }
     else if (seen.filled === 0) sight.blurAt = now;
 
     // Menus, the map and the phone all show a way out, in the same spot. While its button is down it is small and
@@ -516,13 +520,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function turnWheel(now) {
     // The wheel is there 450 ms after the press at the soonest. A bright door can look like a slot before that.
     const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 400 ? sight.slot : null;
-    if (wheel.turns && (seen !== null || now - wheel.from > 450)) {
+    // Until it is known which places are empty, wait for them to show: pointing at an empty one changes nothing.
+    if (wheel.turns && (seen !== null || now - wheel.from > (sight.filled === undefined ? 1000 : 450))) {
       // Go on from the weapon in hand, past places with nothing in them.
       wheel.target ??= seen ?? wheel.guess;
       for (const way = Math.sign(wheel.turns); wheel.turns; wheel.turns -= way) {
         for (let i = 0; i < 8; i++) {
           wheel.target = (wheel.target + way + 8) % 8;
-          if (sight.filled === undefined || sight.filled & (1 << wheel.target)) break;
+          // Bare hands and the binoculars have keys of their own: a notch in a fight must not leave the player without a weapon.
+          if (wheel.target !== 2 && wheel.target !== 3 && (sight.filled === undefined || sight.filled & (1 << wheel.target))) break;
         }
       }
       wheel.pushed = now;
@@ -533,10 +539,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const blurred = now - sight.blurAt < 100 && now - wheel.from > 400 && now - wheel.pushed > 140;
     if (settled && wheel.pushed && (seen === wheel.target || blurred || now - wheel.pushed > 450)) {
       lastSlot = wheel.target;
+      choseAt = now;
       wheel = null;
     }
   }
   let lastSlot = 2;               // empty hands
+  let choseAt = -Infinity;
   /** `slot` picks one, `turn` goes on by one from the weapon in hand. */
   function useWheel({ slot = null, turn = 0 }) {
     const now = performance.now();
