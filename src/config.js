@@ -352,7 +352,7 @@ const LAYERS = Object.keys(COMMANDS);
 // for `verticalTurn`: up and down are always that much slower than sideways.
 const MOUSE = {
   dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, driveScale: 1, flyScale: 1, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false, vodka: false, steerAtOnce: false,
-  autoBreakIn: false, hudOCR: false,
+  autoBreakIn: true, hudOCR: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 148, verticalTurn: 0.65, fps: 30, calibrated: false,
 };
 const LIMITS = {

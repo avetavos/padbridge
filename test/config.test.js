@@ -65,13 +65,12 @@ test('mouse values are clamped', () => {
   const { mouse } = read({ mouse: { cm360: 999, smoothing: -1, dpi: NaN } });
   assert.deepEqual([mouse.cm360, mouse.smoothing, mouse.dpi], [100, 0, 800]);
 });
-test('automatic Break In detection requires explicit opt-in and survives a saved profile', () => {
-  assert.equal(sanitize().profiles.gta6.mouse.autoBreakIn, false);
-  for (const autoBreakIn of [false, 'true', 1, null, {}]) {
-    assert.equal(read({ mouse: { autoBreakIn } }).mouse.autoBreakIn, false);
+test('automatic Break In detection is on until the player turns it off, and stays off in a saved profile', () => {
+  for (const autoBreakIn of [undefined, 'false', 0, null, {}]) {
+    assert.equal(read({ mouse: { autoBreakIn } }).mouse.autoBreakIn, true);
   }
-  const profile = read({ mouse: { autoBreakIn: true } });
-  assert.equal(read(JSON.parse(JSON.stringify(profile))).mouse.autoBreakIn, true);
+  const profile = read({ mouse: { autoBreakIn: false } });
+  assert.equal(read(JSON.parse(JSON.stringify(profile))).mouse.autoBreakIn, false);
 });
 test('new shortcuts never steal a key the user already bound', () => {
   const p = read({ keys: { map: { MARKER: ['F3'] } } });
