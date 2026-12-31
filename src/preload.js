@@ -1663,7 +1663,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     renderOverlay();
     syncPrompts();
     if (lost) {
-      showHud('ขาดการเชื่อมต่อกับ Xbox กด F5 เพื่อต่อใหม่', { background: '#8a4b12', center: true });
+      showHud(`ขาดการเชื่อมต่อกับ ${assets.console} กด F5 เพื่อต่อใหม่`, { background: '#8a4b12', center: true });
     } else if (calibration) {
       const { step, startedAt } = calibration;
       const hint = startedAt ? 'กำลังวัด กด Space เมื่อถึงจุดที่บอก' : STEPS[step].text;
@@ -2220,13 +2220,16 @@ async function measureCamera(pad, video) {
   return { deadzone, curve, maxTurn, adsTurn, fps, error, points };
 }
 
-const isSettings = location.protocol === 'file:';
+// The page of ours that shows a PlayStation; see src/playstation/page.js.
+const isPS = location.protocol === 'file:' && /\/playstation\/index\.html$/.test(location.pathname);
+const isSettings = location.protocol === 'file:' && !isPS;
 const isXbox = location.protocol === 'https:' && /(^|\.)xbox\.com$/.test(location.hostname);
+const isPlay = isXbox || isPS;
 
 let pad;                          // controls returned by installVirtualPad()
 let updatePrompts = () => {};
 let assets;
-if (isSettings || isXbox) {
+if (isSettings || isPlay) {
   assets = ipcRenderer.sendSync('overlay:get');
   pad = contextBridge.executeInMainWorld({
     func: installVirtualPad,
@@ -2249,7 +2252,7 @@ if (isSettings || isXbox) {
 const playingVideo = () => [...document.querySelectorAll('video')].find((v) => v.videoWidth && !v.paused);
 
 // screen.js and prompts.js are preload scripts of the play window only, and run before this one.
-if (isXbox && globalThis.watchScreen) {
+if (isPlay && globalThis.watchScreen) {
   const reader = assets.ocrLayout && { layout: assets.ocrLayout, read: (pixels) => ipcRenderer.invoke('game:ocr', pixels) };
   const shadow = assets.shadow && (async (...sample) => {
     const goOn = await ipcRenderer.invoke('game:shadow', ...sample).catch(() => false);
@@ -2274,6 +2277,16 @@ async function calibrate() {
   }
 }
 
+// What the PlayStation page needs from the main process, which checks the sender again.
+if (isPS) {
+  contextBridge.exposeInMainWorld('playstation', {
+    start: () => ipcRenderer.invoke('ps:start'),
+    offer: (sdp) => ipcRenderer.invoke('ps:offer', sdp),
+    input: (axes, buttons) => { ipcRenderer.send('ps:input', axes, buttons); },
+    onStatus: (callback) => { ipcRenderer.on('ps:status', (_e, text) => callback(text)); },
+  });
+}
+
 // Only the app's own page may change settings; the main process checks this again.
 if (isSettings) {
   contextBridge.exposeInMainWorld('padbridge', {
@@ -2283,6 +2296,8 @@ if (isSettings) {
     importFile: () => ipcRenderer.invoke('settings:import'),
     exportFile: () => ipcRenderer.invoke('settings:export'),
     play: () => ipcRenderer.invoke('play:open'),
+    openChiaki: () => ipcRenderer.invoke('ps:open'),
+    consoles: () => ipcRenderer.invoke('ps:consoles'),
     showLog: () => ipcRenderer.invoke('log:show'),
     onChange: (callback) => { ipcRenderer.on('config:changed', (_e, config) => callback(config)); },
   });

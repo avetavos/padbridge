@@ -432,7 +432,15 @@ function sanitizeProfile(input) {
  */
 function sanitize(input) {
   const given = isObject(input) && isObject(input.profiles) ? input.profiles : {};
-  return { version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) } };
+  const ps = isObject(input) && isObject(input.ps) ? input.ps : {};
+  // Both become arguments of chiaki-ng: an address is four numbers, and a name never starts like an option.
+  const text = (value, ok) => (typeof value === 'string' && ok.test(value.trim()) ? value.trim() : '');
+  return {
+    version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) },
+    // The console to play on. The keys and the mouse are the same for both.
+    platform: input?.platform === 'ps' ? 'ps' : 'xbox',
+    ps: { host: text(ps.host, /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$)|$)){4}$/), name: text(ps.name, /^[^-\p{Cc}][^\p{Cc}]{0,63}$/u) },
+  };
 }
 
 /** What goes into the file: only what the player changed, so that better defaults of a later version reach everybody. */

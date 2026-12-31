@@ -1,0 +1,3 @@
+html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
+video { width: 100%; height: 100%; object-fit: contain; }
+#note { position: fixed; inset: 40% 0 auto; margin: 0; padding: 0 32px; text-align: center; color: #cfd6d2; font: 16px/1.6 system-ui, sans-serif; }

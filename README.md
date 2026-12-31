@@ -1,6 +1,6 @@
 # PadBridge
 
-เล่น GTA VI ผ่าน Xbox Remote Play ด้วยคีย์บอร์ดและเมาส์ ใช้ปุ่มแบบ GTA V บน PC
+เล่น GTA VI ผ่าน Xbox Remote Play ด้วยคีย์บอร์ดและเมาส์ ใช้ปุ่มแบบ GTA V บน PC และเริ่มลองกับ PlayStation บน Mac
 แอปแปลงแต่ละคำสั่งเป็นการกดจอย Xbox ให้เอง และเปลี่ยนชุดปุ่มตามสิ่งที่อยู่บนจอ
 
 ## ติดตั้ง
@@ -49,6 +49,21 @@
 | F6 | แสดงชุดปุ่มกับ ping (ขึ้น 3 วินาทีเมื่อชุดเปลี่ยน และค้างไว้เมื่อ ping สูง), แสดงรายละเอียดดีเลย์กับสถานะเกมที่แอปเห็น, ซ่อน |
 | F7 | วัดความเร็วกล้องจากภาพเกม |
 | F11 | เต็มจอ |
+
+### PlayStation (ทดลอง, Mac เท่านั้น)
+
+ที่หน้าแรกเลือกได้ว่าจะเล่นกับ Xbox หรือ PlayStation ปุ่มและเมาส์เป็นชุดเดียวกันทั้งสองเครื่อง
+Sony ไม่มี Remote Play บนเว็บ แอปจึงใช้ [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) ซึ่งเป็นโปรแกรม Remote Play แบบ open source เป็นตัวคุยกับเครื่อง แล้วแสดงภาพในหน้าต่างของแอปเอง
+chiaki-ng ไม่ใช่ของ Sony การใช้กับบัญชี PSN อาจขัดกับข้อตกลงของ Sony ผู้เล่นตัดสินใจและรับความเสี่ยงเอง
+
+1. ติดตั้ง [Homebrew](https://brew.sh) กับ Go (`brew install go`) แล้วรัน `scripts/ps-bridge.sh` จากโค้ดของ PadBridge หนึ่งครั้ง สคริปต์ build chiaki-ng กับ MediaMTX ไว้ใน `~/Library/PadBridge/ps-bridge` และติดตั้ง Qt 6 กับแพ็กเกจอื่นจาก Homebrew
+2. บน PS5 เปิด Settings > System > Remote Play > Enable Remote Play
+3. ที่หน้าแรกเลือก **PlayStation** แล้วกด **เปิด chiaki-ng** ลงทะเบียนเครื่องในหน้าต่างของมัน (ใช้ PSN Account ID กับรหัสจากหน้า Link Device ของ PS5) แล้วตั้ง Video Codec ของ PS5 เป็น H264 ในหน้า Settings ของมัน ปิด chiaki-ng เมื่อเสร็จ
+4. ใส่ IP ของ PlayStation กับชื่อเครื่องที่ลงทะเบียนไว้ ถ้ามีเครื่องเดียวแอปใส่ชื่อให้เอง
+5. กด **เปิด Remote Play** แล้วกด F8 เพื่อเริ่มเหมือน Xbox หน้าต่างของ chiaki-ng จะเปิดอยู่ข้างหลัง อย่าปิดระหว่างเล่น
+
+สิ่งที่ยังไม่มีบน PlayStation: ป้ายปุ่มทับเกมยังไม่รู้จักรูปปุ่มของ PlayStation (✕ ○ □ △), ปุ่ม PS กับ Create ส่งไม่ได้, จอยไม่สั่น และยังไม่มีบน Windows กับ Linux
+ทั้งหมดนี้ลองแล้วกับเครื่องจำลองเท่านั้น ยังไม่ได้ลองกับ PlayStation จริง
 
 ## ปุ่มในเกม
 
@@ -266,6 +281,9 @@ npm run dist:linux # AppImage
 | `src/presence.js` | อ่านพื้นที่จาก Xbox ผ่าน Home Assistant เมื่อเปิดใช้ |
 | `src/shadow.js`, `src/cloud-vision.js`, `src/video.js` | เทียบกับโมเดลใน cloud เฉพาะตอนรันจากโค้ด |
 | `src/main.js` | หน้าต่าง ไฟล์ตั้งค่า และสิทธิ์ของหน้าเว็บ |
+| `src/ps.js` | PlayStation: เปิด chiaki-ng กับ MediaMTX ส่งปุ่มให้ และขอภาพมา |
+| `src/playstation/` | หน้าที่แสดงภาพของ PlayStation ในหน้าต่างเล่น |
+| `scripts/ps-bridge.sh` | build chiaki-ng กับ MediaMTX สำหรับ PlayStation (Mac) |
 | `src/controller.svg` | ภาพจอยในส่วนทดสอบของหน้าเมาส์ |
 | `src/settings/` | หน้าแรก ตั้งปุ่ม และเมาส์ |
 

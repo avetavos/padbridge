@@ -9,6 +9,7 @@ const { forComputer, ...KEY_NAMES } = require('./keynames');
 const { layout, createRecognizer } = require('./recognition');
 const { createPresence } = require('./presence');
 const { findUpdate } = require('./update');
+const { createBridge, findBridge } = require('./ps');
 const readPresence = createPresence(process.env);
 delete process.env.PADBRIDGE_HA_TOKEN;
 const collectClips = !app.isPackaged && process.argv.includes('--collect-clips');
@@ -20,6 +21,10 @@ let recognize, presenceTimer, presenceInFlight = false, nextPresenceAt = 0;
 
 const PLAY_URL = 'https://www.xbox.com/remoteplay';
 const PLAY_PARTITION = 'persist:xbox';
+// The play window of a PlayStation is a page of ours: chiaki-ng talks to the console, see src/ps.js.
+const PS_FILE = path.join(__dirname, 'playstation', 'index.html');
+const PS_URL = pathToFileURL(PS_FILE).href;
+const PS_PARTITION = 'playstation';   // in memory: that page keeps nothing
 const SETTINGS_FILE = path.join(__dirname, 'settings', 'index.html');
 const SETTINGS_URL = pathToFileURL(SETTINGS_FILE).href;
 const DRAWING = fs.readFileSync(path.join(__dirname, 'controller.svg'), 'utf8');
@@ -30,6 +35,8 @@ const ALLOWED_HOSTS = ['xbox.com', 'live.com', 'microsoft.com', 'microsoftonline
 
 let settingsWindow = null;
 let playWindow = null;
+let playUrl = PLAY_URL;           // the page of the console the play window was opened for
+let bridge;
 let config = sanitize();
 
 // ── Config file ──
@@ -88,7 +95,9 @@ function watchForProblems(webContents) {
 let nativeMouse;
 let captured = false;
 function watchingGame() {
-  return captured && playWindow?.isFocused() && /^https:\/\/(?:[a-z0-9-]+\.)*xbox\.com\//i.test(playWindow.webContents.getURL());
+  if (!captured || !playWindow?.isFocused()) return false;
+  const url = playWindow.webContents.getURL();
+  return playUrl === PS_URL ? url === PS_URL : /^https:\/\/(?:[a-z0-9-]+\.)*xbox\.com\//i.test(url);
 }
 // Only ask an explicitly configured provider while playing. Coarse location
 // is diagnostic, never an input to the movement state machine.
@@ -157,17 +166,21 @@ function openSettings() {
 
 function openPlay() {
   if (playWindow) { playWindow.show(); playWindow.focus(); return; }
+  const ps = config.platform === 'ps';
+  playUrl = ps ? PS_URL : PLAY_URL;
   playWindow = new BrowserWindow({
-    width: 1280, height: 760, title: 'Remote Play', backgroundColor: '#000000',
-    webPreferences: webPreferences({ partition: PLAY_PARTITION, backgroundThrottling: false }),
+    width: 1280, height: 760, title: ps ? 'PlayStation Remote Play' : 'Remote Play', backgroundColor: '#000000',
+    // The sound of the PlayStation starts with the picture, before the player has clicked.
+    webPreferences: webPreferences(ps ? { partition: PS_PARTITION, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }
+      : { partition: PLAY_PARTITION, backgroundThrottling: false }),
   });
   const { webContents } = playWindow;
   watchForProblems(webContents);
   webContents.on('will-navigate', (e) => {
-    if (!isAllowed(e.url)) { e.preventDefault(); openOutside(e.url); }
+    if (ps ? e.url !== PS_URL : !isAllowed(e.url)) { e.preventDefault(); openOutside(e.url); }
   });
   webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowed(url)) {
+    if (!ps && isAllowed(url)) {
       return { action: 'allow', overrideBrowserWindowOptions: { width: 520, height: 700, webPreferences: webPreferences({ partition: PLAY_PARTITION }) } };
     }
     openOutside(url);
@@ -181,7 +194,7 @@ function openPlay() {
     // While playing, F5 is a key of the game. Otherwise it reloads the page.
     if (input.type === 'keyDown' && input.key === 'F5' && !input.isAutoRepeat && !captured) {
       e.preventDefault();
-      playWindow.loadURL(PLAY_URL);
+      playWindow.loadURL(playUrl);
     }
   });
   webContents.on('did-fail-load', (_e, code, description, _url, isMainFrame) => {
@@ -189,14 +202,14 @@ function openPlay() {
     dialog.showMessageBox(playWindow, {
       type: 'error', message: 'เปิดหน้า Xbox Remote Play ไม่ได้',
       detail: `ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง (${description})`, buttons: ['ลองอีกครั้ง', 'ปิด'], cancelId: 1,
-    }).then(({ response }) => { if (response === 0) playWindow?.loadURL(PLAY_URL); });
+    }).then(({ response }) => { if (response === 0) playWindow?.loadURL(playUrl); });
   });
-  playWindow.on('closed', () => { playWindow = null; setCaptured(false); });
+  playWindow.on('closed', () => { playWindow = null; setCaptured(false); if (ps) bridge.stop(); });
   webContents.on('did-navigate', () => setCaptured(false));
   webContents.on('render-process-gone', () => setCaptured(false));
   playWindow.on('focus', updateInput);
   playWindow.on('blur', updateInput);
-  playWindow.loadURL(PLAY_URL);
+  playWindow.loadURL(playUrl);
 }
 
 // ── IPC ──
@@ -204,6 +217,7 @@ ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
 ipcMain.on('overlay:get', (e) => {
   e.returnValue = { keys: OVER_GAME.keys, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse,
     ocrLayout: recognize ? layout : null, presence: !!readPresence,
+    console: e.sender === playWindow?.webContents && playUrl === PS_URL ? 'PlayStation' : 'Xbox',
     shadow: e.sender === playWindow?.webContents && e.senderFrame === e.sender.mainFrame ? shadow?.label : null };
 });
 ipcMain.handle('game:shadow', (e, pixels, baseline, stream) => {
@@ -217,6 +231,16 @@ ipcMain.handle('game:ocr', (e, pixels) => {
   return recognize(pixels);
 });
 ipcMain.on('keys:get', (e) => { e.returnValue = OVER_GAME.file; });
+// ── PlayStation: only its own page in the play window may start the programs, ask for the picture or press buttons ──
+const fromPS = (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === PS_URL;
+ipcMain.handle('ps:start', (e) => (fromPS(e) ? bridge.start(config.ps) : null));
+ipcMain.handle('ps:offer', async (e, sdp) => {
+  const answer = fromPS(e) ? await bridge.offer(fetch, sdp) : null;
+  // There is a picture, so chiaki-ng has put its own window over ours.
+  if (answer && playWindow) { app.focus({ steal: true }); playWindow.focus(); }
+  return answer;
+});
+ipcMain.on('ps:input', (e, axes, buttons) => { if (fromPS(e)) bridge.input(axes, buttons); });
 ipcMain.on('input:captured', (e, on) => {
   if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) { if (on === 'again') recapture(); else setCaptured(on === true); }
 });
@@ -244,7 +268,7 @@ function handle(channel, fn) {
 }
 handle('settings:init', () => ({
   config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
-  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize,
+  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, psBridge: !!findBridge(),
 }));
 handle('settings:save', (next) => setConfig(next));
 handle('settings:reset', (id) => {
@@ -270,6 +294,8 @@ handle('settings:import', async () => {
   return { config: setConfig(data) };
 });
 handle('play:open', () => openPlay());
+handle('ps:open', () => bridge.open());
+handle('ps:consoles', () => bridge.names());
 handle('log:show', () => shell.showItemInFolder(fs.existsSync(logPath()) ? logPath() : app.getPath('userData')));
 
 /** Says so when there is a newer release. Not over the game: there the mouse is taken. */
@@ -325,17 +351,19 @@ if (!app.requestSingleInstanceLock()) {
     // Windows/Linux: no menu, so Ctrl+W and friends can't close the game.
     Menu.setApplicationMenu(process.platform === 'darwin'
       ? Menu.buildFromTemplate([{ role: 'appMenu' }, { role: 'editMenu' }, { role: 'windowMenu' },
-        { label: 'Remote Play', submenu: [{ label: 'โหลดหน้าใหม่', click: () => { if (playWindow) playWindow.loadURL(PLAY_URL); else openPlay(); } }] }])
+        { label: 'Remote Play', submenu: [{ label: 'โหลดหน้าใหม่', click: () => { if (playWindow) playWindow.loadURL(playUrl); else openPlay(); } }] }])
       : null);
 
     const granted = ['pointerLock', 'fullscreen', 'keyboardLock', 'storage-access', 'top-level-storage-access'];
     // These two run before preload.js and hand it their functions; see watchScreen().
     for (const file of ['prompts.js', 'screen.js']) {
-      session.fromPartition(PLAY_PARTITION).registerPreloadScript({
-        type: 'frame', matches: ['https://*.xbox.com/*'], filePath: path.join(__dirname, file),
-      });
+      const filePath = path.join(__dirname, file);
+      session.fromPartition(PLAY_PARTITION).registerPreloadScript({ type: 'frame', matches: ['https://*.xbox.com/*'], filePath });
+      // The session of the PlayStation loads nothing but our own page.
+      session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });
     }
-    for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION)]) {
+    bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text) => playWindow?.webContents.send('ps:status', text));
+    for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION), session.fromPartition(PS_PARTITION)]) {
       s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
     }
     openSettings();
@@ -345,6 +373,6 @@ if (!app.requestSingleInstanceLock()) {
       if (!BrowserWindow.getAllWindows().length) openSettings();
     });
   });
-  app.on('will-quit', () => { nativeMouse?.setUncoalesced(false); globalShortcut.unregisterAll(); });
+  app.on('will-quit', () => { nativeMouse?.setUncoalesced(false); globalShortcut.unregisterAll(); bridge?.stop(); });
   app.on('window-all-closed', () => app.quit());
 }

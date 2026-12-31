@@ -82,7 +82,33 @@ function showTab(id) {
   render();
 }
 
+/** The console to play on, and where the PlayStation is. Not part of a profile: the keys are the same for both. */
+async function choose(change) {
+  const next = structuredClone(config);
+  change(next);
+  try { config = await api.save(next); } catch { notify('บันทึกไม่สำเร็จ ลองอีกครั้ง', true); }
+  renderPlatform();
+}
+/** The consoles registered in chiaki-ng, to pick the name from. With only one, that is the one. */
+async function listConsoles() {
+  const names = await api.consoles();
+  $('#psNames').replaceChildren(...names.map((value) => el('option', { value })));
+  if (names.length === 1 && !config.ps.name) choose((c) => { [c.ps.name] = names; });
+}
+function renderPlatform() {
+  const ps = config.platform === 'ps';
+  $('#platform').value = config.platform;
+  $('#ps').hidden = !ps;
+  // What was typed and not taken is not an address or a name: show what is kept.
+  for (const [input, value] of [[$('#psHost'), config.ps.host], [$('#psName'), config.ps.name]]) if (input !== document.activeElement) input.value = value;
+  $('#psOpen').disabled = !meta.psBridge;
+  $('#psState').textContent = meta.psBridge ? '' : meta.platform === 'darwin'
+    ? 'ยังไม่มีตัวเชื่อม PlayStation ในเครื่องนี้ รัน scripts/ps-bridge.sh จากโค้ดของ PadBridge ก่อน ดูวิธีใน README'
+    : 'ตอนนี้ต่อ PlayStation ได้บน Mac เท่านั้น';
+}
+
 function render() {
+  renderPlatform();
   for (const command of commands.values()) {
     const row = rows.get(command.id);
     const state = JSON.stringify([codesOf(command.id), listening?.id === command.id ? listening.index : null]);
@@ -327,6 +353,12 @@ async function main() {
   for (const button of document.querySelectorAll('nav [data-view]')) button.onclick = () => show(button.dataset.view);
   $('#goSetup').onclick = () => show('keys');
   $('#play').onclick = () => api.play();
+  $('#platform').onchange = async (e) => { await choose((c) => { c.platform = e.target.value; }); if (config.platform === 'ps') listConsoles(); };
+  $('#psName').onfocus = listConsoles;
+  // Away from the box first, so that what is kept shows in it.
+  $('#psHost').onchange = (e) => { e.target.blur(); choose((c) => { c.ps.host = e.target.value; }); };
+  $('#psName').onchange = (e) => { e.target.blur(); choose((c) => { c.ps.name = e.target.value; }); };
+  $('#psOpen').onclick = () => api.openChiaki();
   $('#showLog').onclick = () => api.showLog();
   $('#start').onclick = () => { $('#start').blur(); window.startCapture(); };
 
@@ -368,5 +400,6 @@ async function main() {
 
   showTab('foot');
   show('home');
+  if (config.platform === 'ps') listConsoles();
 }
 main();
