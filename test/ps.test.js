@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
 const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS } = require('../src/ps');
-const { sanitize, changes } = require('../src/config');
+const { sanitize, changes, PS_MODELS } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
 const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE'];
@@ -157,15 +157,29 @@ test('each console says what is known of it: on, in rest mode, not answering her
   for (const part of ['one.status, one.tone', 'one.hint', 'one.action']) assert.ok(read('src/playstation/page.js').includes(part), part);
 });
 
-test('the console in the list is a photograph of a real one, and the page says whose it is', () => {
-  const page = read('src/playstation/index.html'), notice = read('src/playstation/NOTICE');
-  assert.match(page, /<template id="console">\s*<img src="ps5\.webp" alt="">/);
-  assert.match(page, /img-src 'self' /);
-  assert.ok(read('src/playstation/ps5.webp').length > 1000);
-  // CC BY-SA asks for the authors and the licence where the picture is shown, and for what was changed.
-  for (const text of [page, notice]) for (const word of ['Osh33m', 'Soberian', 'CC BY-SA 4.0']) assert.ok(text.includes(word), word);
-  assert.match(notice, /commons\.wikimedia\.org\/wiki\/File:PlayStation_5_and_DualSense_with_transparent_background_\(cropped\)\.png/);
-  assert.match(notice, /creativecommons\.org\/licenses\/by-sa\/4\.0/);
+test('every model of console has its picture, and the player says which one a console is', () => {
+  const page = read('src/playstation/page.js'), notice = read('src/playstation/NOTICE');
+  assert.deepEqual(PS_MODELS, ['disc', 'digital', 'pro']);
+  for (const model of PS_MODELS) {
+    // The outline is a curve, so the edge stays sharp at any size; the body is the picture itself inside it.
+    assert.match(read(`src/playstation/ps5-${model}.svg`), /^<svg [^>]*viewBox="0 0 \d+ \d+"[^>]*><clipPath id="edge"><path d="M[^"]+"\/><\/clipPath><image [^>]*clip-path="url\(#edge\)"/, model);
+    assert.ok(page.includes(`${model}: '`), `the page has a name for ${model}`);
+    assert.ok(notice.includes(`ps5-${model}.svg`), model);
+  }
+  assert.match(page, /`ps5-\$\{model\}\.svg`/);
+  assert.match(read('src/playstation/index.html'), /img-src 'self' /);
+  // The pictures are Sony's, and the note beside them says so.
+  assert.match(notice, /Sony Interactive Entertainment/);
+  // Nothing tells the model of a console, so the choice of the player is kept, by the name of the console.
+  const kept = sanitize({ psModels: { 'PS5-123': 'pro', 'PS5-456': 'disc', 'PS5-789': 'ps6', ['x'.repeat(65)]: 'pro', constructor: 'digital' } }).psModels;
+  assert.deepEqual(kept, { 'PS5-123': 'pro', constructor: 'digital' });
+  assert.deepEqual(sanitize().psModels, {});
+  assert.deepEqual(sanitize({ psModels: ['pro'] }).psModels, {});
+  assert.deepEqual(changes(sanitize({ psModels: { 'PS5-123': 'pro' } })).psModels, { 'PS5-123': 'pro' });
+  // A name like "constructor" is not a model that the player chose.
+  assert.match(read('src/main.js'), /Object\.hasOwn\(config\.psModels, one\.name\)/);
+  assert.match(read('src/main.js'), /ipcMain\.handle\('ps:model'/);
+  assert.match(read('src/preload.js'), /setModel: \(name, model\) => ipcRenderer\.invoke\('ps:model', name, model\)/);
 });
 
 test('chiaki-ng is asked only for commands that our file in it has, and the build script puts that file in', () => {

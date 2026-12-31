@@ -56,7 +56,8 @@ setInterval(() => {
 }, 4);
 
 const pick = document.querySelector('#pick'), list = document.querySelector('#consoles'), signin = document.querySelector('#signin');
-const picture = document.querySelector('#console').content;
+// The pictures there are, and the name of each on its card. Nothing says which model a console is: the player does.
+const MODELS = { disc: 'มีช่องใส่แผ่น', digital: 'Digital Edition', pro: 'Pro' };
 const element = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
 /** Plays on the console the player chose. */
 async function play(name) {
@@ -86,13 +87,25 @@ async function choose() {
   say(consoles.length ? '' : 'บัญชีนี้ยังไม่มี PS5 ลงชื่อเข้าใช้ที่เครื่อง PS5 ด้วยบัญชีเดียวกันก่อน');
   list.replaceChildren(...consoles.map((one) => {
     // What is known of the console and what a click will do, in words the app made (consoleCard() in src/ps.js).
-    const button = element('button', '');
-    button.append(picture.cloneNode(true), element('b', one.name), element('small', one.status, one.tone));
+    const card = element('div', ''), button = element('button', '', 'play'), picture = element('img', ''), chip = element('button', '', 'model');
+    let model = one.model;
+    const show = () => { picture.src = `ps5-${model}.svg`; chip.textContent = MODELS[model]; };
+    show();
+    picture.alt = '';
+    chip.title = 'เปลี่ยนรูปให้ตรงกับรุ่นของเครื่อง';
+    chip.onclick = () => {
+      const all = Object.keys(MODELS);
+      model = all[(all.indexOf(model) + 1) % all.length];
+      show();
+      api.setModel(one.name, model);
+    };
+    button.append(picture, element('b', one.name), element('small', one.status, one.tone));
     if (one.hint) button.append(element('span', one.hint));
     if (one.action) button.append(element('em', one.action));
     button.disabled = !one.action;
     button.onclick = () => play(one.name);
-    return button;
+    card.append(button, chip);
+    return card;
   }));
   pick.hidden = false;
   list.querySelector('button:enabled')?.focus();

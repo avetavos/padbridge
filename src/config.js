@@ -426,16 +426,22 @@ function sanitizeProfile(input) {
   return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse };
 }
 
+// The models of PlayStation that have a picture. Neither PSN nor the console says which one it is, so the player does.
+const PS_MODELS = ['disc', 'digital', 'pro'];
+
 /**
  * Turn untrusted input (disk, import, IPC) into a complete, conflict-free config. The file still
  * has room for several games, as in 1.3.0, but GTA VI is the only one left.
  */
 function sanitize(input) {
   const given = isObject(input) && isObject(input.profiles) ? input.profiles : {};
+  const models = isObject(input) && isObject(input.psModels) ? input.psModels : {};
   return {
     version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) },
     // The console to play on. The keys and the mouse are the same for both.
     platform: input?.platform === 'ps' ? 'ps' : 'xbox',
+    // Which picture goes with a PlayStation, by its name; one that is not here has the first model.
+    psModels: Object.fromEntries(Object.entries(models).filter(([name, model]) => name.length <= 64 && PS_MODELS.indexOf(model) > 0).slice(0, 32)),
   };
 }
 
@@ -447,4 +453,4 @@ function changes(config) {
   return { ...config, profiles: { gta6 } };
 }
 
-module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, RESERVED, MAX_PER_ACTION, sanitize, changes };
+module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes };

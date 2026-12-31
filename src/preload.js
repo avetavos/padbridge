@@ -2296,6 +2296,7 @@ if (isPS) {
     consoles: () => ipcRenderer.invoke('ps:consoles'),
     signIn: (fresh) => ipcRenderer.invoke('ps:signin', fresh === true),
     start: (name) => ipcRenderer.invoke('ps:start', name),
+    setModel: (name, model) => ipcRenderer.invoke('ps:model', name, model),
     offer: (sdp) => ipcRenderer.invoke('ps:offer', sdp),
     input: (axes, buttons) => { ipcRenderer.send('ps:input', axes, buttons); },
     onStatus: (callback) => { ipcRenderer.on('ps:status', (_e, text) => callback(text)); },

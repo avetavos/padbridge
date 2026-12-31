@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, WebContentsView, dialog, globalShortcut, ipcMa
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize, changes } = require('./config');
+const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes } = require('./config');
 
 const { forComputer, ...KEY_NAMES } = require('./keynames');
 const { layout, createRecognizer } = require('./recognition');
@@ -282,7 +282,14 @@ ipcMain.handle('game:ocr', (e, pixels) => {
 ipcMain.on('keys:get', (e) => { e.returnValue = OVER_GAME.file; });
 // ── PlayStation: only its own page in the play window may start the programs, ask for the picture or press buttons ──
 const fromPS = (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === PS_URL;
-ipcMain.handle('ps:consoles', (e) => (fromPS(e) ? bridge.consoles() : null));
+ipcMain.handle('ps:consoles', async (e) => {
+  if (!fromPS(e)) return null;
+  const answer = await bridge.consoles();
+  for (const one of answer.consoles ?? []) one.model = Object.hasOwn(config.psModels, one.name) ? config.psModels[one.name] : PS_MODELS[0];
+  return answer;
+});
+// The player says which model a console is, for its picture. What is not a model or a name does not get past sanitize().
+ipcMain.handle('ps:model', (e, name, model) => { if (fromPS(e)) setConfig({ ...config, psModels: { ...config.psModels, [String(name)]: model } }); });
 ipcMain.handle('ps:signin', (e, fresh) => (fromPS(e) ? signInToPSN(fresh === true) : false));
 ipcMain.handle('ps:start', (e, name) => (fromPS(e) ? bridge.start(String(name)) : null));
 ipcMain.handle('ps:offer', async (e, sdp) => {

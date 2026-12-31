@@ -15,13 +15,17 @@ button:hover:enabled, button:focus-visible { border-color: #0070d1; color: #0070
 #pick { box-sizing: border-box; max-width: 1040px; margin: 0 auto; padding: 64px 48px 120px; color: #1f1f1f; font: 15px/1.6 system-ui, sans-serif; }
 #pick h1 { margin: 0 0 28px; font-size: 36px; font-weight: 300; line-height: 1.25; }
 #pick p { margin: 28px 0 0; }
-#pick #credit { margin-top: 40px; color: #6b7280; font-size: 12px; }
 #consoles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
-#consoles button { display: grid; justify-items: start; align-content: start; padding: 0 0 24px; overflow: hidden; text-align: left; font-weight: 400; background: #fff; border-color: #dfe3ea; border-radius: 16px; }
-#consoles button:hover:enabled, #consoles button:focus-visible { color: #1f1f1f; border-color: #0070d1; box-shadow: 0 0 0 3px rgba(0, 112, 209, 0.2); }
-#consoles button:disabled { cursor: default; }
+/* A card is the button that plays, and on its corner the small one that says which model the picture shows. */
+#consoles div { position: relative; display: grid; }
+#consoles div:only-child { grid-column: 1 / -1; }
+#consoles .model { position: absolute; top: 12px; left: 12px; padding: 4px 12px; font-size: 12px; font-weight: 600; background: rgba(255, 255, 255, 0.88); border-color: #dfe3ea; }
+#consoles .model::after { content: 'เปลี่ยน'; margin-left: 8px; color: #0070d1; }
+#consoles .play { display: grid; justify-items: start; align-content: start; padding: 0 0 24px; overflow: hidden; text-align: left; font-weight: 400; background: #fff; border-color: #dfe3ea; border-radius: 16px; }
+#consoles .play:hover:enabled, #consoles .play:focus-visible { color: #1f1f1f; border-color: #0070d1; box-shadow: 0 0 0 3px rgba(0, 112, 209, 0.2); }
+#consoles .play:disabled { cursor: default; }
 #consoles img { box-sizing: border-box; display: block; width: 100%; height: 240px; margin-bottom: 18px; padding: 14px 0; object-fit: contain; background: linear-gradient(165deg, #e6eef9, #f6f8fb); }
-#consoles button:disabled img { opacity: 0.4; filter: grayscale(1); }
+#consoles .play:disabled img { opacity: 0.4; filter: grayscale(1); }
 #consoles b { padding: 0 24px; font-size: 22px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
 /* The state of the console: a dot of its colour and the word for it, then what that means for a click. */
 #consoles small { margin-top: 6px; padding: 0 24px; font-size: 14px; font-weight: 600; }
@@ -33,12 +37,12 @@ button:hover:enabled, button:focus-visible { border-color: #0070d1; color: #0070
 #consoles small.lost::before { background: #d1343a; }
 #consoles em { margin: 18px 24px 0; padding: 9px 24px; border-radius: 999px; color: #fff; background: #0070d1; font-style: normal; font-weight: 600; }
 /* One console, the usual case: the picture beside the words, across the whole width. */
-#consoles button:only-child { grid-column: 1 / -1; grid-template: 1fr auto auto auto auto 1fr / minmax(220px, 36%) 1fr; padding: 0; }
-#consoles button:only-child img { grid-area: 1 / 1 / -1 / 2; height: 300px; margin: 0; }
-#consoles button:only-child b { grid-area: 2 / 2; font-size: 30px; }
-#consoles button:only-child small { grid-area: 3 / 2; font-size: 15px; }
-#consoles button:only-child span { grid-area: 4 / 2; font-size: 14px; }
-#consoles button:only-child em { grid-area: 5 / 2; }
+#consoles div:only-child .play { grid-template: 1fr auto auto auto auto 1fr / minmax(220px, 36%) 1fr; padding: 0; }
+#consoles div:only-child .play img { grid-area: 1 / 1 / -1 / 2; height: 300px; margin: 0; }
+#consoles div:only-child .play b { grid-area: 2 / 2; font-size: 30px; }
+#consoles div:only-child .play small { grid-area: 3 / 2; font-size: 15px; }
+#consoles div:only-child .play span { grid-area: 4 / 2; font-size: 14px; }
+#consoles div:only-child .play em { grid-area: 5 / 2; }
 
 /* signin.html: our own words above Sony's page. */
 #hint { margin: 0; padding: 10px 16px; color: #1f1f1f; font: 13px/1.5 system-ui, sans-serif; }

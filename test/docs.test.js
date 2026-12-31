@@ -27,9 +27,8 @@ test('nothing private is in the repo: pictures of the game, places on a computer
   let files;
   try { files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter((file) => statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()); }
   catch { t.skip('not a git checkout'); return; }
-  // The one photograph is of a console, from Wikimedia Commons, with its licence beside it (src/playstation/NOTICE).
-  assert.deepEqual(files.filter((file) => /\.(png|jpe?g|webp|gif|heic|mp4|mov|webm|raw|bin)$/i.test(file)).sort(), ['build/icon.png', 'src/playstation/ps5.webp']);
-  for (const file of files.filter((name) => !/\.(png|webp)$|^package-lock\.json$/.test(name))) {
+  assert.deepEqual(files.filter((file) => /\.(png|jpe?g|webp|gif|heic|mp4|mov|webm|raw|bin)$/i.test(file)), ['build/icon.png']);
+  for (const file of files.filter((name) => !/\.png$|^package-lock\.json$/.test(name))) {
     assert.equal(/\/Users\/\w+|\/home\/\w+|\w:\\Users|[\w.+-]+@[\w-]+\.[a-z]{2,}/i.exec(read(file))?.[0], undefined, file);
   }
 });
