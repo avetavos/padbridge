@@ -94,7 +94,7 @@ const COMMANDS = {
     when: 'ใช้ตอนเดินเท้า ว่ายน้ำ และร่มชูชีพ',
     groups: {
       เคลื่อนที่: [
-        cmd('FORWARD', 'เดินหน้า', [W], { hold: ['LS_UP'], move: true }), cmd('BACK', 'ถอยหลัง', [S], { hold: ['LS_DOWN'], move: true }),
+        cmd('FORWARD', 'เดินหน้า', [W], { hold: ['LS_UP'], move: true }), cmd('BACK', 'ถอยหลัง / งัดประตูรถ (ค้าง)', [S], { hold: ['LS_DOWN'], move: true, offer: { seen: 'pull', hold: ['RS_DOWN'] } }),
         cmd('LEFT', 'ซ้าย', [A], { hold: ['LS_LEFT'], move: true }), cmd('RIGHT', 'ขวา', [D], { hold: ['LS_RIGHT'], move: true }),
         cmd('SPRINT', 'วิ่ง', SHIFT, { hold: ['LS'] }),
         cmd('JUMP', 'กระโดด / ปีน / หลบ', ['Space'], { hold: ['A'] }),

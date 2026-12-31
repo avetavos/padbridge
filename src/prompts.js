@@ -142,6 +142,8 @@ function createMatcher() {
     const grey = new Uint8Array(width * height);
     for (let i = 0; i < grey.length; i++) grey[i] = rgba[4 * i + 1];
     const gray = (x, y) => grey[y * width + x];
+    // The stick in the ring of a lock, at the right angle: it pulses, 253 216 233 to 253 194 216.
+    const pink = (i) => rgba[i + 1] > 180 && rgba[i] > rgba[i + 2] && rgba[i + 2] > rgba[i + 1] && rgba[i] - rgba[i + 1] < 70;
     const tint = (i) => Math.abs(rgba[i] - rgba[i + 1]) + Math.abs(rgba[i + 2] - rgba[i + 1]);
     function sample(x, y) {
       const i = Math.floor(x), j = Math.floor(y);
@@ -327,7 +329,7 @@ function createMatcher() {
         const at = width * y + left, light = grey[at];
         // Between two pixels the outline of a grey button takes on so much of bright land that it is hardly darker.
         const washed = light - grey[at - 1] < 25 && light - grey[at - 2] < 25;
-        if (light < 50 || (washed && !(light < 130 && grey[at - 1] < 0.92 * light && grey[at - 4] > 1.6 * light)) || tint(4 * at) > 40) continue;
+        if (light < 50 || (washed && !(light < 130 && grey[at - 1] < 0.92 * light && grey[at - 4] > 1.6 * light)) || (tint(4 * at) > 40 && !pink(4 * at))) continue;
         // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
         const inside = grey[at + 1];
         const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * (washed ? 0.92 : inside < 130 && grey[k - 4] > inside ? 0.72 : 0.65);

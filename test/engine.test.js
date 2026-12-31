@@ -622,6 +622,27 @@ test('a stolen car starts with one key: S pulls the stick back while the game sh
   assert.deepEqual(world.using(), ['LT']);
   world.up('KeyS');
 });
+test('a locked car opens with one key: S pulls the stick back while the game shows it, and walks back after', async () => {
+  const { world, game } = await play();
+  const mouse = world.labels.R;
+  game.hotwire = true;
+  game.wait(1000);
+  assert.deepEqual([world.labels.RS_DOWN, world.labels.R], ['S', 'S']);
+  world.down('KeyS');
+  game.wait(100);
+  assert.ok(game.axes[3] > 0.9, 'all the way down');
+  assert.equal(Math.round(game.axes[1]), 0, 'and no step back');
+  game.hotwire = false;
+  game.wait(1000);
+  assert.deepEqual(game.axes.map(Math.round), [0, 0, 0, 0], 'held on, it neither tilts the camera nor walks');
+  world.up('KeyS');
+  game.wait(1000);
+  assert.equal(world.labels.R, mouse);
+  world.down('KeyS');
+  game.wait(100);
+  assert.ok(game.axes[1] > 0.9, 'walks back');
+  world.up('KeyS');
+});
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
   const notches = (n, deltaY, ms = 0) => { for (let i = 0; i < n; i++) { world.fire('wheel', { deltaY }); game.wait(ms); } };

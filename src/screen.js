@@ -330,8 +330,8 @@ function findRing(data) {
   const arc = (cx, cy) => around.filter(([dx, dy]) => {
     const at = (radius) => pixel(cx + radius * dx, cy + radius * dy);
     const i = at(31), green = data[i + 1];
-    // Muted purple, before it fills with pink, with a dark outline.
-    return green >= 55 && data[i] >= green + 6 && data[i + 2] >= green - 6 && green - Math.min(...[36, 37, 38].map((radius) => data[at(radius) + 1])) > 18;
+    // Muted purple, before it fills with pink near the right angle and with white elsewhere. With a dark outline.
+    return green >= 55 && data[i] >= green + (green > 225 ? -6 : 6) && data[i + 2] >= green - 6 && green - Math.min(...[36, 37, 38].map((radius) => data[at(radius) + 1])) > 18;
   }).length >= 6;
   if (!arc(51.5, 51.5) && !arc(47.5, 47.5)) return false;       // not quite in the middle, depending on the size
 

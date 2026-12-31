@@ -217,13 +217,13 @@ test('the weapon wheel: which place is chosen, and which have something in them'
 });
 
 /** The middle of a picture with the ring of a lock: a shaded track, and a marker with lettering on it. */
-function lock({ track = true, marker = true, ink = true, offset = 0 } = {}) {
+function lock({ track = true, marker = true, ink = true, offset = 0, filled = 0 } = {}) {
   const data = new Uint8ClampedArray(96 * 96 * 4);
   for (let y = 0; y < 96; y++) {
     for (let x = 0; x < 96; x++) {
       const radius = Math.hypot(x - 48, y - 48), dx = x - 48 - offset, dy = y - 48;
       let color = [28, 28, 28, 255];
-      if (track && radius >= 27 && radius <= 34) color = [138, 94, 150, 255];
+      if (track && radius >= 27 && radius <= 34) color = Math.atan2(y - 48, x - 48) / Math.PI < 2 * filled - 1 ? [252, 251, 253, 255] : [138, 94, 150, 255];
       if (marker && Math.hypot(dx, dy) <= 11) color = ink && Math.abs(dx) <= 2 && Math.abs(dy) <= 6 ? [20, 20, 20, 255] : [240, 219, 230, 255];
       data.set(color, (y * 96 + x) * 4);
     }
@@ -232,6 +232,7 @@ function lock({ track = true, marker = true, ink = true, offset = 0 } = {}) {
 }
 test('the ring of a lock has a track, a bright marker and dark lettering', () => {
   for (const offset of [0, 17, -17]) assert.equal(findRing(lock({ offset })), true, `pushed ${offset}`);
+  for (const filled of [0.3, 0.75, 1]) assert.equal(findRing(lock({ offset: 17, filled })), true, `white for ${filled}, as at the wrong angle`);
   for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), false, `no ${missing}`);
 });
 

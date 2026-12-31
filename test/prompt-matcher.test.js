@@ -15,14 +15,15 @@ const strokes = {
   Y: (x, y) => (y > 0 ? Math.abs(x) : Math.abs(Math.abs(x) + y * 0.73)) < 0.88,
   // Left of the middle, as in the help boxes of the tutorial.
   L: (x, y) => y < 3.85 && x > -2.3 && (x < -0.74 || (y > 2.3 && x < 2.85)),
+  R: (x, y) => Math.abs(x + 2) < 0.95 || (x > -2 && x < 2.2 && (y < -2.8 || Math.abs(y - 0.4) < 0.8)) || (x > 1.2 && x < 3 && y < 0.6) || (y > 0 && Math.abs(x - y * 0.5 - 0.6) < 1),
   I: (x) => Math.abs(x + 1.5) < 0.8,
   '=': (x, y) => [-3.4, -0.3, 3].some((line) => Math.abs(y - line) < 0.6),
   O: (x, y) => Math.abs(Math.hypot(x, y) - 3.2) < 0.9,
   '+': (x, y) => Math.abs(x) < 0.85 || Math.abs(y) < 0.85,
   ' ': () => false,
 };
-/** `blue`: how much more of it there is than of red and green. `ink`: how bright the letter is. `behind(u, v)`: what is behind someone. */
-function detect(symbols, size, light, blue = 0, ink = 0, behind = () => false) {
+/** `blue`: how much more of it there is than of red and green. `pink`: how much less green. `ink`: how bright the letter is. `behind(u, v)`: what is behind someone. */
+function detect(symbols, size, light, blue = 0, ink = 0, behind = () => false, pink = 0) {
   const width = 40, height = symbols.length * 40;
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -37,6 +38,7 @@ function detect(symbols, size, light, blue = 0, ink = 0, behind = () => false) {
       const i = 4 * (y * width + x);
       rgba.fill(light * bright / 4, i, i + 3);
       rgba[i + 2] += blue * bright / 4;
+      rgba[i + 1] -= pink * bright / 4;
       rgba[i + 3] = 255;
     }
   }
@@ -68,6 +70,11 @@ test('a button that is partly behind someone is drawn less bright there, and fou
       assert.deepEqual(detect('XAY', size, 250, 0, 45, behind).map((hit) => hit.button), ['X', 'A', 'Y'], `${side} of ${at}, ${size}`);
     }
     assert.deepEqual(detect('Y', size, 215, 28, 45, (u) => u > 2), [], 'a sign on the small map has a colour');
+  }
+});
+test('the stick in the ring of a lock is pink at the right angle, and is found all the same', () => {
+  for (const size of [18, 19, 20]) {
+    for (const pink of [0, 28, 58]) assert.deepEqual(detect('R', size, 253, pink && 22 - pink, 60, undefined, pink).map((hit) => hit.button), ['R'], `of ${size}, ${pink} less green`);
   }
 });
 test('a violet lamp with lines across it is not the menu button, which has no colour', () => {
