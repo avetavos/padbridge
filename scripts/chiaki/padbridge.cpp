@@ -198,7 +198,12 @@ int play(QCoreApplication &app, Settings *settings, const QString &duid)
 			default: return;
 		}
 		answer({{"error", error}});
-		_exit(1);
+		// Right after this chiaki-ng lets its session go, and deleting that takes the session on PSN away. It must be
+		// gone before the end: while it is there PSN makes no new one, and the same console again fails at once.
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [] {
+			QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+			_exit(1);
+		}, Qt::QueuedConnection);
 	});
 	// The session is there only once the way through PSN is: chiaki-ng's own "quit when it ends" comes too early for it.
 	QObject::connect(backend, &QmlBackend::sessionChanged, &app, [&app](StreamSession *session) {

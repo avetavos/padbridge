@@ -195,6 +195,9 @@ test('a try that failed leaves the light where it was, and offers the same conso
   assert.match(read('src/main.js'), /bridge\.start\(String\(name\), fresh === true\)/);
   assert.match(bridge, /start\(name, fresh = false\)/);
   assert.match(bridge, /child\.once\('exit', done\)/);
+  // A try that failed must take its session on PSN away before the program ends: while it is there, PSN makes no new
+  // one, and the same console again fails at once. chiaki-ng deletes it when it deletes its own session, so that comes first.
+  assert.match(read('scripts/chiaki/padbridge.cpp'), /answer\(\{\{"error", error\}\}\);[^}]*QCoreApplication::sendPostedEvents\(nullptr, QEvent::DeferredDelete\);\s*_exit\(1\);/);
 });
 
 test('every model of console has its picture, and the player says which one a console is', () => {
