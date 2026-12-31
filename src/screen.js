@@ -605,11 +605,12 @@ function createScan(parts, matcher) {
         marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, id: ids += 1, times: 2, missed: 0 }];
         seen.marks.push(hit);
       }
-      // New ones can be anywhere: look in one part of the picture after another, or in all if there is time.
+      // New ones can be anywhere but on the small map: look in one part of the picture after another, or in all if there is time.
+      const onMap = ({ x, y }) => seen.map && Math.abs(1.5 * x - seen.at.x - seen.at.w / 2) < seen.at.w / 2 && Math.abs(1.5 * y - 600 - seen.at.y - seen.at.h / 2) < seen.at.h / 2;
       for (let left = everywhere ? 4 : 1; left--;) {
         band = (band + 180) % 720;
         for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
-          if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, id: ids += 1, times: 1, missed: 0 });
+          if (fresh(hit, seen.marks) && fresh(hit, marks) && !onMap(hit)) marks.push({ ...hit, id: ids += 1, times: 1, missed: 0 });
         }
       }
       // A car without its key: the stick to pull back, in the middle of the screen.

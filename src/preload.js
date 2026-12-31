@@ -1853,7 +1853,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (isTester || !document.body) return;
     if (!statsBox) {
       statsBox = document.createElement('div');
-      statsBox.style.cssText = 'position:fixed;top:24vh;right:12px;z-index:2147483647;padding:4px 10px;border-radius:6px;' +
+      statsBox.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:4px 10px;border-radius:6px;' +
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
@@ -1861,7 +1861,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
-    // It is under the ammunition, the stars and the money. While playing it goes away again, unless the connection is poor.
+    // The top edge in the middle: money, stars and notices of the game are on the right. While playing it goes away again, unless the connection is poor.
     // The page of a menu can have a button there, and shows what it is.
     if (mode !== told) {
       const page = active && open && told !== null;

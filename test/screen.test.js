@@ -616,13 +616,13 @@ test('both triggers side by side over a B are weights to lift, and nothing else 
 
 test('a button on something in the world is found and followed, and forgotten when it is gone', () => {
   // A canvas that only remembers which part of the picture it holds, and a matcher that looks there.
-  let source, target = null, heading = 0, asked = [];
+  let source, target = null, heading = 0, street = null, asked = [];
   const saved = globalThis.OffscreenCanvas;
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { Object.assign(this, { width, height }); }
     getContext(kind) {
       if (kind !== '2d') return null;
-      return { clearRect() {}, canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
+      return { clearRect() {}, canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 640 && street ? street[i >> 2] ?? i % 97 : w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
     }
   };
   const matcher = () => (data, w, h, known = []) => {
@@ -703,7 +703,16 @@ test('a button on something in the world is found and followed, and forgotten wh
       assert.deepEqual(wheel(), [[button, x, y]], `${button} of the wheel, in the first picture that has it`);
       assert.deepEqual(wheel(), [[button, x, y]], 'and once');
     }
+    // No button of the game is on the small map. Its roads, lawns and icons can look like one.
     target = null;
+    until(3);
+    street = corner({ map: true });
+    target = { button: 'LEFT', x: 136, y: 664 };
+    const { map, marks: none } = until(9);
+    assert.deepEqual([map, none], [true, []], 'on the small map');
+    target.x = 300;
+    assert.equal(until(9).marks.length, 1, 'next to it');
+    street = target = null;
     until(3);
     target = { button: 'RB', x: 632, y: 690, pale: true };
     assert.deepEqual(until(3).marks, [], 'not what the player holds');
