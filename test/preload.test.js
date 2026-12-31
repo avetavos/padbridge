@@ -517,6 +517,38 @@ test('flying with the mouse, the stick stays where the hand takes it, and is let
   assert.deepEqual(stick(), [0, 0], 'from the middle again');
 });
 
+test('any key or click answers the page when it asks whether somebody is still there', () => {
+  const p = page();
+  const buttons = [];
+  let through = 0;
+  p.window.addEventListener('click', () => { through += 1; });
+  const button = () => ({ clicks: 0, click() { const before = through; p.input('click'); this.clicks += through - before; } });
+  const { querySelectorAll } = p.document;
+  p.document.querySelectorAll = (name) => (name === '[role="dialog"] button' ? buttons : querySelectorAll(name));
+  const pressed = () => p.poll(16)[0].buttons.some((b) => b.pressed);
+  p.capture();
+  p.look();
+  const [stay, leave] = [button(), button()];
+  buttons.push(stay);
+  p.down('Space');
+  assert.equal(stay.clicks, 1);
+  assert.equal(pressed(), false, 'the game does not get that key');
+  p.up('Space');
+  p.input('mousedown', { button: 0 });
+  assert.equal(stay.clicks, 2);
+  assert.equal(pressed(), false);
+  p.input('mouseup', { button: 0 });
+  buttons.push(leave);
+  p.down('Space');
+  assert.deepEqual([stay.clicks, leave.clicks], [2, 0], 'a question with a choice is for the player');
+  assert.equal(pressed(), true);
+  p.up('Space');
+  buttons.length = 0;
+  p.poll(500);
+  p.down('Space');
+  assert.equal(pressed(), true);
+});
+
 test('PC labels follow the situation, rebinds and capture', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = page();

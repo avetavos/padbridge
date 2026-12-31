@@ -1112,6 +1112,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const listen = (type, fn) => window.addEventListener(type, fn, { capture: true, passive: false });
   const isTyping = (el) => el instanceof HTMLElement &&
     (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  /**
+   * After ten minutes without a key the page asks whether somebody is still there, and ends the stream
+   * without an answer. That is a dialog with one button, which any key or click of the player presses.
+   */
+  function stillHere() {
+    const buttons = document.querySelectorAll('[role="dialog"] button');
+    if (isTester || buttons.length !== 1) return false;
+    buttons[0].click();
+    return true;
+  }
   // While the settings page waits for a new key, keep our hands off.
   const paused = () => isTester && document.documentElement.dataset.rebinding === '1';
   /** The labels over the game move with the keys. `notch`: one that does not tell when it is let go. */
@@ -1278,6 +1288,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // The tester lights up keys even before capture starts, without blocking the page.
     if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) press(e.code, caps);
     if (!active || e.metaKey) return;
+    if (!e.repeat && stillHere()) { swallow(e); return; }
     if (calibration || measuring) {
       swallow(e);
       if (e.repeat) return;
@@ -1337,6 +1348,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     swallow(e);
+    if (stillHere()) return;
     const action = shortcuts.get(code);
     if (calibration || measuring) return;
     if (action === 'TOGGLE') { document.exitPointerLock(); return; }
@@ -1377,9 +1389,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!shortcuts.has(code)) press(code, TAP_MS);
     report(code);
   });
+  // A click that the page makes itself is not one of the mouse.
   for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu',
     'pointermove', 'pointerdown', 'pointerup']) {
-    listen(type, (e) => { if (active) swallow(e); });
+    listen(type, (e) => { if (active && e.isTrusted) swallow(e); });
   }
 
   // ── On-page status (play window only; the settings page has its own UI) ──

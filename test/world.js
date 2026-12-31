@@ -29,7 +29,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
     querySelectorAll: () => [], appendChild(child) { child.parentNode = this; },
   });
   const document = {
-    body: element(), documentElement: element(), fullscreenElement: null, pointerLockElement: null, addEventListener: on, createElement: element,
+    body: element(), documentElement: element(), fullscreenElement: null, pointerLockElement: null, addEventListener: on, createElement: element, querySelectorAll: () => [],
     exitPointerLock() { this.pointerLockElement = null; fire('pointerlockchange'); },
   };
   document.body.requestPointerLock = async () => { document.pointerLockElement = document.body; fire('pointerlockchange'); };
