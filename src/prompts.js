@@ -132,6 +132,8 @@ function createMatcher() {
       button, n, inside, across: reach('x'), along: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
       least: Float32Array.from(points, ({ want }) => 0.72 * want / base), most: Float32Array.from(points, ({ want }) => (want ? 1.35 * want : 0.45 * Math.max(base, 0.6)) / base),
       up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
+      // Every letter on a disc is somewhat like a stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
+      slack: /^(RY|LY|RS_DOWN|LS_DOWN|LS_UP)$/.test(button) ? 0.03 : 0.1,
       arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), lit: points.filter(({ want }) => want === 1), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
     };
   });
@@ -238,15 +240,13 @@ function createMatcher() {
      */
     function shape(left, top, light, washed) {
       for (const drawing of shapes) {
-        const { button, n, across, along, xs, ys, least, most, up, arrow, lit, x, y, size, wide } = drawing;
+        const { button, n, across, along, xs, ys, least, most, up, arrow, lit, x, y, size, wide, slack } = drawing;
         if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
         const at = top * width + left;
         // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
         const pale = light < 130 && grey[at - 4] > light;
         // A road on the map is twice as bright as the button, and would count for more than the drawing itself.
         const cap = pale && !arrow ? light * 1.1 : 255;
-        // Every letter on a disc is somewhat like the right stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
-        const slack = button === 'RY' || button === 'LY' || button === 'RS_DOWN' ? 0.03 : 0.1;
         if (drawing.width !== width) Object.assign(drawing, { width, offsets: Int32Array.from(xs, (x, i) => Math.round(ys[i] * 1.06) * width + Math.round(x * 1.06)) });
         const { offsets } = drawing;
         let wrong = 0, i = 0;
@@ -329,6 +329,7 @@ function createMatcher() {
         const at = width * y + left, light = grey[at];
         // Between two pixels the outline of a grey button takes on so much of bright land that it is hardly darker.
         const washed = light - grey[at - 1] < 25 && light - grey[at - 2] < 25;
+        if (rgba[4 * at + 3] === 1) continue;                 // the graphics card has ruled it out, see `sieve`
         if (light < 50 || (washed && !(light < 130 && grey[at - 1] < 0.92 * light && grey[at - 4] > 1.6 * light)) || (tint(4 * at) > 40 && !pink(4 * at))) continue;
         // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
         const inside = grey[at + 1];
@@ -382,6 +383,25 @@ function createMatcher() {
     }
     return matches.map(({ score, ...match }) => ({ ...match, dim: greyed(match), ...hold(match) }));
   }
+  /**
+   * For the graphics card, which asks the first questions of `matchPrompts` at every pixel at once: the points of the
+   * drawings, `across` and `down` from the left edge with the least and the most light there,
+   * the same with what `closer` wants of them, and those around a disc.
+   * It may let through too much, but never too little: whatever is left is looked at here as if nothing had been.
+   */
+  const long = Math.max(...shapes.map(({ n }) => n)), points = new Float32Array(4 * long * shapes.length), fits = points.slice(), discs = new Float32Array(4 * 32 * 9);
+  shapes.forEach(({ n, xs, ys, least, most, up }, row) => {
+    for (let i = 0; i < n; i++) fits.set([xs[i], ys[i], up.want[i] / up.spread, 0], 4 * (row * long + i));
+    for (let i = 0; i < n; i++) points.set([Math.round(xs[i] * 1.06), Math.round(ys[i] * 1.06), least[i], most[i]], 4 * (row * long + i));
+  });
+  for (let size = 15; size <= 23; size++) {
+    const x = size / 2 - 1;
+    ring.forEach(([dx, dy], i) => {
+      const at = (far) => [Math.round(x + dx * size * far), Math.round(dy * size * far)];
+      discs.set([...at(0.39), ...at(0.56), ...at(0.5), 0, 0], 4 * ((size - 15) * 32 + 2 * i));
+    });
+  }
+  matchPrompts.sieve = { points, fits, long, discs, shapes: shapes.flatMap(({ n, slack, arrow }) => [n, slack, arrow ? 1 : 0]) };
   return matchPrompts;
 }
 
