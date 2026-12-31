@@ -1210,7 +1210,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const choose = (next) => { correct(next, null); byHand = true; sure = false; why = 'initial'; };
   function runAppAction(action) {
     if (action === 'PLACE') {
-      if (ring.on) { setRing(false); ring.refused = true; flash('กลับไปใช้เมาส์หมุนกล้อง'); }
+      // An edition of GTA VI with a number of its own would be left with the keys of the Xbox for good.
+      if (guest) { adopted = guest; guest = null; takeFront(true, performance.now()); }
+      else if (ring.on) { setRing(false); ring.refused = true; flash('กลับไปใช้เมาส์หมุนกล้อง'); }
       else choose(place === 'foot' ? 'drive' : 'foot');
     }
     if (action === 'FLY') choose(place === 'fly' ? 'foot' : 'fly');
@@ -1747,6 +1749,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
    * Home takes the focus away from the game, so this switches the keys without a look at the picture.
    */
   let frontAt = -Infinity;
+  // What an Xbox Series console calls GTA VI in "titleinfo" (read on 31 Dec 2026).
+  const GAME_TITLE = '7952987a';
+  let guest = null, adopted = null;       // another game in front, and one the player said is GTA VI after all
   function heard(message) {
     if (typeof message !== 'string' || !message.includes('/titleinfo')) return;
     let title;
@@ -1756,10 +1761,18 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // Resuming from Home can send both at once, with the wrong one last. Nobody comes and goes that fast.
     if (title.focused) frontAt = now;
     else if (now - frontAt < 100) return;
-    if (title.focused === !outside) return;
+    // The sets of keys are for GTA VI. Another game gets those of the Xbox, which have every button of a controller.
+    const id = title.focused && typeof title.titleid === 'string' ? title.titleid.toLowerCase() : '';
+    const came = id && id !== GAME_TITLE && id !== adopted ? id : null;
+    if (active && came && came !== guest) flash(`เกมอื่น: ชุดปุ่ม Xbox${keyLabel('PLACE') ? `  ถ้านี่คือ GTA VI กด ${keyLabel('PLACE')}` : ''}`);
+    guest = came;
+    takeFront(title.focused && !guest, now);
+  }
+  function takeFront(front, now) {
+    if (front === !outside) return;
     sight.mapAt = sight.mapFrom = now;
-    change(place, null, !title.focused);
-    if (active) flash(`ชุดปุ่ม: ${assets.commands[layers()[0]].name}`);
+    change(place, null, !front);
+    if (active && !guest) flash(`ชุดปุ่ม: ${assets.commands[layers()[0]].name}`);
   }
 
   /** When the connection breaks off, the site often just leaves the picture black. Say what to do. */
