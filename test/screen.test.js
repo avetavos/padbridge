@@ -14,7 +14,7 @@ const MAP = { ...NOTHING, map: true };
 function randomizer(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 
 /** A noisy corner of a picture, with the game's small map drawn on it if asked. */
-function corner({ map, clock, card, sign, district, turn, air, lit, route, mark, icons = 1, x = 32, y = 284, size = 1, noise = 30, night = false } = {}) {
+function corner({ map, clock, card, sign, district, turn, air, lit, route, mark, dots, icons = 1, x = 32, y = 284, size = 1, noise = 30, night = false } = {}) {
   const W = 640, H = 480, grey = new Uint8Array(W * H);
   const random = randomizer(3);
   for (let i = 0; i < grey.length; i++) grey[i] = (night ? 25 : 90) + random() * noise;
@@ -48,6 +48,7 @@ function corner({ map, clock, card, sign, district, turn, air, lit, route, mark,
     // Up to three lines of text, or something else that is lit, right in the middle.
     const lines = sign ? [[-100, 180]] : { 1: [[-79, 180]], 2: [[-107, 180], [-79, 40]], 3: [[-135, 90], [-107, 180], [-79, 40]] }[card];
     for (const [at, wide] of lines) text(x + (151 - wide / 2) * size, up + at * size, wide * size, 19 * size);
+    if (dots) for (const at of [95, 101]) fill(x + at * size, up - 112 * size, 4 * size, 4 * size, () => 160);       // of an Ü
     fill(x, up - 48 * size, w, 39 * size, (i) => 68 - (i - x) * 0.06);
     // The two icons under the name, lit as on a boat or in a plane: a ring with something in it.
     if (lit) {
@@ -81,6 +82,7 @@ test('the map, its clock, the vehicle card and the scale of an aircraft are foun
       assert.deepEqual(look({ night, map: true, clock: true }, known), { ...MAP, clock: true });
       for (const card of [1, 2, 3]) assert.deepEqual(look({ night, map: true, card }, known), { ...MAP, card: true, panel: true }, `${card} lines`);
       assert.deepEqual(look({ night, map: true, card: 2, clock: true, lit: true }, known), { ...MAP, card: true, panel: true, clock: true }, 'its icons lit, as on a boat');
+      assert.deepEqual(look({ night, map: true, card: 2, dots: true }, known), { ...MAP, card: true, panel: true }, 'the dots of a name with an Ü');
       assert.deepEqual(look({ night, map: true, sign: true }, known), { ...MAP, panel: true }, 'a lit window at night');
       assert.deepEqual(look({ night, map: true, air: true }, known), { ...MAP, air: true });
       assert.deepEqual(look({ night, map: true, district: true }, known), MAP, 'the name of a district');

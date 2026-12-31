@@ -182,8 +182,10 @@ function findHud(grey, known) {
     panel = true;
     const part = (from, to) => rows.slice(Math.round(from * unit), Math.round(to * unit));
     const empty = (...at) => part(...at).filter((n) => n > 1).length < 2;
+    // Over the first line only the dots of a letter such as Ü, 8 lit pixels in a row (1080p). A line of text has 39 or more.
+    const over = part(5, 12).every((n) => n <= 12 * unit);
     const line = (...at) => part(...at).every((n) => n > 0);
-    if (line(43, 58) && empty(61, 70) && empty(33, 40) && empty(5, 12) && (line(15, 30) || empty(15, 30))) card = true;
+    if (line(43, 58) && empty(61, 70) && empty(33, 40) && over && (line(15, 30) || empty(15, 30))) card = true;
   }
   // In the air a scale of short level lines runs down the middle of the map, 16 apart. It moves as the
   // nose goes up and down, and the player's arrow hides part of it.
