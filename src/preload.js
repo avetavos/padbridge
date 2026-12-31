@@ -437,16 +437,34 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     pull: () => now - sight.pullAt < 500,
   }[scene]?.() ?? (open === scene && !pinned));
 
+  /** On the way to the map a stray key would choose something else in the menu, which has Load Game in it. */
+  const alone = () => !isTester && !!macros[0]?.command.alone;
+  /**
+   * While we hold the weapon wheel or the radio open, the game takes most buttons for a choice in there. Those
+   * wait until it is gone. Moving goes on, and so do the triggers, except where they go through the guns.
+   */
+  function holdsOpen() {
+    const [macro] = macros, on = wheel ? ['LB'] : macro?.steps[macro.at ?? 0]?.[0];
+    return on?.find((id) => /^(LB|UP|DOWN|LEFT|RIGHT)$/.test(id));
+  }
+  function mustWait(command) {
+    const button = holdsOpen();
+    if (!button) return false;
+    if (command.slot !== undefined || command.turn) return !wheel;
+    if (command.steps) return !!wheel;                         // they take turns by themselves
+    return (command.hold ?? command.tap ?? []).some((id) => !/^[LR]S/.test(id) && (button === 'LB' || !/^[LR]T$/.test(id)));
+  }
+
   // ── State -> gamepad ──
   const pending = () => !!(taps.length || macros.length || steps.length || waiting.length || wheel);
   function activeButtons(now) {
-    if (waiting.length && !closing(now)) {
+    if (waiting.length && !closing(now) && !holdsOpen()) {
       for (const code of waiting.splice(0)) press(code, down.has(code) ? 0 : TAP_MS);
     }
     const cacheable = !pending();
     if (cacheable && cached) return cached;
     const on = new Set();
-    for (const { command } of held.values()) for (const button of command.hold ?? []) on.add(button);
+    if (!alone()) for (const { command } of held.values()) for (const button of command.hold ?? []) on.add(button);
     if (taps.length) {
       taps = taps.filter(({ until }) => now < until);
       for (const { buttons } of taps) for (const button of buttons) on.add(button);
@@ -1010,6 +1028,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     pressed = on;
     squeezeTriggers(on, now);
+    const only = alone();
     const pad = Object.create(Gamepad.prototype);
     function field(key, value) {
       Object.defineProperty(pad, key, { value, enumerable: true });
@@ -1022,9 +1041,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const left = moveStick(now, on, role);
     if (left[0] && !left[1]) left[1] = BESIDE;
     else if (left[1] && !left[0]) left[0] = BESIDE;
-    field('axes', [...left, ...right]);
+    field('axes', only ? [0, 0, 0, 0] : [...left, ...right]);
     field('buttons', BUTTONS.map((id) => {
-      const value = squeeze[id] ?? +on.has(id);
+      const value = (only ? null : squeeze[id]) ?? +on.has(id);
       return { pressed: value > 0, touched: value > 0, value };
     }));
     field('vibrationActuator', vibrationActuator);
@@ -1125,6 +1144,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!active || (late && now - escaped < 150)) return;
     escaped = now;
     if (calibration || measuring) { stopCalibration(); return; }
+    if (alone()) return;
     // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
     const leaves = open && !outside && exit?.ring;
     const wait = open ? startClosing(now, 'B') : 0;
@@ -1229,6 +1249,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** A key, button or wheel notch went down. `ms`: it does not tell when it is let go. */
   function press(code, ms = 0) {
     const now = performance.now();
+    if (alone()) return;
     if (ROTATE[code] && holdingStick()) {
       rotateStick(now);
       radial.rotation = ROTATE[code];
@@ -1241,7 +1262,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (endsRing(command)) setRing(false);
     let wait = 0;
     if (open && closes(command)) wait = startClosing(now, closes(command));
-    else if (closing(now)) { waiting.push(code); return; }
+    else if (closing(now) || mustWait(command)) { waiting.push(code); return; }
     if (command.stick && !holdingStick()) {
       radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
       flash('ค้างปุ่มนี้ไว้ ใช้เมาส์ชี้มุม หรือกด ← → หมุน แล้วใช้ล้อเมาส์ปรับละเอียด คลิกค้างเพื่อเพิ่มแรงไกทีละนิด');
@@ -1262,7 +1283,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // A page that scrolls with the right stick has a list beside it, which the arrows move.
     const scrolls = ms && open === 'menu' && /^(UP|DOWN)$/.test(does.hold?.[0]) && now - sight.scrollAt < 500;
     const hold = first ? [first] : scrolls ? [`RS_${does.hold[0]}`] : does.hold;
-    if (does.steps) { if (macros.length < 2) macros.push({ steps: does.steps, command }); }
+    if (does.steps) {
+      if (macros.length < 2) macros.push({ steps: does.steps, command });
+      if (alone()) { taps = []; steps = []; mouse.dx = mouse.dy = 0; }
+    }
     else if (does.slot !== undefined || does.turn) useWheel(does);
     else if (does.tap) taps.push({ command, buttons: does.tap, until: now + TAP_MS });
     else if (!ms) setHeld(code, hold === command.hold ? command : { ...command, hold }, now + wait);
@@ -1353,7 +1377,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!active || measuring || !(e.movementX || e.movementY)) return;
     if (e.type === 'pointerrawupdate') rawMouse = true;
     else if (rawMouse) return;
-    if (closing(performance.now())) return;
+    if (closing(performance.now()) || alone()) return;
     moves += 1;
     const role = currentRole();
     const choosing = role === 'steps';
