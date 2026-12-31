@@ -317,7 +317,8 @@ function findSlot(grey) {
     if (Math.min(side(48, 0), side(-48, 0), side(0, 32), side(0, -32)) > 205) slot = n;
     let edges = 0;
     for (let y = cy - 25; y < cy + 13; y++) for (let x = cx - 39; x < cx + 39; x++) if (Math.abs(grey[y * W + x + 1] - grey[y * W + x]) > 20) edges += 1;
-    if (edges > 38 * 78 * 0.02) filled |= 1 << n;
+    // A knife has 1.6%, an empty place none.
+    if (edges > 38 * 78 * 0.01) filled |= 1 << n;
   });
   return { slot, filled };
 }
@@ -466,9 +467,9 @@ function createScan(parts, matcher) {
         return false;
       }
       bool drawn(float light) {
-        bool pale = light < 130.0 && grey(-4, 0) > light;
         for (int row = 0; row < ${many}; row++) {
           vec3 one = shapes[row];
+          bool pale = light < 130.0 ? grey(-4, 0) > light : one.z > 1.5 && light > 200.0 && grey(-4, 0) > 0.41 * light - 0.01;
           float wrong = 0.0;
           bool like = true;
           for (int i = 0; i < int(one.x); i++) {
@@ -512,7 +513,7 @@ function createScan(parts, matcher) {
         if (here.x < 4) return true;
         vec3 c = floor(texelFetch(small, here, 0).rgb * 255.0 + 0.5);
         float light = c.g, before = grey(-1, 0), inside = grey(1, 0);
-        bool washed = light - before < 25.0 && light - grey(-2, 0) < 25.0;
+        bool washed = light - before < 25.0 && light - grey(-2, 0) < 25.0 && !(inside > 199.0 && light < 0.6 * inside + 0.01 && before < 0.92 * light + 0.01);
         if (light < 50.0 || (washed && !(light < 130.0 && before < 0.92 * light + 0.01 && grey(-4, 0) > 1.6 * light - 0.01))) return false;
         bool pink = c.g > 180.0 && c.r > c.b && c.b > c.g && c.r - c.g < 70.0;
         if (abs(c.r - c.g) + abs(c.b - c.g) > 40.0 && !pink) return false;
@@ -562,7 +563,9 @@ function createScan(parts, matcher) {
   /** The graphics card makes the picture small before it is fetched, all at once: that takes a third of the time. */
   function byCard(sieve) {
     const gl = typeof OffscreenCanvas === 'function' && new OffscreenCanvas(1280, 1232).getContext('webgl2', { antialias: false, depth: false });
-    if (!gl) return null;
+    // Without a card the processor can play one. `failIfMajorPerformanceCaveat` let SwiftShader through on Windows, so it goes by name.
+    const name = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    if (!gl || /SwiftShader|llvmpipe|softpipe|Basic Render/i.test(name ? gl.getParameter(name.UNMASKED_RENDERER_WEBGL) : '')) return null;
     const build = (fragment) => {
       const made = gl.createProgram();
       for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
@@ -591,10 +594,7 @@ function createScan(parts, matcher) {
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
     const [part, pixel, steps] = ['part', 'pixel', 'steps'].map((name) => gl.getUniformLocation(program, name));
-    // Only where it was measured to be faster. An Intel chip takes longer over the questions than JavaScript does,
-    // and on a GTX 1050 they hold up the main reader while a game is streamed: 28 ms a picture instead of 21.
-    const name = gl.getExtension('WEBGL_debug_renderer_info');
-    const sift = sieve && name && /Apple/.test(gl.getParameter(name.UNMASKED_RENDERER_WEBGL)) && byRules(gl, build, sieve);
+    const sift = sieve && byRules(gl, build, sieve);
     const sheet = new Uint8Array(1280 * 1232 * 4);
     const everything = [{ from: [0, 0, 1920, 1080], to: [0, 0, 1280, 720] }, ...parts.map(({ to: [x, y, w, h], ...more }) => ({ ...more, to: [x, y + 720, w, h] }))];
     let u, v;

@@ -134,7 +134,7 @@ function createMatcher() {
       up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
       // Every letter on a disc is somewhat like a stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
       slack: /^(RY|LY|RS_DOWN|LS_DOWN|LS_UP)$/.test(button) ? 0.03 : 0.1,
-      arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), lit: points.filter(({ want }) => want === 1), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
+      arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), bright: button === 'LR', lit: points.filter(({ want }) => want === 1), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
     };
   });
 
@@ -244,7 +244,8 @@ function createMatcher() {
         if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
         const at = top * width + left;
         // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
-        const pale = light < 130 && grey[at - 4] > light;
+        // So does that of the arrow to both sides, when what is behind is brighter than its grey arms: FILTER in the camera of the phone.
+        const pale = light < 130 ? grey[at - 4] > light : drawing.bright && light > 200 && grey[at - 4] > 0.41 * light;
         // A road on the map is twice as bright as the button, and would count for more than the drawing itself.
         const cap = pale && !arrow ? light * 1.1 : 255;
         if (drawing.width !== width) Object.assign(drawing, { width, offsets: Int32Array.from(xs, (x, i) => Math.round(ys[i] * 1.06) * width + Math.round(x * 1.06)) });
@@ -277,9 +278,11 @@ function createMatcher() {
         // An arrow on something brighter, with its outline missing on some sides, fits to 0.65 at least. What is inside of
         // the outline then comes to 0.995, and things that are not an arrow to 0.973.
         // On bright land it is 0.98 at least, and in the m of a large "am" 0.87.
+        // The leg of a 4 in the money, on a wall as grey as the other arms, comes to 0.78 with 0.952 inside.
+        // The arrow to both sides comes to 0.798 there.
         // Of a grey stick on a road of the map it is 0.70 at least, and of things in the scene 0.51 at most.
         const inner = pale && (arrow || stick) && score > 0.6 ? filling(drawing, left + dx, top + dy, scale) : 0;
-        if (score < (inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.982 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
+        if (score < (pale && light > 200 ? 0.76 : inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.982 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (arrow && inner < 0.965 ? 0.8 : 0.74) : 0.77)) || tint(middle) > 40) continue;
         // The lit arm is white: 7 more blue than red at most in the stream. The dot of a place on the map: 26.
         const blue = ({ x: px, y: py }) => { const k = 4 * (Math.round(top + dy + py * scale) * width + Math.round(left + dx + px * scale)); return rgba[k + 2] - rgba[k]; };
         if (arrow && lit.reduce((sum, point) => sum + blue(point), 0) > 16 * lit.length) continue;
@@ -334,7 +337,8 @@ function createMatcher() {
       for (let left = 2; left < width - 15; left++) {
         const at = width * y + left, light = grey[at];
         // Between two pixels the outline of a grey button takes on so much of bright land that it is hardly darker.
-        const washed = light - grey[at - 1] < 25 && light - grey[at - 2] < 25;
+        // And the left edge of a trigger, half of it outline, is hardly brighter than the outline: what is right of it tells.
+        const washed = light - grey[at - 1] < 25 && light - grey[at - 2] < 25 && !(grey[at + 1] > 200 && light < 0.6 * grey[at + 1] && grey[at - 1] < 0.92 * light);
         if (rgba[4 * at + 3] === 1) continue;                 // the graphics card has ruled it out, see `sieve`
         if (light < 50 || (washed && !(light < 130 && grey[at - 1] < 0.92 * light && grey[at - 4] > 1.6 * light)) || (tint(4 * at) > 40 && !pink(4 * at))) continue;
         // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
@@ -407,7 +411,7 @@ function createMatcher() {
       discs.set([...at(0.39), ...at(0.56), ...at(0.5), 0, 0], 4 * ((size - 15) * 32 + 2 * i));
     });
   }
-  matchPrompts.sieve = { points, fits, long, discs, shapes: shapes.flatMap(({ n, slack, arrow }) => [n, slack, arrow ? 1 : 0]) };
+  matchPrompts.sieve = { points, fits, long, discs, shapes: shapes.flatMap(({ n, slack, arrow, bright }) => [n, slack, bright ? 2 : arrow ? 1 : 0]) };
   return matchPrompts;
 }
 

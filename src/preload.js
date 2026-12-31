@@ -21,7 +21,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const LEAVE_MS = 2000;          // at most this long Escape holds the B of a shop; the ring takes 0.8 s to fill
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
-  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'workout', 'studio'];      // keys laid over those of a place
+  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'camera', 'workout', 'studio'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
   // It was 300: a camera that goes on after the hand has stopped makes players sick.
@@ -108,7 +108,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (inStudio(now)) return ['studio', 'menu'];
     if (open && open !== 'phone') return [open];
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
-    return [opener?.command.opens, open, lifting(now) ? 'workout' : (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
+    const zooms = now - sight.zoomAt < 500;
+    // Of all there is on the phone, only its camera zooms.
+    return [opener?.command.opens, open === 'phone' && zooms && 'camera', open, lifting(now) ? 'workout' : (aiming() || zooms) && 'scope', place].filter(Boolean);
   }
   /** A list that lies over the map. */
   const overList = () => open === 'menu' && sight.overMap;
@@ -257,7 +259,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     exit = seen.hits?.find(({ button, x, y }) => button === 'B' && Math.abs(x - 1244) < 6 && Math.abs(y - 691) < 6);
     // RERACK is where menus have their way out, and so is the EXIT of a lift, and CAMERA with the markers, which show while a key is held.
     if (lifting(now) || working(now) || (!exit && holding(({ opens }) => opens && opens !== 'phone'))) seen.ui = null;
-    if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
+    if (seen.slot !== undefined && seen.slot !== null) {
+      sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now;
+      // While the wheel fades, the place that was lit before the choice still is.
+      if (now - choseAt > 500) lastSlot = seen.slot;
+    }
     else if (seen.filled === 0) sight.blurAt = now;
 
     // Menus, the map and the phone all show a way out, in the same spot. While its button is down it is small and
@@ -516,13 +522,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function turnWheel(now) {
     // The wheel is there 450 ms after the press at the soonest. A bright door can look like a slot before that.
     const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 400 ? sight.slot : null;
-    if (wheel.turns && (seen !== null || now - wheel.from > 450)) {
+    // Until it is known which places are empty, wait for them to show: pointing at an empty one changes nothing.
+    if (wheel.turns && (seen !== null || now - wheel.from > (sight.filled === undefined ? 1000 : 450))) {
       // Go on from the weapon in hand, past places with nothing in them.
       wheel.target ??= seen ?? wheel.guess;
       for (const way = Math.sign(wheel.turns); wheel.turns; wheel.turns -= way) {
         for (let i = 0; i < 8; i++) {
           wheel.target = (wheel.target + way + 8) % 8;
-          if (sight.filled === undefined || sight.filled & (1 << wheel.target)) break;
+          // Bare hands and the binoculars have keys of their own: a notch in a fight must not leave the player without a weapon.
+          if (wheel.target !== 2 && wheel.target !== 3 && (sight.filled === undefined || sight.filled & (1 << wheel.target))) break;
         }
       }
       wheel.pushed = now;
@@ -533,10 +541,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const blurred = now - sight.blurAt < 100 && now - wheel.from > 400 && now - wheel.pushed > 140;
     if (settled && wheel.pushed && (seen === wheel.target || blurred || now - wheel.pushed > 450)) {
       lastSlot = wheel.target;
+      choseAt = now;
       wheel = null;
     }
   }
   let lastSlot = 2;               // empty hands
+  let choseAt = -Infinity;
   /** `slot` picks one, `turn` goes on by one from the weapon in hand. */
   function useWheel({ slot = null, turn = 0 }) {
     const now = performance.now();
@@ -1504,16 +1514,17 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     const labelsOf = (from) => {
-      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {}, chord = {};
+      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), thrown = new Set(), long = {}, chord = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       // A `spare` key does what others are for: to hold it opens what Q or Alt does, by the hand that is there. So it
       // comes last, and is on a label for what is left: to press it, unless that has a key as well, like G to detonate.
-      for (const [code, [layer, command]] of [...keys].sort(([, [, a]], [, [, b]]) => !!a.spare - !!b.spare)) {
+      // While aiming, the keys that are for something else then come first: G throws, by holding the button that is cover.
+      for (const [code, [layer, command]] of [...keys].sort(([, [, a]], [, [, b]]) => !!a.spare - !!b.spare || (from.includes('scope') && !!b.aim - !!a.aim))) {
         const name = pictureOf(code);
         // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
         // does it in a scene. Other offers are on buttons that have a key of their own.
         const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer
-          : from.includes('scope') && command.aim ? { hold: command.aim.tap } : command;          // another command while aiming
+          : from.includes('scope') && command.aim ? { hold: command.aim.tap ?? command.aim.steps[0][0], long: !!command.aim.steps } : command;          // another command while aiming
         if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
@@ -1524,13 +1535,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           if (button.startsWith('LS_') && name.length > 1) { long[button] ??= name; continue; }
           // The pages of the phone each have something else first, where A and B are always the same. What a held
           // key opens has a key for each of its buttons.
-          if (command.first && ['phone', 'radio', 'markers', 'partner'].includes(from[0])) continue;
+          if (command.first && ['phone', 'camera', 'radio', 'markers', 'partner'].includes(from[0])) continue;
           const mark = command.first ? 'first' : button;
           if ((owner[mark] ??= layer) !== layer) continue;
           if (command.spare) tap[mark] ??= name;
-          if (into[mark]) continue;
+          // To press it is still what it is otherwise: cover.
+          if (into[mark]) { if (thrown.has(mark)) tap[mark] ??= name; continue; }
           into[mark] = name;
-          if (into === hold && !command.least && !command.spare) both.add(mark);
+          if (does.long) thrown.add(mark);
+          else if (into === hold && !command.least && !command.spare) both.add(mark);
         }
       }
       // The game does not always tell which of the two it wants. Without `least` the key to hold does both.

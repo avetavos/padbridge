@@ -238,6 +238,25 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
+test('the leg of a 4 in the money is not an arrow, whatever is behind it', () => {
+  // As the game writes it, in white with a dark outline. On a wall as grey as the arms that are not lit, the leg is like the one that is.
+  const four = (x, y) => y >= 0 && y < 14 && x >= 0 && x < 10 && !(x >= 4 && x < 5 && y < 6) && (y < 8.5 || x >= 5);
+  const W = 100, H = 60, found = [];
+  for (let behind = 40; behind <= 140; behind += 5) for (const part of [0, 0.25, 0.5, 0.75]) {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    const at = (u, v) => {
+      const on = (a, b) => four(a - 40, b - 20) || four(a - 51, b - 20);
+      return on(u, v) ? 250 : [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => on(u + a, v + b))) ? 20 : behind;
+    };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const light = [0.25, 0.75].flatMap((u) => [0.25, 0.75].map((v) => at(x + u + part, y + v + part))).reduce((a, b) => a + b) / 4;
+      rgba.fill(light, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    for (const { button } of matchPrompts(rgba, W, H)) found.push(`${button} on ${behind}, ${part}`);
+  }
+  assert.deepEqual(found, []);
+});
+
 test('a white dot between the houses of the map is not an arrow: buttons have no colour', () => {
   const W = 100, H = 60;
   const picture = (dot, house, path) => {
@@ -509,6 +528,22 @@ test('the arrow that opens the list is found on bright land of the map, where it
     // The same in the browns of a shaded wall with white squares.
     for (let i = 0; i < rgba.length; i += 4) { rgba[i] += 15; rgba[i + 2] -= 15; }
     assert.deepEqual(matchPrompts(rgba, W, H), [], `${down}, brown`);
+  }
+});
+
+test('the arrow to both sides is found on sand, as beside FILTER in the camera of the phone', () => {
+  const W = 80, H = 60, part = [1, 3, 5, 7, 9, 11].map((n) => n / 12);
+  // In 1080p: a cross of 28 with arms of 8, an outline of 1.5, and the arms at the sides lit.
+  const arm = (x, y, r = 0) => (Math.abs(x) < 14 + r && Math.abs(y) < 4 + r) || (Math.abs(y) < 14 + r && Math.abs(x) < 4 + r);
+  const ink = (x, y) => (arm(x, y) ? (Math.abs(x) > 4 ? 252 : 101) : arm(x, y, 1.5) ? 3 : undefined);
+  for (const behind of [150, 170, 190]) for (const across of [-0.5, -0.25, 0, 0.25, 0.5, 0.75]) {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const u of part) for (const v of part) sum += ink((x - 40 + u) * 1.5 + across, (y - 30 + v) * 1.5) ?? behind;
+      rgba.fill(sum / 36, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, W, H).map(({ button }) => button), ['LR'], `on ${behind}, ${across}`);
   }
 });
 

@@ -199,7 +199,7 @@ test('BACK, EXIT, CLOSE MENU and the NO of a question tell that something is ope
 
 test('the weapon wheel: which place is chosen, and which have something in them', () => {
   const W = 400, centres = [[200, 37], [315, 92], [345, 173], [315, 254], [200, 309], [85, 254], [55, 173], [85, 92]];
-  const draw = (chosen, filled) => {
+  const draw = (chosen, filled, knife) => {
     const random = randomizer(5);
     const grey = Uint8Array.from({ length: W * 345 }, () => 70 + random() * 10);
     centres.forEach(([cx, cy], n) => {
@@ -208,6 +208,7 @@ test('the weapon wheel: which place is chosen, and which have something in them'
           const at = (cy + y) * W + cx + x;
           if (at < 0 || at >= grey.length) continue;
           if (n === chosen && (Math.abs(x) >= 46 || Math.abs(y) >= 30)) grey[at] = 252;
+          else if (n === knife && Math.abs(x) < 17 && Math.abs(y) < 3) grey[at] = (x + 40) % 8 < 4 ? 200 : 60;
           else if (filled.includes(n) && Math.abs(x) < 34 && y > -20 && y < 8) grey[at] = (x + 40) % 8 < 4 ? 200 : 60;
         }
       }
@@ -216,6 +217,7 @@ test('the weapon wheel: which place is chosen, and which have something in them'
   };
   for (let n = 0; n < 8; n++) assert.deepEqual(findSlot(draw(n, [0, 2, n])), { slot: n, filled: 0b101 | (1 << n) });
   assert.equal(findSlot(draw(null, [1])).slot, null, 'still fading in');
+  assert.deepEqual(findSlot(draw(0, [0, 2], 5)), { slot: 0, filled: 0b100101 }, 'a knife is a thin thing');
 });
 
 /** The middle of a picture with the ring of a lock: a shaded track, and a marker with lettering on it. */
