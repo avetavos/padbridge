@@ -64,8 +64,8 @@ function after() {
   const wait = (ms) => new Promise((done) => { setTimeout(done, ms); });
   const playing = () => [...document.querySelectorAll('video')].find((v) => v.videoWidth);
   const save = async (name, canvas) => ipcRenderer.send('live:save', name, new Uint8Array(await (await canvas.convertToBlob({ type: 'image/jpeg', quality: 0.9 })).arrayBuffer()));
-  /** The set of keys in use, as the top right corner of the window tells. */
-  const keys = () => [...document.querySelectorAll('body > div, :fullscreen > div')].find(({ style }) => style.top === '12px' && style.right === '12px')?.textContent.split('   ')[0] ?? '';
+  /** The set of keys in use, as the line at the top edge of the window tells. */
+  const keys = () => [...document.querySelectorAll('body > div, :fullscreen > div')].find(({ style }) => style.top === '8px' && style.left === '50%')?.textContent.split('   ')[0] ?? '';
   const down = new Set();
   let said = [], working = [];
   const fire = (Kind, type, more) => {
