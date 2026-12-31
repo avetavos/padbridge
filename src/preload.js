@@ -484,7 +484,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
    * Without a picture to go by, allow the usual time for each.
    */
   function turnWheel(now) {
-    const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 60 ? sight.slot : null;
+    // The wheel is there 450 ms after the press at the soonest. A bright door can look like a slot before that.
+    const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 400 ? sight.slot : null;
     if (wheel.turns && (seen !== null || now - wheel.from > 450)) {
       // Go on from the weapon in hand, past places with nothing in them.
       wheel.target ??= seen ?? wheel.guess;

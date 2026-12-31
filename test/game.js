@@ -126,7 +126,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
       route: map && !ui && game.route && now - hidden > 200,
-      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire, studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire, studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : game.glare != null && before.has('LB') ? { slot: game.glare, filled } : {}),
     };
   }
 
