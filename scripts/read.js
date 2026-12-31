@@ -12,6 +12,7 @@ const { execFileSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const { makeWorld } = require('../test/world');
+const { forComputer } = require('../src/keynames');
 
 const root = path.join(__dirname, '..');
 const [mode, ...given] = process.argv.slice(2);
@@ -230,7 +231,7 @@ app.whenReady().then(async () => {
     if (place === 'foot') world.tap('F8');
     fs.mkdirSync(path.join(root, 'dist/look'), { recursive: true });
     for (const file of files.length ? files : [null]) {
-      const { marks, hits, ...seen } = await run(look, code('screen.js'), code('prompts.js'), code('keys.svg'), file && path.resolve(file), world.labels, down);
+      const { marks, hits, ...seen } = await run(look, code('screen.js'), code('prompts.js'), forComputer(process.platform, code('keys.svg')).file, file && path.resolve(file), world.labels, down);
       console.log(`\n${file ?? 'drawn here'}: ${JSON.stringify(seen)}`);
       console.table(marks.map(({ button, x, y, size, dim, down: low, ring, held, said }) => ({ button, x: Math.round(x), y: Math.round(y), size: +size.toFixed(1), dim, down: low, ring, held, said })));
       await new Promise((done) => { setTimeout(done, 300); });               // drawn by then

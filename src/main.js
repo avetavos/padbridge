@@ -5,7 +5,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, sanitize, changes } = require('./config');
 
-const KEY_NAMES = require('./keynames');
+const { forComputer, ...KEY_NAMES } = require('./keynames');
 const { layout, createRecognizer } = require('./recognition');
 const { createPresence } = require('./presence');
 const { findUpdate } = require('./update');
@@ -23,7 +23,7 @@ const PLAY_PARTITION = 'persist:xbox';
 const SETTINGS_FILE = path.join(__dirname, 'settings', 'index.html');
 const SETTINGS_URL = pathToFileURL(SETTINGS_FILE).href;
 const DRAWING = fs.readFileSync(path.join(__dirname, 'controller.svg'), 'utf8');
-const KEY_PICTURES = fs.readFileSync(path.join(__dirname, 'keys.svg'), 'utf8');
+const OVER_GAME = forComputer(process.platform, fs.readFileSync(path.join(__dirname, 'keys.svg'), 'utf8'));
 const PRELOAD = path.join(__dirname, 'preload.js');
 // Hosts that may load inside the play window; anything else opens in the normal browser.
 const ALLOWED_HOSTS = ['xbox.com', 'live.com', 'microsoft.com', 'microsoftonline.com', 'xboxlive.com'];
@@ -202,7 +202,7 @@ function openPlay() {
 // ── IPC ──
 ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
 ipcMain.on('overlay:get', (e) => {
-  e.returnValue = { keys: KEY_NAMES, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse,
+  e.returnValue = { keys: OVER_GAME.keys, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse,
     ocrLayout: recognize ? layout : null, presence: !!readPresence,
     shadow: e.sender === playWindow?.webContents && e.senderFrame === e.sender.mainFrame ? shadow?.label : null };
 });
@@ -216,7 +216,7 @@ ipcMain.handle('game:ocr', (e, pixels) => {
       e.sender !== playWindow.webContents || e.senderFrame !== e.sender.mainFrame) return null;
   return recognize(pixels);
 });
-ipcMain.on('keys:get', (e) => { e.returnValue = KEY_PICTURES; });
+ipcMain.on('keys:get', (e) => { e.returnValue = OVER_GAME.file; });
 ipcMain.on('input:captured', (e, on) => {
   if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) { if (on === 'again') recapture(); else setCaptured(on === true); }
 });
