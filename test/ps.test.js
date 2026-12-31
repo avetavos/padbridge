@@ -133,8 +133,9 @@ test('a console that is asleep is told to wake up, with the key of its registrat
   assert.equal(await heard, 'WAKEUP * HTTP/1.1\nclient-type:vr\nauth-type:R\nmodel:w\napp-type:r\nuser-credential:439041101\ndevice-discovery-protocol-version:00030010\n');
 });
 
+const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+
 test('chiaki-ng is asked only for commands that our file in it has, and the build script puts that file in', () => {
-  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
   const asked = [...new Set([...read('src/ps.js').matchAll(/ask\(\['(\w+)'/g)].map(([, command]) => command))].sort();
   assert.deepEqual(asked, ['consoles', 'register', 'signin']);
   for (const command of asked) assert.ok(read('scripts/chiaki/padbridge.cpp').includes(`command == "${command}"`), command);
@@ -142,6 +143,14 @@ test('chiaki-ng is asked only for commands that our file in it has, and the buil
   // The window of chiaki-ng stays away while the play window shows the game.
   assert.match(read('src/ps.js'), /PADBRIDGE_NO_WINDOW/);
   assert.match(read('scripts/ps-bridge.sh'), /PADBRIDGE_NO_WINDOW/);
+});
+
+test('the sign-in window makes no passkey request that nothing can answer, and says what works instead', () => {
+  // Seen with a real account: the request waited until it timed out, and the PS App refused the QR code.
+  assert.match(read('src/main.js'), /new WebContentsView\(\{ webPreferences: \{[^}]*disableBlinkFeatures: 'WebAuth'/);
+  const words = read('src/playstation/signin.html');
+  for (const word of ['passkey', 'Sign In Using Other Methods', 'กล้อง', 'PS App']) assert.ok(words.includes(word), word);
+  assert.doesNotMatch(words, /<script/);
 });
 
 test('the bridge is found where the build script leaves it, and not when a part is missing', () => {

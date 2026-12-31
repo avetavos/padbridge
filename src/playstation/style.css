@@ -12,3 +12,5 @@ button:disabled { opacity: 0.5; cursor: default; }
 #consoles b { font-size: 18px; }
 #consoles span { color: #9aa7a1; font-size: 14px; }
 #signin { position: fixed; inset: 52% 0 auto; margin: 0 auto; width: max-content; }
+#hint { margin: 0; padding: 10px 16px; color: #cfd6d2; font: 13px/1.5 system-ui, sans-serif; }
+#hint b { color: #e8eeea; }

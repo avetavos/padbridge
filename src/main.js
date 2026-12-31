@@ -1,5 +1,5 @@
 'use strict';
-const { app, BrowserWindow, Menu, dialog, globalShortcut, ipcMain, net, session, shell } = require('electron');
+const { app, BrowserWindow, Menu, WebContentsView, dialog, globalShortcut, ipcMain, net, session, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -220,6 +220,7 @@ function openPlay() {
  * it keeps. PadBridge keeps neither. True when the player is signed in.
  */
 let psnWindow = null;
+const PSN_HINT = 84;   // px, the height of our words above Sony's page
 async function signInToPSN(fresh) {
   if (psnWindow) { psnWindow.focus(); return false; }
   const page = await bridge.signInPage();
@@ -227,21 +228,35 @@ async function signInToPSN(fresh) {
   if (fresh) await session.fromPartition(PSN_PARTITION).clearStorageData();   // to sign in with another account
   return new Promise((done) => {
     let address = '';
+    // Our own words on top (signin.html), and Sony's page under them in a view of its own.
     psnWindow = new BrowserWindow({
-      parent: playWindow, width: 520, height: 760, title: 'ลงชื่อเข้าใช้ PlayStation Network',
-      webPreferences: { partition: PSN_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
+      parent: playWindow, width: 520, height: 760, title: 'ลงชื่อเข้าใช้ PlayStation Network', backgroundColor: '#000000',
+      webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
+    psnWindow.loadFile(path.join(__dirname, 'playstation', 'signin.html'));
+    // No passkeys here: macOS gives them only to apps that Sony's site names, so a request would wait
+    // until it times out. Without the API, Sony's page has only its other ways (QR code, e-mail) to offer.
+    const sony = new WebContentsView({ webPreferences: { partition: PSN_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, disableBlinkFeatures: 'WebAuth' } });
+    psnWindow.contentView.addChildView(sony);
+    const fit = () => {
+      const [width, height] = psnWindow.getContentSize();
+      sony.setBounds({ x: 0, y: PSN_HINT, width, height: height - PSN_HINT });
+    };
+    fit();
+    psnWindow.on('resize', fit);
     const back = (e) => {
       if (!e.url.startsWith(page.back)) return;
       e.preventDefault();
       address = e.url;
       psnWindow?.close();
     };
-    psnWindow.webContents.on('will-redirect', back);
-    psnWindow.webContents.on('will-navigate', back);
-    psnWindow.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
-    psnWindow.on('closed', () => { psnWindow = null; done(address ? bridge.signedIn(address) : false); });
-    psnWindow.loadURL(page.url);
+    sony.webContents.on('will-redirect', back);
+    sony.webContents.on('will-navigate', back);
+    sony.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
+    // A view's page does not go away with its window.
+    psnWindow.on('closed', () => { if (!sony.webContents.isDestroyed()) sony.webContents.close(); psnWindow = null; done(address ? bridge.signedIn(address) : false); });
+    sony.webContents.loadURL(page.url);
+    sony.webContents.focus();
   });
 }
 
