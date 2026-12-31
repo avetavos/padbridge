@@ -1,7 +1,7 @@
 'use strict';
 const LATEST = 'https://api.github.com/repos/avetavos/padbridge/releases/latest';
 const HOME = 'https://github.com/avetavos/padbridge/releases/';
-const FILES = { 'win32 x64': 'win-x64.exe', 'darwin arm64': 'mac-arm64.dmg', 'darwin x64': 'mac-x64.dmg', 'linux x64': 'linux-x86_64.AppImage' };
+const FILES = { 'win32 x64': 'win-x64.exe', 'darwin arm64': 'mac-arm64.dmg', 'linux x64': 'linux-x86_64.AppImage' };
 
 const numbers = (version) => /^v?(\d+)\.(\d+)\.(\d+)$/.exec(version)?.slice(1).map(Number);
 
