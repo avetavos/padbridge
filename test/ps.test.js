@@ -169,7 +169,11 @@ test('while a console is being reached the page says so by its name and somethin
   assert.ok(said.length >= 5, String(said.length));
   for (const inside of said) assert.equal(/, true$/.test(inside), /F5/.test(inside), inside);
   // Motion that never stops, and for those who asked for less motion the light only brightens and dims where it is.
-  assert.match(style, /body\.waiting::before[^}]*animation: \w+ [\d.]+s [^;}]*infinite/);
+  // There and back without an end: a loop that only goes one way would jump to its start.
+  for (const layer of ['before', 'after']) assert.match(style, new RegExp(`body\\.waiting::${layer} \\{[^}]*animation: drift [\\d.]+s ease-in-out infinite alternate`), layer);
+  // The words are in the middle of the window, also when the wait ends in a failure. The light page keeps its own place for them.
+  assert.match(style, /\n#note \{[^}]*inset: 50% 0 auto;[^}]*transform: translateY\(-50%\)/);
+  assert.match(style, /body\.choosing #note \{[^}]*inset: 40% 0 auto;[^}]*transform: none/);
   // The owner wants the light behind the words and nothing else: no bar, no spinner.
   assert.doesNotMatch(style, /#note::(before|after)/);
   assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*body\.waiting::before, body\.waiting::after \{ animation: breathe [\d.]+s [^;}]*infinite/);
