@@ -14,8 +14,9 @@ const BUTTONS = [
 
 /** Shortcuts for PadBridge itself; the same in every situation. */
 const APP_ACTIONS = [
-  { id: 'TOGGLE', label: 'เริ่ม / หยุด', keys: ['F8', 'Backslash'] },
-  { id: 'OVERLAY', label: 'แสดง / ซ่อนผังปุ่ม', keys: ['Backquote', 'F10'] },
+  { id: 'TOGGLE', label: 'เริ่ม / หยุด', keys: ['F8'] },
+  // Not the key left of 1, which changes the language on a Thai Windows.
+  { id: 'OVERLAY', label: 'แสดง / ซ่อนผังปุ่ม', keys: ['F10'] },
   { id: 'PLACE', label: 'แก้เอง: เดินเท้า / รถ', keys: ['F1'] },
   { id: 'FLY', label: 'แก้เอง: เครื่องบิน', keys: ['F2'] },
   { id: 'POINTER', label: 'แก้เอง: เมนู', keys: ['F3'] },
@@ -27,7 +28,9 @@ const APP_ACTIONS = [
 ];
 
 /**
- * What the player can do, by situation. Keys are those of GTA V on PC wherever it has the command;
+ * What the player can do, by situation. Keys are those of GTA V on PC wherever it has the command, but one for
+ * each: the label over the game shows that one. In lists the mouse points and clicks as well. In play the left
+ * hand stays at W A S D and the right one on the mouse.
  * what a command presses follows the Default control scheme of GTA VI on Xbox.
  *
  *   hold    buttons pressed while the key is down
@@ -48,14 +51,14 @@ const APP_ACTIONS = [
  */
 const cmd = (id, label, keys, does) => ({ id, label, keys, ...does });
 const W = 'KeyW', A = 'KeyA', S = 'KeyS', D = 'KeyD';
-const SHIFT = ['ShiftLeft', 'ShiftRight'], CTRL = ['ControlLeft', 'ControlRight'];
+const SHIFT = ['ShiftLeft'], CTRL = ['ControlLeft'];
 // Holding a direction of the D-pad opens something else than tapping it.
 const DPAD_HOLD = 450;
 // In the cinematic camera the game offers to drive by itself, but not until the engine is running.
 const AUTO_DRIVE = [[['RT'], 150, 'autodrive'], [[], 3500, 'autodrive'], [['B'], 1500]];
 
 const MOVING = [
-  cmd('FOCUS', 'Focus', ['CapsLock', 'Mouse3'], { hold: ['LS', 'RS'] }),
+  cmd('FOCUS', 'Focus', ['CapsLock'], { hold: ['LS', 'RS'] }),
   cmd('LOOK_BACK', 'มองหลัง / ซูมตอนเล็ง', ['KeyC'], { hold: ['RS'] }),
   cmd('CAMERA', 'เปลี่ยนมุมกล้อง', ['KeyV'], { hold: ['VIEW'] }),
   cmd('STICK', 'ดันก้านขวาค้างด้วยเมาส์ / กดไกทีละนิด', ['KeyT'], { stick: true }),
@@ -63,25 +66,25 @@ const MOVING = [
 ];
 const ITEMS = [
   cmd('WEAPONS', 'วงล้ออาวุธ (แตะ = เก็บปืน)', ['Tab'], { hold: ['LB'], opens: 'weapons' }),
-  cmd('HEAL', 'กินยา', ['KeyJ'], { steps: [[['LB'], 700, 'weapons'], [['LB', 'X'], 100], [['LB'], 100]] }),
-  cmd('ARMOR', 'ใส่เกราะ', ['KeyK'], { steps: [[['LB'], 700, 'weapons'], [['LB', 'Y'], 100], [['LB'], 100]] }),
+  cmd('HEAL', 'กินยา', ['KeyB'], { steps: [[['LB'], 700, 'weapons'], [['LB', 'X'], 100], [['LB'], 100]] }),
+  cmd('ARMOR', 'ใช้ขวดหัวใจทอง', ['KeyY'], { steps: [[['LB'], 700, 'weapons'], [['LB', 'Y'], 100], [['LB'], 100]] }),
 ];
 const PARTNER = [
-  cmd('PARTNER', 'สั่งคู่หู', ['AltLeft', 'AltRight'], { hold: ['RIGHT'], least: DPAD_HOLD, opens: 'partner' }),
+  cmd('PARTNER', 'สั่งคู่หู', ['AltLeft'], { hold: ['RIGHT'], least: DPAD_HOLD, opens: 'partner' }),
   cmd('SWITCH', 'สลับ Jason / Lucia', ['F5'], { steps: [[['RIGHT'], DPAD_HOLD], [['RIGHT', 'RB'], 120], [['RIGHT'], 80]] }),
 ];
-const SYSTEM = [
+const system = (confirm) => [
   cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100]] }),
-  cmd('PAUSE', 'เมนูของเกม', ['KeyP'], { hold: ['MENU'] }),
-  cmd('GUIDE', 'ปุ่ม Xbox', ['F9', 'Home'], { hold: ['GUIDE'] }),
-  // For whatever the game asks when PadBridge does not know that something is open.
-  cmd('CONFIRM', 'ตกลง (A)', ['Enter'], { hold: ['A'] }),
+  cmd('PAUSE', 'เมนูของเกม (Esc เปิดได้เสมอ)', [], { hold: ['MENU'] }),
+  cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
+  // For whatever the game asks when PadBridge does not know that something is open. Where Space is A already, that will do.
+  cmd('CONFIRM', 'ตกลง (A)', confirm, { hold: ['A'] }),
   cmd('CANCEL', 'ย้อนกลับ (B)', ['Backspace'], { hold: ['B'] }),
 ];
 const RADIO = [
   cmd('RADIO', 'วิทยุและเมนูรถ', ['KeyQ'], { hold: ['LEFT'], least: DPAD_HOLD, opens: 'radio' }),
-  cmd('RADIO_NEXT', 'สถานีถัดไป', ['Period', 'WheelDown'], { steps: [[['LEFT'], DPAD_HOLD], [['LEFT', 'RB'], 100], [['LEFT'], 80]] }),
-  cmd('RADIO_PREV', 'สถานีก่อนหน้า', ['Comma', 'WheelUp'], { steps: [[['LEFT'], DPAD_HOLD], [['LEFT', 'LB'], 100], [['LEFT'], 80]] }),
+  cmd('RADIO_NEXT', 'สถานีถัดไป', ['WheelDown'], { steps: [[['LEFT'], DPAD_HOLD], [['LEFT', 'RB'], 100], [['LEFT'], 80]] }),
+  cmd('RADIO_PREV', 'สถานีก่อนหน้า', ['WheelUp'], { steps: [[['LEFT'], DPAD_HOLD], [['LEFT', 'LB'], 100], [['LEFT'], 80]] }),
 ];
 const slot = (n, label, ...keys) => cmd(`SLOT${n}`, label, keys, { slot: n });
 
@@ -91,12 +94,12 @@ const COMMANDS = {
     when: 'ใช้ตอนเดินเท้า ว่ายน้ำ และร่มชูชีพ',
     groups: {
       เคลื่อนที่: [
-        cmd('FORWARD', 'เดินหน้า', [W], { hold: ['LS_UP'], move: true }), cmd('BACK', 'ถอยหลัง', [S], { hold: ['LS_DOWN'], move: true }),
+        cmd('FORWARD', 'เดินหน้า', [W], { hold: ['LS_UP'], move: true }), cmd('BACK', 'ถอยหลัง / งัดประตูรถ (ค้าง)', [S], { hold: ['LS_DOWN'], move: true, offer: { seen: 'pull', hold: ['RS_DOWN'] } }),
         cmd('LEFT', 'ซ้าย', [A], { hold: ['LS_LEFT'], move: true }), cmd('RIGHT', 'ขวา', [D], { hold: ['LS_RIGHT'], move: true }),
         cmd('SPRINT', 'วิ่ง', SHIFT, { hold: ['LS'] }),
         cmd('JUMP', 'กระโดด / ปีน / หลบ', ['Space'], { hold: ['A'] }),
         cmd('CROUCH', 'ย่อ (ค้าง = พัก) / ดำน้ำ', CTRL, { hold: ['B'], offer: { seen: 'water', hold: ['RB'] } }),
-        cmd('COVER', 'เข้าที่กำบัง / ดำน้ำ', ['KeyQ', 'Mouse4'], { hold: ['RB'] }),
+        cmd('COVER', 'เข้าที่กำบัง / ดำน้ำ', ['KeyQ'], { hold: ['RB'] }),
         cmd('VEHICLE', 'ขึ้นยานพาหนะ', ['KeyF'], { hold: ['Y'] }),
         cmd('INTERACT', 'โต้ตอบ', ['KeyE'], { hold: ['Y'], first: true }),
       ],
@@ -112,16 +115,16 @@ const COMMANDS = {
         cmd('NEXT', 'อาวุธถัดไป', ['WheelDown'], { turn: 1 }),
         cmd('PREV', 'อาวุธก่อนหน้า', ['WheelUp'], { turn: -1 }),
         // The numbers of GTA V's weapon types. The four kinds of long gun share the two places there are.
-        slot(2, 'มือเปล่า', 'Digit1'), slot(5, 'อาวุธประชิด', 'Digit2'), slot(6, 'ปืนยาว 1', 'Digit3', 'Digit8'), slot(4, 'ปืนยาว 2', 'Digit4', 'Digit9'),
+        slot(2, 'มือเปล่า', 'Digit1'), slot(5, 'อาวุธประชิด', 'Digit2'), slot(6, 'ปืนยาว 1', 'Digit3'), slot(4, 'ปืนยาว 2', 'Digit4'),
         slot(7, 'ระเบิด', 'Digit5'), slot(0, 'ปืนพก 1', 'Digit6'), slot(1, 'ปืนพก 2', 'Digit7'), slot(3, 'กล้องส่องทางไกล', 'Digit0'),
       ],
       'กล้อง มือถือ เมนู': [
         ...MOVING,
-        cmd('PHONE', 'มือถือ (ค้าง = สแกน WAiNK)', ['ArrowUp', 'Mouse1'], { hold: ['UP'], opens: 'phone' }),
-        cmd('HUD', 'แผนที่ย่อและเวลา (ค้าง = นำทางด่วน)', ['KeyZ', 'ArrowDown'], { hold: ['DOWN'], opens: 'markers' }),
+        cmd('PHONE', 'มือถือ (ค้าง = สแกน WAiNK)', ['Mouse1'], { hold: ['UP'], opens: 'phone' }),
+        cmd('HUD', 'แผนที่ย่อและเวลา (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
         cmd('RADIO', 'วิทยุหูฟัง', ['ArrowLeft'], { hold: ['LEFT'], opens: 'radio' }),
         cmd('DPAD_RIGHT', 'D-pad ขวา (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner' }),
-        ...PARTNER, ...SYSTEM,
+        ...PARTNER, ...system([]),
       ],
     },
   },
@@ -130,10 +133,10 @@ const COMMANDS = {
     when: 'สลับให้เองเมื่อขึ้นรถ มอเตอร์ไซค์ จักรยาน สกูตเตอร์ หรือเรือ',
     groups: {
       ขับขี่: [
-        cmd('GAS', 'เร่ง', [W], { hold: ['RT'], move: true }), cmd('BRAKE', 'เบรก / ถอย', [S], { hold: ['LT'], move: true }),
-        cmd('LEFT', 'เลี้ยวซ้าย', [A, 'Numpad4'], { hold: ['LS_LEFT'], move: true }), cmd('RIGHT', 'เลี้ยวขวา', [D, 'Numpad6'], { hold: ['LS_RIGHT'], move: true }),
-        cmd('LEAN_FORWARD', 'โน้มไปหน้า', [...SHIFT, 'Numpad8'], { hold: ['LS_UP'] }), cmd('LEAN_BACK', 'โน้มไปหลัง', [...CTRL, 'Numpad5'], { hold: ['LS_DOWN'] }),
-        cmd('HANDBRAKE', 'เบรกมือ / ปั่นเร็ว', ['Space'], { hold: ['A'], offer: { seen: 'autodrive', steps: [[['B'], 1500]] } }),
+        cmd('GAS', 'เร่ง', [W], { hold: ['RT'], move: true }), cmd('BRAKE', 'เบรก / ถอย / ต่อสายสตาร์ทรถ (ค้าง)', [S], { hold: ['LT'], move: true, offer: { seen: 'pull', hold: ['RS_DOWN'] } }),
+        cmd('LEFT', 'เลี้ยวซ้าย', [A], { hold: ['LS_LEFT'], move: true }), cmd('RIGHT', 'เลี้ยวขวา', [D], { hold: ['LS_RIGHT'], move: true }),
+        cmd('LEAN_FORWARD', 'โน้มไปหน้า / แขนรถยก', SHIFT, { hold: ['LS_UP'] }), cmd('LEAN_BACK', 'โน้มไปหลัง / แขนรถยก', CTRL, { hold: ['LS_DOWN'] }),
+        cmd('HANDBRAKE', 'เบรกมือ / ปั่นเร็ว', ['Space'], { hold: ['A'] }),
         cmd('VEHICLE', 'ลงยานพาหนะ', ['KeyF'], { hold: ['Y'] }),
         cmd('HORN', 'แตร / ไนตรัส', ['KeyE'], { hold: ['LS'] }),
         cmd('LIGHTS', 'ไฟหน้า', ['KeyH'], { tap: ['B'] }),
@@ -151,9 +154,9 @@ const COMMANDS = {
       วิทยุ: RADIO,
       'กล้อง มือถือ เมนู': [
         ...MOVING,
-        cmd('PHONE', 'มือถือ (ค้าง = โต้ตอบ)', ['ArrowUp', 'Mouse1'], { hold: ['UP'], opens: 'phone' }),
-        cmd('HUD', 'น้ำมันและสภาพรถ (ค้าง = นำทางด่วน)', ['KeyZ', 'ArrowDown'], { hold: ['DOWN'], opens: 'markers' }),
-        ...PARTNER, ...SYSTEM,
+        cmd('PHONE', 'มือถือ (ค้าง = โต้ตอบ)', ['Mouse1'], { hold: ['UP'], opens: 'phone' }),
+        cmd('HUD', 'น้ำมันและสภาพรถ (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
+        ...PARTNER, ...system([]),
       ],
     },
   },
@@ -164,20 +167,20 @@ const COMMANDS = {
       บังคับเครื่อง: [
         cmd('GAS', 'เพิ่มกำลัง', [W], { hold: ['RT'], move: true }), cmd('BRAKE', 'ลดกำลัง', [S], { hold: ['LT'], move: true }),
         cmd('LEFT', 'หันหัวซ้าย', [A], { hold: ['X'], move: true }), cmd('RIGHT', 'หันหัวขวา', [D], { hold: ['B'], move: true }),
-        cmd('PITCH_DOWN', 'กดหัวลง', ['Numpad8', 'ArrowUp', ...SHIFT], { hold: ['LS_UP'] }), cmd('PITCH_UP', 'เชิดหัวขึ้น', ['Numpad5', 'ArrowDown', ...CTRL], { hold: ['LS_DOWN'] }),
-        cmd('ROLL_LEFT', 'เอียงซ้าย', ['Numpad4', 'ArrowLeft'], { hold: ['LS_LEFT'] }), cmd('ROLL_RIGHT', 'เอียงขวา', ['Numpad6', 'ArrowRight'], { hold: ['LS_RIGHT'] }),
+        cmd('PITCH_DOWN', 'กดหัวลง', ['ArrowUp'], { hold: ['LS_UP'] }), cmd('PITCH_UP', 'เชิดหัวขึ้น', ['ArrowDown'], { hold: ['LS_DOWN'] }),
+        cmd('ROLL_LEFT', 'เอียงซ้าย', ['ArrowLeft'], { hold: ['LS_LEFT'] }), cmd('ROLL_RIGHT', 'เอียงขวา', ['ArrowRight'], { hold: ['LS_RIGHT'] }),
         cmd('MOUSE_FLY', 'ค้างแล้วบังคับด้วยเมาส์', ['Mouse0'], { yoke: true }),
         cmd('GEAR', 'เก็บ / กางล้อ', ['KeyG'], { hold: ['LS'] }),
         cmd('VEHICLE', 'ลงจากเครื่อง', ['KeyF'], { hold: ['Y'] }),
       ],
       // A scene is skipped by holding A, which no key is for in a plane: there the key that fires does it.
-      ต่อสู้: [cmd('FIRE', 'ยิง / ข้ามฉากเนื้อเรื่อง (ค้าง)', ['Space', 'Mouse2'], { hold: ['RB'], offer: { seen: 'cinema', hold: ['A'] } }), ...ITEMS],
+      ต่อสู้: [cmd('FIRE', 'ยิง / ข้ามฉากเนื้อเรื่อง (ค้าง)', ['Space'], { hold: ['RB'], offer: { seen: 'cinema', hold: ['A'] } }), ...ITEMS],
       วิทยุ: RADIO,
       'กล้อง มือถือ เมนู': [
         ...MOVING,
         cmd('PHONE', 'มือถือ', ['Mouse1'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'น้ำมันและสภาพเครื่อง (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
-        ...PARTNER, ...SYSTEM,
+        ...PARTNER, ...system(['Enter']),
       ],
     },
   },
@@ -186,17 +189,17 @@ const COMMANDS = {
     when: 'สลับให้เองเมื่อเกมเปิดเมนู ร้านค้า หรือรายการให้เลือก ขยับเมาส์เพื่อเลื่อนได้',
     groups: {
       เมนูและรายการ: [
-        cmd('UP', 'ขึ้น', ['ArrowUp', W, 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', S, 'WheelDown'], { hold: ['DOWN'] }),
-        cmd('LEFT', 'ซ้าย / ลดค่า', ['ArrowLeft', A], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา / เพิ่มค่า', ['ArrowRight', D], { hold: ['RIGHT'] }),
+        cmd('UP', 'ขึ้น', [W, 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', [S, 'WheelDown'], { hold: ['DOWN'] }),
+        cmd('LEFT', 'ซ้าย / ลดค่า', [A], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา / เพิ่มค่า', [D], { hold: ['RIGHT'] }),
         cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }),
         cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
-        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['Tab', 'KeyF'], { hold: ['Y'] }),
+        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['KeyF'], { hold: ['Y'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
         cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
         // As on the map, which has lists over it with the same two commands.
-        cmd('LS', 'กดก้านซ้าย', ['KeyC', ...SHIFT], { hold: ['LS'] }), cmd('RS', 'กดก้านขวา', ['KeyV', ...CTRL], { hold: ['RS'] }),
+        cmd('LS', 'กดก้านซ้าย', ['KeyC'], { hold: ['LS'] }), cmd('RS', 'กดก้านขวา', ['KeyV'], { hold: ['RS'] }),
         cmd('STICK', 'เลื่อนด้วยก้านขวา', ['KeyT'], { stick: true }),
-        cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9', 'Home'], { hold: ['GUIDE'] }),
+        cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
   },
@@ -207,15 +210,16 @@ const COMMANDS = {
       แผนที่: [
         cmd('FORWARD', 'เลื่อนขึ้น', [W], { hold: ['LS_UP'] }), cmd('BACK', 'เลื่อนลง', [S], { hold: ['LS_DOWN'] }),
         cmd('LEFT', 'เลื่อนซ้าย', [A], { hold: ['LS_LEFT'] }), cmd('RIGHT', 'เลื่อนขวา', [D], { hold: ['LS_RIGHT'] }),
-        cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp', 'PageUp'], { hold: ['RT'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown', 'PageDown'], { hold: ['LT'], least: 150 }),
+        cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp'], { hold: ['RT'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown'], { hold: ['LT'], least: 150 }),
         cmd('SELECT', 'ตั้ง / ลบจุดหมาย', ['Mouse0', 'Enter'], { hold: ['A'] }),
         cmd('MARKER', 'ปักหมุด', ['Mouse1', 'Space'], { hold: ['X'] }),
+        cmd('INVITE', 'ชวน Lucia หรือ Jason (Y)', ['KeyF'], { hold: ['Y'] }),
         cmd('PREV_FILTER', 'หมวดก่อนหน้า', ['ArrowUp'], { hold: ['UP'] }), cmd('NEXT_FILTER', 'หมวดถัดไป', ['ArrowDown'], { hold: ['DOWN'] }),
         cmd('PREV_PLACE', 'ที่ก่อนหน้าในหมวด', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('NEXT_PLACE', 'ที่ถัดไปในหมวด', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('RECENTER', 'กลับมาที่ตัวละคร', ['KeyC'], { hold: ['LS'] }), cmd('VIEW', 'มุมมอง 2D / 3D', ['KeyV'], { hold: ['RS'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
         // Nothing for B, so that a stray click does not leave the map. Escape does; see onEscape() in preload.js.
-        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9', 'Home'], { hold: ['GUIDE'] }),
+        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
   },
@@ -229,11 +233,11 @@ const COMMANDS = {
         cmd('LEFT', 'ซ้าย', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }),
         cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
-        cmd('X', 'ปุ่ม X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('Y', 'ปุ่ม Y', ['Tab', 'KeyF'], { hold: ['Y'] }),
+        cmd('X', 'ปุ่ม X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('Y', 'ปุ่ม Y', ['KeyF'], { hold: ['Y'] }),
         cmd('LB', 'แท็บก่อนหน้า (LB)', ['KeyQ'], { hold: ['LB'] }), cmd('RB', 'แท็บถัดไป (RB)', ['KeyE'], { hold: ['RB'] }),
-        cmd('LT', 'ปุ่ม LT', ['PageUp'], { hold: ['LT'] }), cmd('RT', 'ปุ่ม RT', ['PageDown'], { hold: ['RT'] }),
-        cmd('VIEW', 'ปุ่ม View', ['KeyV'], { hold: ['VIEW'] }), cmd('MENU', 'ปุ่ม Menu (ตัวเลือก)', ['KeyM', 'KeyP'], { hold: ['MENU'] }),
-        cmd('GUIDE', 'ปุ่ม Xbox (เปิด / ปิด Guide)', ['F9', 'KeyG', 'Home'], { hold: ['GUIDE'] }),
+        cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
+        cmd('VIEW', 'ปุ่ม View', ['KeyV'], { hold: ['VIEW'] }), cmd('MENU', 'ปุ่ม Menu (ตัวเลือก)', ['KeyM'], { hold: ['MENU'] }),
+        cmd('GUIDE', 'ปุ่ม Xbox (เปิด / ปิด Guide)', ['F9'], { hold: ['GUIDE'] }),
       ],
       ก้านจอย: [
         cmd('LS_UP', 'ก้านซ้ายขึ้น', [W], { hold: ['LS_UP'] }), cmd('LS_DOWN', 'ก้านซ้ายลง', [S], { hold: ['LS_DOWN'] }),
@@ -254,7 +258,7 @@ const COMMANDS = {
         cmd('UP', 'ขึ้น', ['ArrowUp', 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', 'WheelDown'], { hold: ['DOWN'] }),
         cmd('LEFT', 'ซ้าย', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }), cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
-        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['Delete', 'KeyF'], { hold: ['Y'] }),
+        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['KeyF'], { hold: ['Y'] }),
       ],
     },
   },
@@ -263,9 +267,9 @@ const COMMANDS = {
     when: 'ชี้อาวุธด้วยเมาส์แล้วปล่อยปุ่ม',
     groups: {
       วงล้ออาวุธ: [
-        cmd('HEAL', 'กินยา (X)', ['KeyR'], { hold: ['X'] }), cmd('ARMOR', 'ใส่เกราะ (Y)', ['KeyF'], { hold: ['Y'] }),
-        cmd('ITEMS', 'อาวุธ / ไอเทม', ['KeyQ', 'KeyE'], { hold: ['RB'] }),
-        cmd('USE', 'แต่งปืน / ใช้ไอเทม (A)', ['Mouse0', 'Enter'], { hold: ['A'] }), cmd('DROP', 'ทิ้ง (B)', ['Backspace'], { hold: ['B'] }),
+        cmd('HEAL', 'กินยา (X)', ['KeyR'], { hold: ['X'] }), cmd('ARMOR', 'ใช้ขวดหัวใจทอง (Y)', ['KeyF'], { hold: ['Y'] }),
+        cmd('ITEMS', 'อาวุธ / ไอเทม', ['KeyE'], { hold: ['RB'] }),
+        cmd('USE', 'แต่งปืน / ใช้ไอเทม (A)', ['Mouse0'], { hold: ['A'] }), cmd('DROP', 'ทิ้ง (B)', ['Backspace'], { hold: ['B'] }),
         cmd('DETAILS', 'รายละเอียด', ['Mouse1'], { hold: ['RS'] }),
         // As the mouse wheel of GTA V there: the other guns of the slot under the pointer.
         cmd('NEXT_GUN', 'ปืนถัดไปในช่อง', ['WheelDown'], { hold: ['RT'], step: true }), cmd('PREV_GUN', 'ปืนก่อนหน้าในช่อง', ['WheelUp'], { hold: ['LT'], step: true }),
@@ -277,8 +281,8 @@ const COMMANDS = {
     when: 'เลื่อนเมาส์ขึ้นลงเพื่อเปลี่ยนแถว',
     groups: {
       วิทยุและเมนูรถ: [
-        cmd('NEXT', 'ถัดไป', ['WheelDown', 'Period'], { tap: ['RB'] }), cmd('PREV', 'ก่อนหน้า', ['WheelUp', 'Comma'], { tap: ['LB'] }),
-        cmd('USE', 'เปิด / ปิด (A)', ['Mouse0', 'Enter'], { hold: ['A'] }), cmd('DETAILS', 'รายละเอียดรถ', ['Mouse1'], { hold: ['RS'] }),
+        cmd('NEXT', 'ถัดไป', [D, 'WheelDown'], { tap: ['RB'] }), cmd('PREV', 'ก่อนหน้า', [A, 'WheelUp'], { tap: ['LB'] }),
+        cmd('USE', 'เปิด / ปิด (A)', ['Mouse0'], { hold: ['A'] }), cmd('DETAILS', 'รายละเอียดรถ', ['Mouse1'], { hold: ['RS'] }),
       ],
     },
   },
@@ -288,8 +292,8 @@ const COMMANDS = {
     groups: {
       นำทางด่วน: [
         cmd('SET', 'ตั้งเป็นจุดหมาย', ['Mouse0'], { hold: ['RS'] }),
-        cmd('NEXT', 'หมุดชุดถัดไป', ['WheelDown', 'KeyE'], { tap: ['RB'] }), cmd('PREV', 'หมุดชุดก่อนหน้า', ['WheelUp', 'KeyQ'], { tap: ['LB'] }),
-        cmd('DISTANCE', 'ระยะกล้อง 1 / 2 / 3', ['KeyV'], { hold: ['X'] }), cmd('CINEMATIC', 'กล้องภาพยนตร์', ['KeyR'], { hold: ['MENU'] }),
+        cmd('NEXT', 'หมุดชุดถัดไป', ['WheelDown'], { tap: ['RB'] }), cmd('PREV', 'หมุดชุดก่อนหน้า', ['WheelUp'], { tap: ['LB'] }),
+        cmd('DISTANCE', 'ระยะกล้อง 1 / 2 / 3', ['KeyV'], { hold: ['X'] }), cmd('ON_MAP', 'ดูบนแผนที่', ['KeyM'], { hold: ['VIEW'] }), cmd('CINEMATIC', 'กล้องภาพยนตร์', ['KeyR'], { hold: ['MENU'] }),
       ],
     },
   },
@@ -298,7 +302,33 @@ const COMMANDS = {
     when: 'สลับให้เองตอนเล็ง หรือเมื่อเกมขึ้นคำว่า ZOOM เช่นกล้องส่องทางไกล ปุ่มอื่นทำงานเหมือนเดิม',
     groups: {
       ส่องกล้อง: [
-        cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp', 'PageUp'], { hold: ['UP'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown', 'PageDown'], { hold: ['DOWN'], least: 150 }),
+        cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp'], { hold: ['UP'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown'], { hold: ['DOWN'], least: 150 }),
+      ],
+    },
+  },
+  studio: {
+    name: 'ถ่ายภาพ',
+    when: 'สลับให้เองใน Photo Studio ปุ่มอื่นเหมือนในเมนู',
+    groups: {
+      กล้อง: [
+        cmd('FORWARD', 'เลื่อนไปหน้า', [W], { hold: ['LS_UP'] }), cmd('BACK', 'เลื่อนไปหลัง', [S], { hold: ['LS_DOWN'] }),
+        cmd('LEFT', 'เลื่อนไปซ้าย', [A], { hold: ['LS_LEFT'] }), cmd('RIGHT', 'เลื่อนไปขวา', [D], { hold: ['LS_RIGHT'] }),
+        cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp'], { hold: ['RT'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown'], { hold: ['LT'], least: 150 }),
+      ],
+      รายการ: [
+        cmd('UP', 'ขึ้น', ['ArrowUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown'], { hold: ['DOWN'] }),
+        cmd('LESS', 'ลดค่า', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('MORE', 'เพิ่มค่า', ['ArrowRight'], { hold: ['RIGHT'] }),
+      ],
+    },
+  },
+  workout: {
+    name: 'ออกกำลังกาย',
+    when: 'สลับให้เองเมื่อเกมให้ยกน้ำหนัก ปุ่มเมาส์จะไม่ยกน้ำหนัก',
+    groups: {
+      ออกกำลังกาย: [
+        // The same way round as in menus, which some of these screens are read as.
+        cmd('RT', 'ยก / ลดน้ำหนัก (RT)', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ยก / ลดน้ำหนัก (LT)', ['PageDown'], { hold: ['LT'] }),
+        cmd('STOP', 'วางน้ำหนัก / เลิก (B)', ['Backspace'], { hold: ['B'] }),
       ],
     },
   },
@@ -307,8 +337,8 @@ const COMMANDS = {
     when: 'ปุ่มคำสั่งเปลี่ยนตามสถานการณ์ในเกม',
     groups: {
       สั่งคู่หู: [
-        cmd('SWITCH', 'สลับ Jason / Lucia', ['Mouse0', 'KeyQ'], { hold: ['RB'] }),
-        cmd('Y', 'คำสั่งที่ปุ่ม Y', ['KeyE', 'KeyF'], { hold: ['Y'] }), cmd('X', 'คำสั่งที่ปุ่ม X', ['KeyR'], { hold: ['X'] }),
+        cmd('SWITCH', 'สลับ Jason / Lucia', ['Mouse0'], { hold: ['RB'] }),
+        cmd('Y', 'คำสั่งที่ปุ่ม Y', ['KeyF'], { hold: ['Y'] }), cmd('X', 'คำสั่งที่ปุ่ม X', ['KeyR'], { hold: ['X'] }),
         cmd('A', 'คำสั่งที่ปุ่ม A', ['Space'], { hold: ['A'] }), cmd('B', 'คำสั่งที่ปุ่ม B', ['KeyX'], { hold: ['B'] }),
       ],
     },
@@ -323,7 +353,7 @@ const LAYERS = Object.keys(COMMANDS);
 // for `verticalTurn`: up and down are always that much slower than sideways.
 const MOUSE = {
   dpi: 800, cm360: 20, vertical: 1, adsScale: 0.8, driveScale: 1, flyScale: 1, invertY: false, smoothing: 0, lowLatency: false, uncoalesced: false, vodka: false, steerAtOnce: false,
-  autoBreakIn: false, hudOCR: false,
+  autoBreakIn: true, hudOCR: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 148, verticalTurn: 0.65, fps: 30, calibrated: false,
 };
 const LIMITS = {

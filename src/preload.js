@@ -17,9 +17,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const MIN_PRESS_MS = 50;
   // A wheel or menu that is open while a key is down needs this long to appear.
   const OPEN_MS = 200;
+  const TURN_MS = 100;            // the game throws away a B that comes as a direction is let go: 6 of 8 at 0 ms, 1 of 8 at 60, none at 100
+  const LEAVE_MS = 2000;          // at most this long Escape holds the B of a shop; the ring takes 0.8 s to fill
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
-  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope'];      // keys laid over those of a place
+  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'workout', 'studio'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
   const CARRY_MS = 300;
@@ -40,7 +42,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const PAN_RAMP = 280;           // it takes this long, ms, to get up to speed
   const PAN_PER_CM = 420;
   const PAN_TILT = 1.4;           // it is seen at an angle, so up and down look shorter
-  const YOKE_SPEED = 12;          // cm of mouse a second for full stick, flying with the mouse
+  const YOKE_CM = 3;              // cm of mouse from the middle to full stick, flying with the mouse
   const FRESH_MS = 700;           // what the picture showed counts no longer than this without a new one
 
   // ── State ──
@@ -66,6 +68,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let outside = false;            // the Xbox itself or another app is in front of the game
   let shown = null;               // tester: a layer picked on the settings page
   const sight = {};               // what the picture showed last
+  let exit;                       // the B in the corner where menus say how to leave them, if it is there
   let sure = false;               // whether `place` is known, or only assumed
   let why = 'initial';            // what that rests on, for F6
   let byHand = false;             // the player picked the place, so it stands until F, or until Z asks the game
@@ -90,7 +93,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let overlayButton, fadeOverlayButton;
   let statsBox;
   let statsText = '';
-  let statsColor = '';
+  const GOOD = '#7be3a4';
+  let statsColor = '', told = '', tellTimer = 0;
   let calibration = null;         // measuring by hand: { step, startedAt, result }
   let measuring = null;           // measuring from the picture: what the stick is held at
   let promptMode = 'auto';
@@ -98,23 +102,33 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   // ── Which command a key gives ──
   /** Layers of keys that count now, the first one first. */
   function layers(now = performance.now()) {
-    if (shown) return OVER.includes(shown) ? [shown, place] : [shown];
+    if (shown) return OVER.includes(shown) ? [shown, shown === 'studio' ? 'menu' : place] : [shown];
     if (outside) return ['xbox'];
+    if (inStudio(now)) return ['studio', 'menu'];
     if (open && open !== 'phone') return [open];
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
-    return [opener?.command.opens, open, (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
+    return [opener?.command.opens, open, lifting(now) ? 'workout' : (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
   }
   function commandFor(code) {
     // With a list over the map, the key that closes the map still does.
     for (const layer of open === 'menu' && sight.overMap ? [...layers(), 'map'] : layers()) {
       const command = tables[layer].get(code);
+      // Weights go up with the keys of 'workout' alone: the buttons of the mouse stay out of it.
+      if (command && layer === 'foot' && lifting() && command.hold?.some((button) => button === 'LT' || button === 'RT')) return undefined;
       if (command) return command;
     }
+    // Like Escape: the arrows go through a menu whatever its keys are, and no label or setting tells of it.
+    if (open === 'menu' && code?.startsWith('Arrow')) return [...tables.menu.values()].find(({ hold }) => hold?.[0] === code.slice(5).toUpperCase());
     return undefined;
   }
   const holding = (test) => [...held.values()].some(({ command }) => test(command));
+  /** At a machine that the left stick moves up and down: the keys to walk do that. */
+  const working = (now = performance.now()) => place === 'foot' && !outside && now - sight.stickAt < 500;
+  const lifting = (now = performance.now()) => place === 'foot' && !outside && now - sight.liftAt < 500;
+  // Nothing on the screen tells of the Photo Studio while the player has its menu hidden.
+  const inStudio = (now = performance.now()) => !outside && (now - sight.studioAt < 500 || sight.bareAt > 0);
   // LT means "aim" on foot but "brake" in a car.
-  const aiming = () => place === 'foot' && !outside && (!open || open === 'phone') && holding(({ hold }) => hold?.includes('LT'));
+  const aiming = () => place === 'foot' && !outside && !lifting() && (!open || open === 'phone') && holding(({ hold }) => hold?.includes('LT'));
 
   function setHeld(code, command, at = performance.now()) {
     held.set(code, { command, at });
@@ -135,7 +149,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     steering.moving = false;
     mouse.dx = mouse.dy = 0;
     radial.x = radial.y = radial.rotation = 0;
-    for (const path of [turning, panning, flying]) path.reset();
+    for (const path of [turning, panning]) path.reset();
+    yoke.x = yoke.y = 0;
     resetLook();
   }
   function releaseAll() {
@@ -154,6 +169,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const moved = nextPlace !== place;
     if (moved) sight.routeAt = -Infinity;                         // a route that ended before says nothing about the new place
     place = nextPlace;
+    if (open !== nextOpen) taps = taps.filter(({ leaves }) => !leaves);
     open = nextOpen;
     outside = nextOutside;
     releaseKeys();
@@ -162,7 +178,6 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (command?.move) setHeld(code, command, at);
     }
     showLayer();
-    if (moved) flash(`ชุดปุ่ม: ${assets.commands[place].name}`);
   }
   function showLayer() {
     if (isTester) window.dispatchEvent(new CustomEvent('padlayer', { detail: shown ?? place }));
@@ -184,7 +199,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, waterAt: -Infinity, routeAt: -Infinity, arriving: false });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, stickAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, studioAt: -Infinity, bareAt: 0, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -222,11 +237,24 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     sight.bars = seen.bars ?? sight.bars;                         // null: too dark to tell
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
     if (seen.zoom) sight.zoomAt = now;
+    if (seen.scroll) sight.scrollAt = now;
     if (seen.water) sight.waterAt = now;
+    if (seen.pull) sight.pullAt = now;
+    // The car runs, half a second after the pull at most. Held on, the key would tilt the camera; it brakes when pressed again.
+    else if (now - sight.pullAt > 800) for (const [code, { command }] of held) if (command.hold?.[0] === 'RS_DOWN' && command.offer) { held.delete(code); cached = null; }
+    if (seen.lift) sight.liftAt = now;
+    if (seen.stick) sight.stickAt = now;
+    if (seen.studio) sight.studioAt = now;
+    if (seen.map || (seen.ui && now - sight.bareAt > 1000)) sight.bareAt = 0;
+    exit = seen.hits?.find(({ button, x, y }) => button === 'B' && Math.abs(x - 1244) < 6 && Math.abs(y - 691) < 6);
+    // RERACK is where menus have their way out, and so is the EXIT of a lift, and CAMERA with the markers, which show while a key is held.
+    if (lifting(now) || working(now) || (!exit && holding(({ opens }) => opens && opens !== 'phone'))) seen.ui = null;
     if (seen.slot !== undefined && seen.slot !== null) { lastSlot = sight.slot = seen.slot; sight.filled = seen.filled; sight.slotAt = now; }
     else if (seen.filled === 0) sight.blurAt = now;
 
-    // Menus, the map and the phone all show a way out, in the same spot.
+    // Menus, the map and the phone all show a way out, in the same spot. While its button is down it is small and
+    // pale, and reads as no way out. Shops want it held: the menu is still there, and the key must not be let go.
+    if (open && !seen.ui && exit?.down) sight.uiAt = now;
     if (!seen.ui) sight.refused = false;
     if (seen.ui && !sight.refused) {
       sight.uiAt = now;
@@ -250,7 +278,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (seen.route || (!seen.map && now - sight.routeAt < 5000)) sight.routeAt = now;
     if (seen.ui || (open && open !== 'phone') || SCENES[wordsAt(now)?.cue]) sight.mapAt = sight.mapFrom = sight.hiddenAt = now;
     else if (!seen.blank) watchPlace(seen, now);
-    else if (now - sight.blank > 500) sure = false;               // loading, or waking up somewhere else
+    else {
+      // The map cannot show in a black picture, and comes back after it: RESET took 3 s, and the map 0.4 s more.
+      sight.mapAt = Math.max(sight.mapAt, now - 1500);
+      if (now - sight.blank > 500) sure = sight.focus = false;                  // loading, or waking up somewhere else
+    }
     watchRing(seen.breakIn && !seen.card, now);
     if (showStats === 2) renderStats();
   }
@@ -263,15 +295,26 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function watchPlace({ map, clock, card, panel, air }, now) {
     const { bars } = sight;
     // The cinematic camera hides the map, and so do the menus that are open while a key is held.
-    if (bars || wheel || macros.length || holding(({ opens }) => opens)) sight.mapAt = sight.hiddenAt = now;
+    // So does Focus, until it is ended or the map is back.
+    if (place === 'foot' || (map && now - sight.focusAt > 600)) sight.focus = false;
+    if (bars || sight.focus || wheel || macros.length || holding(({ opens }) => opens)) sight.mapAt = sight.hiddenAt = now;
+    // After a scene, or a place without the map such as a repair shop, the player may well sit in a car: ask again.
+    if (!bars) sight.barsFrom = null; else sight.barsFrom ??= now;
+    if (bars && now - sight.barsFrom > 1000) sight.lost = true;
+    if (map && !bars && sight.lost) {
+      sight.lost = false;
+      if (place === 'foot') { sure = false; asks = 0; }
+    }
     if (map) {
-      if (now - sight.mapAt > 150) {                              // a flash can hide it for a moment
+      // A flash can hide it for a moment. And when nothing changes there can be 150 ms from one look to the next.
+      if (now - sight.mapAt > (sight.noMap ? 150 : 700)) {
         sight.mapFrom = now;
         // Without the player doing anything it can be a mission, but also the wheel of a car.
         if (place === 'foot' && now - sight.hiddenAt > 2000) { sure = false; asks = 0; }
       }
       sight.mapAt = now;
     }
+    sight.noMap = !map;
     const there = map ? now - sight.mapFrom : 0;
     const gone = now - sight.mapAt;
     const sinceDoor = now - used.door;
@@ -317,6 +360,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (there > 350 && !sure) askOrRest(now);
       if (gone > 1500) { sure = true; why = 'noMap'; sight.fresh = false; }
     } else if (gone > (sinceDoor < 9000 ? 300 : 2500)) {
+      sight.lost = true;
       settle('foot', 'lostMap', false);                           // thrown out, arrested, or in a scene
     } else if (map && place === 'fly' && now - sight.airAt > 1500 && now - sight.airAt < 60000) {
       if (now - asked > 1200 && now - asked < 3000) settle('drive', 'scale'); else ask(now);     // the scale is gone
@@ -365,12 +409,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const closing = (now) => !!open && open !== 'phone' && now - used.close < 400;
   const closes = (command) => command.hold?.find((button) => button === 'B' || button === 'MENU');
   function startClosing(now, button) {
+    const turning = [...held.values(), ...steps.filter(({ start }) => start)]
+      .some(({ command, button: step }) => [step, ...(command?.hold ?? [])].some((id) => /^(UP|DOWN|LEFT|RIGHT)$/.test(id)));
+    if (turning) used.turn = now;
     used.close = now;
     used.menu = button === 'MENU';
     used.pick = -Infinity;
     steps = [];
     for (const [code, { command }] of held) if (!closes(command)) { held.delete(code); waiting.push(code); }
     cached = null;
+    return turning ? TURN_MS : 0;
   }
   const prompts = (now) => (now - sight.hitsAt < 500 ? sight.hits.map(({ button }) => button) : []);
   /** Whether something is on screen now, for step sequences that wait for it. */
@@ -379,6 +427,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     autodrive: () => sight.bars && prompts(now).includes('B'),
     weapons: () => now - sight.slotAt < 150,
     water: () => now - sight.waterAt < 1000,
+    pull: () => now - sight.pullAt < 500,
   }[scene]?.() ?? (open === scene && !pinned));
 
   // ── State -> gamepad ──
@@ -420,7 +469,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (now < step.start + STEP_MS) on.add(step.button);
       else if (now > step.start + STEP_MS * 2) steps.shift();
     }
-    if (cacheable) cached = on;
+    // Both sticks start and end Focus, whichever keys they are on. See watchPlace().
+    const both = on.has('LS') && on.has('RS');
+    if (both && !sight.both) { sight.focus = !sight.focus; sight.focusAt = now; }
+    sight.both = both;
+    if (now - used.turn < TURN_MS) { on.delete('B'); on.delete('MENU'); }
+    else if (cacheable) cached = on;
     return on;
   }
 
@@ -430,7 +484,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
    * Without a picture to go by, allow the usual time for each.
    */
   function turnWheel(now) {
-    const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 60 ? sight.slot : null;
+    // The wheel is there 450 ms after the press at the soonest. A bright door can look like a slot before that.
+    const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 400 ? sight.slot : null;
     if (wheel.turns && (seen !== null || now - wheel.from > 450)) {
       // Go on from the weapon in hand, past places with nothing in them.
       wheel.target ??= seen ?? wheel.guess;
@@ -507,9 +562,27 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return direction;
   }
 
+  // The rows of the radio: a stick that stays up goes on from row to row by itself. So one move of the
+  // mouse is one short push, and the rest of the same move counts for nothing.
+  const row = { way: 0, until: 0, moved: 0 };
+  const ROW_MS = 120, ROW_REST_MS = 150;
+  function rowStick(now) {
+    if (mouse.dy) row.moved = now;
+    if (row.way) {
+      mouse.dx = mouse.dy = 0;
+      if (now < row.until) return [0, row.way];
+      if (now - row.moved >= ROW_REST_MS) row.way = radial.x = radial.y = 0;
+      return [0, 0];
+    }
+    row.way = Math.round(radialStick(false, now)[1]);
+    row.until = now + ROW_MS;
+    return [0, row.way];
+  }
+
   /** What moving the mouse does now. */
   function mouseRole() {
     if (holdingStick()) return 'lock';
+    if (!shown && inStudio()) return 'look';
     const scene = shown && !PLACES.includes(shown) ? shown : outside ? 'xbox' : open;
     if (scene === 'menu' || scene === 'xbox') return 'steps';
     if (scene === 'map') return 'pan';
@@ -589,7 +662,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
   const turning = follower();     // the camera, in degrees
   const panning = follower();     // the map, in pixels
-  const flying = follower();      // an aircraft, in centimetres of mouse
+  const yoke = { x: 0, y: 0 };    // the stick of an aircraft: it stays where the mouse takes it
 
   let lastRole = 'look';
   /** What the mouse does now. When that changes, movement for the old use is dropped. */
@@ -598,7 +671,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (role !== lastRole) {
       lastRole = role;
       mouse.dx = mouse.dy = radial.x = radial.y = 0;
-      for (const path of [turning, panning, flying]) path.reset();
+      for (const path of [turning, panning]) path.reset();
+      yoke.x = yoke.y = 0;
       resetLook();
     }
     return role;
@@ -607,7 +681,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const lookScale = (aim) => (place === 'foot' ? (aim ? profile.mouse.adsScale : 1) : profile.mouse[`${place}Scale`]);
   function movePath(role, dx, dy, at) {
     if (role === 'pan') panning.move(dx / mouse.countsPerCm * PAN_PER_CM, dy / mouse.countsPerCm * PAN_PER_CM * PAN_TILT, at);
-    else if (role === 'yoke') flying.move(dx / mouse.countsPerCm, dy / mouse.countsPerCm, at);
+    else if (role === 'yoke') {
+      const x = yoke.x + dx / mouse.countsPerCm / YOKE_CM, y = yoke.y + dy / mouse.countsPerCm / YOKE_CM, size = Math.max(1, Math.hypot(x, y));
+      Object.assign(yoke, { x: x / size, y: y / size });
+    }
     else if (role === 'look' && !addsUp()) {
       const m = profile.mouse;
       const perCount = mouse.degreesPerCount * lookScale(aimingNow);
@@ -757,13 +834,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
    */
   function moveStick(now, on, role) {
     const target = keyStick(on, 'LS');
-    if ((role === 'pan' || role === 'yoke') && !target[0] && !target[1]) {
-      const pan = role === 'pan';
-      const [x, y] = pan ? panning.stick(now, PAN_SPEED, PAN_SPEED, 1000 / profile.mouse.fps, { carry: 400, ramp: PAN_RAMP })
-        : flying.stick(now, YOKE_SPEED, YOKE_SPEED, 80, { carry: 120 });
+    if (role === 'yoke' && !target[0] && !target[1]) return [yoke.x, yoke.y];
+    if (role === 'pan' && !target[0] && !target[1]) {
+      const [x, y] = panning.stick(now, PAN_SPEED, PAN_SPEED, 1000 / profile.mouse.fps, { carry: 400, ramp: PAN_RAMP });
       const size = Math.hypot(x, y);
       if (size < 0.005) return [0, 0];
-      const out = pan ? PAN_DEADZONE + (1 - PAN_DEADZONE) * Math.min(1, size) : Math.min(1, size);
+      const out = PAN_DEADZONE + (1 - PAN_DEADZONE) * Math.min(1, size);
       return [(x / size) * out, (y / size) * out];
     }
     const elapsed = Math.min(now - steering.at, 50);
@@ -866,7 +942,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return [Math.sin(angle), -Math.cos(angle)];
     }
     if (role === 'lock' || role === 'weapons') return radialStick(role === 'lock', now);
-    if (role === 'radio') return [0, Math.round(radialStick(false, now)[1])];      // up and down through the rows
+    if (role === 'radio') return rowStick(now);      // up and down through the rows
     if (role !== 'steps' && !(role === 'look' && addsUp())) mouse.dx = mouse.dy = 0;
     return role === 'look' ? mouseStick(now, aiming()) : [0, 0];
   }
@@ -989,6 +1065,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     updateCapture();
   }
+  let pageButton = null;
   function updateCapture() {
     if (!document.pointerLockElement) wantLock = false;
     if (active === wantLock) return;
@@ -1002,6 +1079,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     releaseAll();
     showLayer();
     if (active) announce();
+    // The page keeps a button in the corner, over the health of the game. It is of no use without a pointer.
+    if (active) {
+      pageButton = document.elementFromPoint?.(24, 24)?.closest('button');
+      while (pageButton?.parentElement?.offsetHeight < 90) pageButton = pageButton.parentElement;       // and what is behind it
+    }
+    if (pageButton) pageButton.style.visibility = active ? 'hidden' : '';
     reportCapture(active);
     renderHud();
   }
@@ -1013,10 +1096,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!active) return;
     if (calibration || measuring) { stopCalibration(); return; }
     const now = performance.now();
-    taps.push({ buttons: [open || outside ? 'B' : 'MENU'], until: now + 100 });
+    // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
+    const leaves = open && !outside && exit?.ring;
+    const wait = open ? startClosing(now, 'B') : 0;
+    taps.push({ buttons: [open || outside || lifting(now) || working(now) ? 'B' : 'MENU'], until: now + wait + (leaves ? LEAVE_MS : 100), leaves });
     used.key = now;
     setRing(false);
-    if (open) startClosing(now, 'B');
+    if (!open) used.phone = -Infinity;
     cached = null;
     showPresses('Escape');
   });
@@ -1027,6 +1113,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const listen = (type, fn) => window.addEventListener(type, fn, { capture: true, passive: false });
   const isTyping = (el) => el instanceof HTMLElement &&
     (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName));
+  /**
+   * After ten minutes without a key the page asks whether somebody is still there, and ends the stream
+   * without an answer. That is a dialog with one button, which any key or click of the player presses.
+   */
+  function stillHere() {
+    const buttons = document.querySelectorAll('[role="dialog"] button');
+    if (isTester || buttons.length !== 1) return false;
+    buttons[0].click();
+    return true;
+  }
   // While the settings page waits for a new key, keep our hands off.
   const paused = () => isTester && document.documentElement.dataset.rebinding === '1';
   /** The labels over the game move with the keys. `notch`: one that does not tell when it is let go. */
@@ -1082,7 +1178,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       flash(profile.mouse.steerAtOnce ? 'พวงมาลัยหักสุดทันที' : 'พวงมาลัยค่อยๆ หัก');
     }
     if (action === 'OVERLAY') toggleOverlay();
-    if (action === 'STATS') { showStats = (showStats + 1) % 3; syncStats(); }
+    if (action === 'STATS') { showStats = (showStats + 1) % 3; told = null; syncStats(); }
     if (action === 'CALIBRATE' && !isTester) {
       releaseAll();
       measuring = {};
@@ -1113,7 +1209,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!command) return;
     sight.touched ??= now;
     if (endsRing(command)) setRing(false);
-    if (open && closes(command)) startClosing(now, closes(command));
+    let wait = 0;
+    if (open && closes(command)) wait = startClosing(now, closes(command));
     else if (closing(now)) { waiting.push(code); return; }
     if (command.stick && !holdingStick()) {
       radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
@@ -1124,21 +1221,26 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (place === 'foot') { if (!open && command.hold?.includes('Y')) { used.door = now; byHand = false; } }
     else if (command.id === 'VEHICLE' && !isTester) stepOut(now);
     if (command.opens === 'phone') used.phone = now;
+    // What this brings up is not the phone, however short ago that was put away.
+    else if (!open && (command.steps || command.hold?.some((button) => button === 'Y' || button === 'MENU'))) used.phone = -Infinity;
     if (open || command.opens || command.steps || command.id === 'PAUSE' || command.id === 'VEHICLE') used.key = now;
     if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
 
+    if (inStudio(now)) sight.bareAt = command.hold?.[0] === 'Y' ? now : command.hold?.[0] === 'B' ? 0 : sight.bareAt;
     const does = command.offer && onScreen(command.offer.seen, now) ? command.offer : command.aim && aiming() ? command.aim : command.undo && sight.bars ? command.undo : command;
     const [first] = does.first ? prompts(now) : [];
-    const hold = first ? [first] : does.hold;
+    // A page that scrolls with the right stick has a list beside it, which the arrows move.
+    const scrolls = ms && open === 'menu' && /^(UP|DOWN)$/.test(does.hold?.[0]) && now - sight.scrollAt < 500;
+    const hold = first ? [first] : scrolls ? [`RS_${does.hold[0]}`] : does.hold;
     if (does.steps) { if (macros.length < 2) macros.push({ steps: does.steps, command }); }
     else if (does.slot !== undefined || does.turn) useWheel(does);
     else if (does.tap) taps.push({ command, buttons: does.tap, until: now + TAP_MS });
-    else if (!ms) setHeld(code, hold === command.hold ? command : { ...command, hold }, now);
+    else if (!ms) setHeld(code, hold === command.hold ? command : { ...command, hold }, now + wait);
     else if (hold) {
       // Notches of the wheel come faster than the game can tell presses apart: one step each in a
       // list, and a longer press for anything that runs while it is pressed. No more than three wait.
       // A notch back takes away a step that still waits, and ends the press: it has to work at once.
-      ms = Math.max(ms, command.least ?? 0);
+      ms = Math.max(ms, command.least ?? (scrolls ? 150 : 0));                    // about a line
       const back = commandFor({ WheelUp: 'WheelDown', WheelDown: 'WheelUp' }[code]);
       if (back) taps = taps.filter((tap) => tap.command !== back);
       const last = taps.find((tap) => tap.command === command);
@@ -1187,6 +1289,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // The tester lights up keys even before capture starts, without blocking the page.
     if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) press(e.code, caps);
     if (!active || e.metaKey) return;
+    if (!e.repeat && stillHere()) { swallow(e); return; }
     if (calibration || measuring) {
       swallow(e);
       if (e.repeat) return;
@@ -1246,6 +1349,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     swallow(e);
+    if (stillHere()) return;
     const action = shortcuts.get(code);
     if (calibration || measuring) return;
     if (action === 'TOGGLE') { document.exitPointerLock(); return; }
@@ -1286,9 +1390,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!shortcuts.has(code)) press(code, TAP_MS);
     report(code);
   });
+  // A click that the page makes itself is not one of the mouse.
   for (const type of ['click', 'dblclick', 'auxclick', 'contextmenu',
     'pointermove', 'pointerdown', 'pointerup']) {
-    listen(type, (e) => { if (active) swallow(e); });
+    listen(type, (e) => { if (active && e.isTrusted) swallow(e); });
   }
 
   // ── On-page status (play window only; the settings page has its own UI) ──
@@ -1332,7 +1437,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Keys to write over the pad's buttons that the game shows. */
   let labelled = '';
   /** What the labels follow: the layers of keys, and a scene, in which a key can be for something else. */
-  const labelsFor = () => layers().join() + (sight.bars ? ' scene' : '');
+  const labelsFor = () => layers().join() + (sight.bars ? ' scene' : '') + (onScreen('pull', performance.now()) ? ' pull' : '');
   function syncPrompts() {
     if (isTester) return;
     labelled = labelsFor();
@@ -1341,19 +1446,25 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     const labelsOf = (from) => {
-      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {};
+      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {}, chord = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       for (const [code, [layer, command]] of keys) {
         const name = pictureOf(code);
         // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
         // does it in a scene. Other offers are on buttons that have a key of their own.
-        const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer : command;
+        const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer
+          : from.includes('scope') && command.aim?.tap ? { hold: command.aim.tap } : command;     // another command while aiming
+        if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
+          if (more.length) chord[[button, ...more].sort().join('+')] ??= name;
           if (!button || more.length) continue;
           // The keys of the whole stick, L, go together on one label, a letter each. One with a long name is only for
           // the stick with an arrow, which the game shows for one way of it: pull back to take off.
           if (button.startsWith('LS_') && name.length > 1) { long[button] ??= name; continue; }
+          // The pages of the phone each have something else first, where A and B are always the same. What a held
+          // key opens has a key for each of its buttons.
+          if (command.first && ['phone', 'radio', 'markers', 'partner'].includes(from[0])) continue;
           const mark = command.first ? 'first' : button;
           if ((owner[mark] ??= layer) !== layer || into[mark]) continue;
           into[mark] = name;
@@ -1362,20 +1473,37 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       }
       // The game does not always tell which of the two it wants. Without `least` the key to hold does both.
       for (const button of both) delete tap[button];
-      const labels = { ...tap, ...hold, tap };
+      // B in the cinematic camera of a car lets it drive itself, which has a key of its own.
+      // Down is still the small map when pressed briefly.
+      if (sight.bars) for (const [code, [, { undo }]] of keys) if (undo) {
+        const [button] = undo.steps.at(-1)[0];
+        const brief = [...keys].find(([, [, { opens, hold: [first] = [] }]]) => opens && first === button);
+        hold[button] = pictureOf(code);
+        if (brief) tap[button] = pictureOf(brief[0]); else delete tap[button];
+      }
+      const labels = { ...tap, ...hold, tap, chord };
       if (labels.LS_LEFT && labels.LS_RIGHT) labels.L = ['LS_UP', 'LS_LEFT', 'LS_DOWN', 'LS_RIGHT'].map((way) => labels[way] ?? '').join('');
       for (const way in long) labels[way] ??= long[way];
+      if (labels.LS_UP && labels.LS_DOWN) labels.LY = labels.LS_UP + labels.LS_DOWN;
       // The right stick is the mouse, except where that moves something else.
-      if (['foot', 'drive', 'fly'].includes(from.at(-1))) Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });
+      if (['foot', 'drive', 'fly'].includes(from.at(-1)) || from[0] === 'studio') Object.assign(labels, { R: 'เมาส์', RY: 'เมาส์↕' });
       return labels;
     };
     const labels = labelsOf(layers());
+    // The help box beside it says to use the stick, which is this key as well.
+    if (labels.RS_DOWN && onScreen('pull', performance.now())) labels.R = labels.RS_DOWN;
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
+    if (labels.LEFT && labels.RIGHT) labels.LR = labels.LEFT + labels.RIGHT;
+    // The messages scroll with the arrows and the wheel as well as with the right stick.
+    if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
+    // In a menu it is only the wheel; see press().
+    if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
     // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
-    if (open === 'menu') labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));
+    if (open === 'menu' && !inStudio()) labels.game = Object.fromEntries(Object.entries({ foot: ['foot'], aim: ['scope', 'foot'], drive: ['drive'], fly: ['fly'] })
+      .map(([about, from]) => [about, { MENU: pictureOf('Escape'), ...labelsOf(from) }]));
     updatePrompts(promptMode, labels);
   }
 
@@ -1646,7 +1774,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     statsText = '';
     if (ping !== null) {
       statsText = `Ping ${ping} ms`;
-      statsColor = ping <= 30 ? '#7be3a4' : ping <= 70 ? '#ffd479' : '#ff9a8a';
+      statsColor = ping <= 30 ? GOOD : ping <= 70 ? '#ffd479' : '#ff9a8a';
       if (video) {
         if (video.framesPerSecond) statsText += `   ${Math.round(video.framesPerSecond)} fps`;
         const previous = run.previous;
@@ -1725,15 +1853,24 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (isTester || !document.body) return;
     if (!statsBox) {
       statsBox = document.createElement('div');
-      statsBox.style.cssText = 'position:fixed;top:12px;right:12px;z-index:2147483647;padding:4px 10px;border-radius:6px;' +
+      statsBox.style.cssText = 'position:fixed;top:8px;left:50%;transform:translateX(-50%);z-index:2147483647;padding:4px 10px;border-radius:6px;' +
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
-    const mode = !active ? '' : ring.on ? 'Break In อัตโนมัติ' : assets.commands[outside ? 'xbox' : open ?? place].name;
+    const mode = !active ? '' : ring.on ? 'หมุนเมาส์หามุม' : assets.commands[outside ? 'xbox' : open ?? place].name;
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
-    statsBox.hidden = !showStats || !statsBox.textContent;
+    // The top edge in the middle: money, stars and notices of the game are on the right. While playing it goes away again, unless the connection is poor.
+    // The page of a menu can have a button there, and shows what it is.
+    if (mode !== told) {
+      const page = active && open && told !== null;
+      clearTimeout(tellTimer);
+      if (!page) told = mode;
+      tellTimer = !page && mode && setTimeout(() => { tellTimer = 0; renderStats(); }, 3000);
+    }
+    const poor = statsText && statsColor !== GOOD;
+    statsBox.hidden = !statsBox.textContent || (showStats === 1 ? active && !tellTimer && !poor : !showStats);
     const parent = document.fullscreenElement || document.body;
     if (statsBox.parentNode !== parent) parent.appendChild(statsBox);
   }

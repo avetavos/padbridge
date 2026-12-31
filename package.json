@@ -18,6 +18,7 @@
     "build:mouse": "node scripts/build-mouse.js",
     "bench:look": "node scripts/bench-look.js",
     "bench:read": "electron scripts/read.js bench",
+    "bench:follow": "electron scripts/read.js follow",
     "look": "electron scripts/read.js look",
     "live": "node scripts/live.js",
     "predist:mac": "npm run build:mouse",

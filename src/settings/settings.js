@@ -99,7 +99,7 @@ function render() {
   requestTick();
 }
 
-function renderRow({ id, label }) {
+function renderRow({ id, label, keys }) {
   const codes = codesOf(id);
   const isListening = (index) => listening?.id === id && listening.index === index;
   const slot = (index, text, className, name) => el('button', {
@@ -119,7 +119,7 @@ function renderRow({ id, label }) {
     return chip;
   });
   if (codes.length < meta.maxPerAction) chips.push(slot(codes.length, '+', 'add', `เพิ่มปุ่มให้ ${label}`));
-  return el('div', { className: codes.length ? 'row' : 'row unbound' }, el('b', { textContent: label }), el('div', { className: 'chips' }, ...chips));
+  return el('div', { className: codes.length || !keys.length ? 'row' : 'row unbound' }, el('b', { textContent: label }), el('div', { className: 'chips' }, ...chips));
 }
 
 /** The command on this tab that presses just this button of the controller. */

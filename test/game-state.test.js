@@ -32,7 +32,7 @@ test('F6 follows the player through the doors of a car, and says what that rests
   assert.deepEqual(now(), ['ON_FOOT', 'high', 'exit', 'foot']);
   game.wait(4000);
   assert.deepEqual(now(), ['ON_FOOT', 'high', 'noMap', 'foot']);
-  game.tap('KeyP');
+  world.escape();
   game.wait(1500);
   assert.equal(now()[0], 'MENU');
 });
@@ -212,8 +212,8 @@ test('F1 turns down the ring on screen until it is gone, and aiming or a menu en
   assert.notEqual(show(w, RING, 60).state, 'BREAK_IN', 'it has to stay again');
 });
 
-test('the ring is opt-in, and the card of a vehicle wins', async () => {
-  const off = await makeWorld();
+test('the ring can be turned off, and the card of a vehicle wins', async () => {
+  const off = await makeWorld({ autoBreakIn: false });
   show(off, RING, 240);
   drag(off);
   off.wait(250);
@@ -235,8 +235,8 @@ test('the ring is opt-in, and the card of a vehicle wins', async () => {
 });
 
 test('the middle of the picture is searched for a ring only on foot, with nothing open', async () => {
-  assert.equal((await makeWorld()).api.looksFor().ring, false);
-  const w = await makeWorld({ autoBreakIn: true });
+  assert.equal((await makeWorld({ autoBreakIn: false })).api.looksFor().ring, false);
+  const w = await makeWorld();
   for (const [key, ring] of [['F4', true], ['F4', true], ['F3', false], ['KeyW', true], ['F1', false], ['F1', true], ['F2', false], ['F1', true], ['F8', false]]) {
     w.tap(key);
     assert.equal(w.api.looksFor().ring, ring, key);

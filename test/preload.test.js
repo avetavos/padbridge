@@ -346,12 +346,16 @@ test('the key map shows the keys as the labels over the game do', () => {
     } });
     return node;
   };
-  p.down('Backquote');
+  p.down('F10');
   assert.equal(rows['เดินหน้า'], '[W]');
   assert.equal(rows['เมนูของเกม หรือย้อนกลับ'], '[Esc]', 'which is no key of a command');
+  assert.equal(rows['เลือก (A)'], undefined, 'keys of a menu, on foot');
+  const profile = sanitize().profiles.gta6;
+  profile.keys.foot.COVER = ['KeyQ', 'Mouse4'];
+  profile.keys.foot.SPRINT = ['ShiftLeft', 'ShiftRight'];
+  p.setProfile(profile);
   assert.equal(rows['เข้าที่กำบัง / ดำน้ำ'], '[Q] [M5]');
   assert.equal(rows['วิ่ง'], '[Shift]', 'the left and the right one do the same');
-  const profile = sanitize().profiles.gta6;
   profile.keys.foot.SPRINT = ['ShiftLeft'];
   p.setProfile(profile);
   assert.equal(rows['วิ่ง'], '[Shift ซ้าย]');
@@ -447,9 +451,8 @@ test('F3 brings up the menu keys, and the first WASD press goes back to walking 
     p.down('F3');
     p.up('F3');
     assert.equal(p.elements.div.textContent, 'เมนู');
-    p.down('ArrowUp');
+    p.input('wheel', { deltaY: -100 });
     assert.equal(p.poll(50)[0].buttons[12].pressed, true);
-    p.up('ArrowUp');
     p.input('mousedown', { button: 0 });
     p.down(code);
     const [pad] = p.poll(50);                    // a click just before is still passed on
@@ -491,6 +494,76 @@ test('holding Space skips a scene in a plane too, where it fires otherwise', (t)
   assert.deepEqual(space(), ['A', 'Space'], 'on foot Space was A all along');
 });
 
+test('flying with the mouse, the stick stays where the hand takes it, and is let go with the button', () => {
+  const p = page();
+  p.capture();
+  p.down('F2');
+  p.look();
+  const cm = (x, y) => p.input('mousemove', { movementX: Math.round(x * 800 / 2.54), movementY: Math.round(y * 800 / 2.54) });
+  const stick = (ms = 16) => Array.from(p.poll(ms)[0].axes.slice(0, 2), (value) => Number(value.toFixed(1)));
+  cm(0, -1.5);
+  assert.deepEqual(stick(), [0, 0], 'without the button the mouse looks around');
+  p.input('mousedown', { button: 0 });
+  cm(0, -1.5);
+  assert.deepEqual(stick(), [0, -0.5], 'half way at once');
+  assert.deepEqual(stick(3000), [0, -0.5], 'and it stays with the mouse at rest');
+  cm(0, -9);
+  assert.deepEqual(stick(), [0, -1]);
+  cm(1.5, 3);
+  assert.deepEqual(stick(), [0.5, 0], 'back from the edge at once, however far the hand went over it');
+  p.input('mouseup', { button: 0 });
+  assert.deepEqual(stick(), [0, 0]);
+  p.input('mousedown', { button: 0 });
+  assert.deepEqual(stick(), [0, 0], 'from the middle again');
+});
+
+test('the labels tell the keys for aiming while aiming, and on the page of controls about it', () => {
+  const p = page();
+  p.capture();
+  p.look();
+  assert.equal(p.prompts.labels.LEFT, '←', 'the radio');
+  p.input('mousedown', { button: 2 });
+  p.look();
+  assert.deepEqual([p.prompts.labels.LEFT, p.prompts.labels.UP, p.prompts.labels.DOWN], ['X', 'ล้อ↑', 'ล้อ↓']);
+  p.input('mouseup', { button: 2 });
+  p.look({ ui: 'menu', map: false });
+  const { aim, foot } = p.prompts.labels.game;
+  assert.deepEqual([aim.LEFT, aim.UP, aim.DOWN, aim.RT, aim.MENU], ['X', 'ล้อ↑', 'ล้อ↓', foot.RT, 'Esc']);
+  assert.equal(foot.LEFT, '←');
+});
+
+test('any key or click answers the page when it asks whether somebody is still there', () => {
+  const p = page();
+  const buttons = [];
+  let through = 0;
+  p.window.addEventListener('click', () => { through += 1; });
+  const button = () => ({ clicks: 0, click() { const before = through; p.input('click'); this.clicks += through - before; } });
+  const { querySelectorAll } = p.document;
+  p.document.querySelectorAll = (name) => (name === '[role="dialog"] button' ? buttons : querySelectorAll(name));
+  const pressed = () => p.poll(16)[0].buttons.some((b) => b.pressed);
+  p.capture();
+  p.look();
+  const [stay, leave] = [button(), button()];
+  buttons.push(stay);
+  p.down('Space');
+  assert.equal(stay.clicks, 1);
+  assert.equal(pressed(), false, 'the game does not get that key');
+  p.up('Space');
+  p.input('mousedown', { button: 0 });
+  assert.equal(stay.clicks, 2);
+  assert.equal(pressed(), false);
+  p.input('mouseup', { button: 0 });
+  buttons.push(leave);
+  p.down('Space');
+  assert.deepEqual([stay.clicks, leave.clicks], [2, 0], 'a question with a choice is for the player');
+  assert.equal(pressed(), true);
+  p.up('Space');
+  buttons.length = 0;
+  p.poll(500);
+  p.down('Space');
+  assert.equal(pressed(), true);
+});
+
 test('PC labels follow the situation, rebinds and capture', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = page();
@@ -498,12 +571,24 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.equal(p.prompts.mode, 'auto');
   const shown = (...buttons) => Object.fromEntries(buttons.map((button) => [button, p.prompts.labels[button]]));
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'first'), { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
+  assert.deepEqual({ ...p.prompts.labels.chord }, { 'LS+RS': 'Caps' }, 'Focus');
   assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
-  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: '↑', DOWN: 'Z', LEFT: '←', MENU: 'P', VIEW: 'V' });
+  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: 'M3', DOWN: 'Z', LEFT: '←', MENU: 'Esc', VIEW: 'V' });
   assert.equal(p.prompts.labels.UD, 'ล้อ↕', 'up and down, which is zoom, before the keys for it are up');
+  assert.equal(p.prompts.labels.RY, 'เมาส์↕');
+  assert.equal(p.prompts.labels.LY, 'WS');
+  p.input('mousedown', { button: 1 });
+  p.input('mouseup', { button: 1 });
+  p.poll(300);
+  p.look({ ui: 'list' });
+  assert.deepEqual(shown('RY', 'B'), { RY: '↑↓', B: '⌫' }, 'SCROLL in the messages of the phone');
+  assert.equal(p.prompts.labels.LR, '←→', 'left and right on one button: which of the engines, in the repair shop');
+  p.poll(4000);
+  p.look();
   p.down('F3');
-  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'Tab', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
+  assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'F', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
   const { foot, drive, fly } = p.prompts.labels.game;
+  assert.deepEqual([foot.MENU, drive.MENU, fly.MENU], ['Esc', 'Esc', 'Esc'], 'PAUSE');
   assert.equal(drive.LB, 'Tab', 'opens the weapon wheel in a vehicle too');
   assert.equal(drive.tap.LB, undefined, 'the text "Hold LB" cannot be told from "Press LB", and Tab does both');
   assert.equal(drive.tap.B, 'H', 'a short press of X would not be one: it ducks');
@@ -517,7 +602,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   p.down('AltLeft');
   p.poll(300);
   p.look();
-  assert.deepEqual([p.prompts.labels.Y, p.prompts.labels.B, p.prompts.labels.tap.B, p.prompts.labels.RT], ['E', 'X', undefined, 'W'], 'what is open decides first');
+  assert.deepEqual([p.prompts.labels.Y, p.prompts.labels.B, p.prompts.labels.tap.B, p.prompts.labels.RT], ['F', 'X', undefined, 'W'], 'what is open decides first');
   p.up('AltLeft');
   p.poll(300);
   p.look();
@@ -699,4 +784,31 @@ test('F6 tells the keys in use from what the app makes of the game, and what tha
   assert.match(press('F1'), /^เดินเท้า\nON_FOOT · เลือกเอง/);
   press('F6');
   assert.equal(box.hidden, true);
+});
+
+test('while playing the corner tells the keys in use for a moment only: the money of the game is there', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const p = page();
+  p.capture();
+  const box = p.elements.div;
+  const after = (ms) => { p.poll(ms); t.mock.timers.tick(ms); return box.hidden; };
+  assert.deepEqual([box.textContent, box.hidden], ['เดินเท้า', false]);
+  assert.equal(after(3100), true);
+  p.down('F1');
+  assert.deepEqual([box.textContent, box.hidden], ['รถและเรือ', false], 'other keys');
+  p.look({ ui: 'list' });
+  assert.deepEqual([box.textContent, box.hidden], ['เมนู', true], 'a menu shows what it is, and has text of its own there');
+  for (let i = 0; i < 3; i++) { p.poll(400); p.look(); }
+  assert.deepEqual([box.textContent, box.hidden], ['รถและเรือ', true], 'the same keys as before the menu');
+  p.down('F6');
+  assert.equal(after(5000), false, 'with details it stays');
+});
+
+test('the button that the page keeps in the corner is not over the health of the game while playing', () => {
+  const p = page(), corner = { style: { visibility: '' } };
+  p.document.elementFromPoint = (x, y) => (x < 40 && y < 40 ? { closest: (what) => (what === 'button' ? corner : null) } : null);
+  p.capture();
+  assert.equal(corner.style.visibility, 'hidden');
+  p.down('F8');
+  assert.equal(corner.style.visibility, '');
 });

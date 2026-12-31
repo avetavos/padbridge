@@ -182,8 +182,10 @@ function findHud(grey, known) {
     panel = true;
     const part = (from, to) => rows.slice(Math.round(from * unit), Math.round(to * unit));
     const empty = (...at) => part(...at).filter((n) => n > 1).length < 2;
+    // Over the first line only the dots of a letter such as Ü, 8 lit pixels in a row (1080p). A line of text has 39 or more.
+    const over = part(5, 12).every((n) => n <= 12 * unit);
     const line = (...at) => part(...at).every((n) => n > 0);
-    if (line(43, 58) && empty(61, 70) && empty(33, 40) && empty(5, 12) && (line(15, 30) || empty(15, 30))) card = true;
+    if (line(43, 58) && empty(61, 70) && empty(33, 40) && over && (line(15, 30) || empty(15, 30))) card = true;
   }
   // In the air a scale of short level lines runs down the middle of the map, 16 apart. It moves as the
   // nose goes up and down, and the player's arrow hides part of it.
@@ -211,7 +213,8 @@ function findHud(grey, known) {
 
 /**
  * Everything that has to be closed again (pause menu, map, phone, lists) says so in the same spot:
- * "BACK", "EXIT" or "CLOSE MENU" (a list over the map) and a round B. `grey` is 50 x 16 values, half size, from x 1782, y 1022.
+ * "BACK", "EXIT", "CLOSE MENU" (a list over the map) or "NO" (to a question) and a round B. A shop that does not
+ * let the player out yet, in a mission, ends with "SELECT" and a round A instead. `grey` is 50 x 16 values, half size, from x 1782, y 1022.
  */
 function findExit(grey) {
   // Rows 1-14, columns 3-49.
@@ -256,8 +259,39 @@ function findExit(grey) {
     '#..-##-.####-##--..-.####-.',
     '.-.--.--...--..-.--.--..-..',
   ];
+  // shortcut: a longer word that ends in NO reads as one too; look left of it if the game ever has one.
+  const NO = [
+    '.............-...--..---...',
+    '............-##.-##--###.-.',
+    '............-##--##-.###..-',
+    '............-##.-##-##-.#.-',
+    '............-###.##-##-.##-',
+    '............-######-##-.##-',
+    '............-##.###-##-.##-',
+    '............-##-###-##-.##-',
+    '............-##--##-.#..#.-',
+    '............-##-..#-.####-.',
+    '.............-.-.-...-..-..',
+  ];
+  // The end of it: the S and the first E are outside.
+  const SELECT = [
+    '-----..-----..---..------..',
+    '###-##-.-####.-.###.-#####-',
+    '##.-##-.-####.-##.##-.####-',
+    '#.--##-.-##---.##-.#.-.#.-.',
+    '##.-##-.-####..##-..-..#.-.',
+    '##.-##-.-####..##-.....#.-.',
+    '#.--##-.-##---.##---...#.-.',
+    '#.--##---##--..##-.#...#.-.',
+    '#..-##..-##...-##.##...#.-.',
+    '###-####-####.-.###.-..#.-.',
+    '...--....--...-.--.--..-.-.',
+  ];
+  // The disc without its letter.
+  const DISC = EXIT.map((row, y) => (y > 2 && y < 10 ? `${row.slice(0, 37)}.......${row.slice(44)}` : row));
   const like = (rows, y, part) => likeness(grey, 50, rows, 3, y, part);
-  return Math.max(like(EXIT, 1, { to: 30 }), like(BACK, 2), like(MENU, 2)) > 0.72 && like(EXIT, 1, { from: 33 }) > 0.6;
+  if (like(SELECT, 2) > 0.72 && like(DISC, 1, { from: 33 }) > 0.6) return true;
+  return Math.max(like(EXIT, 1, { to: 30 }), like(BACK, 2), like(MENU, 2), like(NO, 2)) > 0.72 && like(EXIT, 1, { from: 33 }) > 0.6;
 }
 
 /**
@@ -298,8 +332,8 @@ function findRing(data) {
   const arc = (cx, cy) => around.filter(([dx, dy]) => {
     const at = (radius) => pixel(cx + radius * dx, cy + radius * dy);
     const i = at(31), green = data[i + 1];
-    // Muted purple, before it fills with pink, with a dark outline.
-    return green >= 55 && data[i] >= green + 6 && data[i + 2] >= green - 6 && green - Math.min(...[36, 37, 38].map((radius) => data[at(radius) + 1])) > 18;
+    // Muted purple, before it fills with pink near the right angle and with white elsewhere. With a dark outline.
+    return green >= 55 && data[i] >= green + (green > 225 ? -6 : 6) && data[i + 2] >= green - 6 && green - Math.min(...[36, 37, 38].map((radius) => data[at(radius) + 1])) > 18;
   }).length >= 6;
   if (!arc(51.5, 51.5) && !arc(47.5, 47.5)) return false;       // not quite in the middle, depending on the size
 
@@ -342,7 +376,7 @@ const PARTS = [
  * are the pad's buttons that are pressed. It calls
  * `follow` with the pad's buttons that were on screen before, `marks`, as soon as it knows where they are
  * now. `about` is the kind of vehicle when the game shows its controls. Only when asked for: `ring` looks for
- * the ring of a lock, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
+ * the ring of a lock, `everywhere` for new buttons in the whole picture instead of a quarter, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
  * `shadow` a small copy of the whole picture as `shadowPixels`.
  */
 function createScan(parts, matcher) {
@@ -353,59 +387,155 @@ function createScan(parts, matcher) {
     paint.imageSmoothingQuality = 'medium';
     return paint;
   };
-  const paint = context(640, 512);
+  /**
+   * Two ways to get at the picture. `take` is given a frame. `read` gives parts of it on a sheet of w x h, each
+   * `{ from, to, exact }`, `from` in a 1080p picture. `area` is a part of the picture at 720p.
+   */
+  function byCanvas() {
+    let whole, small, u, v;
+    const sheets = {};
+    const read = (w, h, list) => {
+      const paint = sheets[`${w} ${h}`] ??= context(w, h);
+      if (list.length > 1) paint.clearRect(0, 0, w, h);
+      for (const { from: [x, y, width, height], to, exact } of list) {
+        paint.imageSmoothingEnabled = !exact;
+        paint.drawImage(whole.canvas, x * u, y * v, width * u, height * v, ...to);
+      }
+      return paint.getImageData(0, 0, w, h).data;
+    };
+    return {
+      read, parts: () => read(640, 512, parts),
+      // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
+      take(video, width, height) {
+        if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
+        u = width / 1920; v = height / 1080;
+        whole.drawImage(video, 0, 0, width, height);
+        return true;
+      },
+      area(x, y, w, h) {
+        small ??= context(1280, 256);
+        small.drawImage(whole.canvas, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
+        return small.getImageData(0, 0, w, h).data;
+      },
+    };
+  }
+  /** The graphics card makes the picture small before it is fetched, all at once: that takes a third of the time. */
+  function byCard() {
+    const gl = typeof OffscreenCanvas === 'function' && new OffscreenCanvas(1280, 1232).getContext('webgl2', { antialias: false, depth: false });
+    if (!gl) return null;
+    const program = gl.createProgram();
+    for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
+      uniform vec4 part; out vec2 at;
+      void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = part.xy + p * part.zw; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }`],
+    // The average of what goes into a pixel, or just what is in the middle of it. Less than half as small takes one
+    // sample, as a canvas does: the average of more is too soft for the letters of RB in a 720p stream.
+    [gl.FRAGMENT_SHADER, `#version 300 es
+      precision highp float;
+      uniform sampler2D picture; uniform vec2 pixel; uniform ivec2 steps; in vec2 at; out vec4 color;
+      void main() {
+        if (steps.x == 0) { color = texelFetch(picture, ivec2(at * vec2(textureSize(picture, 0))), 0); return; }
+        for (int j = 0; j < steps.y; j++) for (int i = 0; i < steps.x; i++) color += texture(picture, at + ((vec2(i, j) + 0.5) / vec2(steps) - 0.5) * pixel);
+        color /= float(steps.x * steps.y);
+      }`]]) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      gl.attachShader(program, shader);
+    }
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+    gl.useProgram(program);
+    gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+    for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+    const [part, pixel, steps] = ['part', 'pixel', 'steps'].map((name) => gl.getUniformLocation(program, name));
+    const sheet = new Uint8Array(1280 * 1232 * 4);
+    const everything = [{ from: [0, 0, 1920, 1080], to: [0, 0, 1280, 720] }, ...parts.map(({ to: [x, y, w, h], ...more }) => ({ ...more, to: [x, y + 720, w, h] }))];
+    let u, v;
+    const read = (width, height, list, out = new Uint8Array(width * height * 4)) => {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      for (const { from: [x, y, w, h], to, exact } of list) {
+        gl.viewport(...to);
+        gl.uniform4f(part, x / 1920, y / 1080, w / 1920, h / 1080);
+        gl.uniform2f(pixel, w / 1920 / to[2], h / 1080 / to[3]);
+        gl.uniform2i(steps, exact ? 0 : Math.max(1, Math.floor((w * u) / to[2] + 0.01)), Math.max(1, Math.floor((h * v) / to[3] + 0.01)));
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      }
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+      return out;
+    };
+    const area = (x, y, w, h) => {
+      const out = new Uint8Array(w * h * 4);
+      for (let row = 0; row < h; row++) out.set(sheet.subarray(4 * ((y + row) * 1280 + x), 4 * ((y + row) * 1280 + x + w)), 4 * row * w);
+      return out;
+    };
+    return {
+      read, area, parts: () => area(0, 720, 640, 512),
+      // With `only`, [x, y, w, h] in a 720p picture, just that part: waiting for all of it takes most of the time.
+      take(video, width, height, only) {
+        u = width / 1920; v = height / 1080;
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+        if (!only) read(1280, 1232, everything, sheet);
+        else {
+          const [x, y, w, h] = only;
+          const part = read(w, h, [{ from: [x * 1.5, y * 1.5, w * 1.5, h * 1.5], to: [0, 0, w, h] }]);
+          for (let row = 0; row < h; row++) sheet.set(part.subarray(4 * row * w, 4 * (row + 1) * w), 4 * ((y + row) * 1280 + x));
+        }
+        return !gl.isContextLost() && !gl.getError();           // the driver can restart, and take it all with it
+      },
+    };
+  }
+  let picture = byCard() ?? byCanvas();
   const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
-  let whole, wheel, area, centre, text, scene, corner = [], marks = [], band = 0;
+  let wheel, corner = [], marks = [], band = 0, lately = [], ids = 0;
+  /** Where a part `2 * reach` wide begins, with `at` in the middle if there is room. */
+  const around = (at, size, reach) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
   const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  // Something light behind a round one makes it look up to 21 wide instead of 18, but one that is down has 14 to 15.
+  const less = ({ button, size }, old) => size < old.size * 0.9 && (size < 16 || !/^[ABXY]$/.test(button));
   /** What has not really moved stays exactly where it was. A disc that is down is smaller, all at once: its label is not. */
   const steady = (hit, old) => (old ? {
-    ...hit, ...(apart(hit, old) < 1 && { x: old.x, y: old.y }), ...(hit.size < old.size * 0.9 && { size: old.size, wide: old.wide, down: true }),
+    ...hit, ...(apart(hit, old) < 1 && { x: old.x, y: old.y }), ...(less(hit, old) && { size: old.size, wide: old.wide, down: true }),
   } : hit);
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
-  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, ring, ocr, shadow }, follow) => {
-    const u = width / 1920, v = height / 1080;
-    // Every draw from a video frame converts all of it again, so do that once and cut the parts from the copy.
-    if (whole?.canvas.width !== width || whole.canvas.height !== height) whole = context(width, height);
-    whole.drawImage(video, 0, 0, width, height);
-    const frame = whole.canvas;
+  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow, only, at = {} }, follow) => {
+    let part;
+    if (only) {
+      const xs = only.map(({ x }) => around(x, 1280, 72)), ys = only.map(({ y }) => around(y, 720, 72));
+      const [x, y] = [Math.min(...xs), Math.min(...ys)];
+      part = [x, y, Math.max(...xs) + 144 - x, Math.max(...ys) + 144 - y];
+    }
+    if (!picture.take(video, width, height, part)) (picture = byCanvas()).take(video, width, height);
 
     /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
     const search = (x, y, w, h, known = []) => {
-      area ??= context(1280, 256);
-      area.drawImage(frame, x * 1.5 * u, y * 1.5 * v, w * 1.5 * u, h * 1.5 * v, 0, 0, w, h);
-      return matchPrompts(area.getImageData(0, 0, w, h).data, w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y })))
+      return matchPrompts(picture.area(x, y, w, h), w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y, pressed: mark.down || down.includes(mark.button) })))
         .map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
     };
     // Some move with what they belong to, and their labels have to keep up. So they come before everything
     // else: close to where they were, then further around.
-    const found = marks.map((mark) => {
+    const found = (only ?? marks.map((mark) => ({ ...mark, ...at[mark.id] }))).map((mark) => {
       for (const reach of [24, 72]) {
-        const from = (at, size) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
-        const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach, [mark])
+        const [hit] = search(around(mark.x, 1280, reach), around(mark.y, 720, reach), 2 * reach, 2 * reach, [mark])
           .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
-        if (hit) return { ...steady(hit, mark), times: mark.times + 1, missed: 0 };
+        if (hit) return { ...steady(hit, mark), id: mark.id, times: mark.times + 1, missed: 0 };
       }
       return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
     }).filter(({ missed }) => missed < 3);
+    if (only) return { marks: found.filter(({ missed }) => !missed) };
     // The page with the controls has View here, and over the controller what they are for: the width tells.
     let about;
     if (found.some(({ button, x, y }) => button === 'VIEW' && Math.hypot(x - 664, y - 176) < 4)) {
-      area.drawImage(frame, 1110 * u, 192 * v, 375 * u, 28.5 * v, 0, 0, 250, 19);
-      const { data } = area.getImageData(0, 0, 250, 19), lit = [];
+      const data = picture.area(740, 128, 250, 19), lit = [];
       for (let i = 0; i < 250 * 19; i++) if (data[4 * i + 1] > 190) lit.push(i % 250);
       const wide = Math.max(...lit) - Math.min(...lit) + 1;
-      about = { 188: 'drive', 64: 'drive', 76: 'fly' }[[188, 64, 76].find((w) => Math.abs(wide - w) < 2)];    // land and water, bicycle, aircraft
+      about = { 188: 'drive', 64: 'drive', 76: 'fly', 55: 'aim' }[[188, 64, 76, 55].find((w) => Math.abs(wide - w) < 2)];    // land and water, bicycle, aircraft, aiming
     }
     if (found.length) follow({ marks: [...corner, ...found.filter(({ times }) => times > 1)], about });
 
-    for (const { from: [x, y, w, h], to, exact } of parts) {
-      paint.imageSmoothingEnabled = !exact;
-      paint.drawImage(frame, x * u, y * v, w * u, h * v, ...to);
-    }
-    const { data } = paint.getImageData(0, 0, 640, 512);
+    const data = picture.parts();
     toGrey(data, grey);
     const seen = { ui: null, map: false, clock: false, card: false, panel: false, air: false, route: false, bars: false, blank: false };
 
@@ -428,10 +558,9 @@ function createScan(parts, matcher) {
     } else if (!seen.blank) Object.assign(seen, findHud(grey.subarray(0, 640 * 480), known));
 
     if (wantWheel) {
-      wheel ??= { paint: context(400, 345), grey: new Uint8Array(400 * 345) };
-      wheel.paint.drawImage(frame, 560 * u, 180 * v, 800 * u, 690 * v, 0, 0, 400, 345);
-      toGrey(wheel.paint.getImageData(0, 0, 400, 345).data, wheel.grey);
-      Object.assign(seen, findSlot(wheel.grey));
+      wheel ??= new Uint8Array(400 * 345);
+      toGrey(picture.read(400, 345, [{ from: [560, 180, 800, 690], to: [0, 0, 400, 345] }]), wheel);
+      Object.assign(seen, findSlot(wheel));
     }
     if (prompts) {
       // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
@@ -440,56 +569,72 @@ function createScan(parts, matcher) {
       corner = search(988, 464, 292, 256, [...corner, ...held]).filter(({ x, y }) => x >= 1040 && y >= 480)
         .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 3)))
         .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
-      seen.hits = corner.filter(({ button }) => /^[ABXY]$/.test(button));
+      // The list of the game ends at 1244. One further in floats on something in the world.
+      seen.hits = corner.filter(({ button, x }) => /^[ABXY]$/.test(button) && x > 1200);
       if (seen.hits[0]) seen.hits[0].first = true;
       if (corner.some(({ button }) => button === 'UD')) seen.zoom = true;
+      if (corner.some(({ button }) => button === 'RY')) seen.scroll = true;
       // Swimming, the game offers RESET (View) and DIVE (RB) together.
       if (['VIEW', 'RB'].every((id) => corner.some(({ button }) => button === id))) seen.water = true;
+      // At a workout LIFT, or LOWER, has both triggers side by side, over the B to stop.
+      const rt = corner.find(({ button }) => button === 'RT');
+      const beside = ({ button, x, y }) => (button === 'LT' && Math.abs(y - rt.y) < 4 && rt.x - x > 0 && rt.x - x < 40) || (button === 'B' && y > rt.y + 20);
+      if (rt && corner.filter(beside).length === 2) seen.lift = true;
+      // A lift: the left stick goes up and down, over the B to leave it.
+      if (['LY', 'B'].every((id) => corner.some(({ button }) => button === id))) seen.stick = true;
+      // The Photo Studio alone has both whole sticks in that column: MOVE and ANGLE.
+      const [left, right] = ['L', 'R'].map((stick) => corner.find(({ button }) => button === stick));
+      if (left && right && Math.abs(left.x - right.x) < 4 && right.y > left.y) seen.studio = true;
       seen.marks = [...corner];
       const fresh = (hit, among) => among.every((other) => apart(hit, other) > 10);
       // The help text is one line in the middle, and can name a button that is down already too. What looks like
       // a button there is one. When the text changes, all that was there before is gone.
       const inHelp = ({ x, y }) => x >= 240 && x < 1040 && Math.abs(y - 690) < 10;
-      const help = search(200, 666, 880, 48, held.map((button) => ({ ...button, x: 640, along: 400 }))).filter(inHelp);
+      // The tutorial draws "Hold LT to aim" as down with nobody holding it, so with time to spare look for those too.
+      const low = everywhere ? ['LT', 'RT', 'LB', 'RB'] : [...held.map(({ button }) => button), ...lately];
+      const help = search(200, 666, 880, 48, [...new Set(low)].map((button) => ({ button, x: 640, y: 690, size: 17, wide: 17, along: 400 }))).filter(inHelp);
+      lately = help.filter((hit) => hit.down).map(({ button }) => button);
       marks = [];
       for (const mark of found) {
         if (!fresh(mark, seen.marks) || (mark.missed && help.length && inHelp(mark))) continue;
         marks.push(mark);
         if (mark.times > 1) seen.marks.push(mark);            // something seen only once may be nothing
       }
-      for (const hit of help) {
+      // So are the two for the bottles and the one for the other page, while the weapon wheel is open.
+      const ofWheel = wantWheel ? [...search(36, 666, 132, 48), ...search(520, 22, 240, 48)] : [];
+      for (const hit of [...help, ...ofWheel]) {
         if (!fresh(hit, seen.marks)) continue;
-        marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, times: 2, missed: 0 }];
+        marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, id: ids += 1, times: 2, missed: 0 }];
         seen.marks.push(hit);
       }
-      // New ones can be anywhere: look in one part of the picture after another.
-      band = (band + 180) % 720;
-      for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
-        if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
+      // New ones can be anywhere but on the small map: look in one part of the picture after another, or in all if there is time.
+      const onMap = ({ x, y }) => seen.map && Math.abs(1.5 * x - seen.at.x - seen.at.w / 2) < seen.at.w / 2 && Math.abs(1.5 * y - 600 - seen.at.y - seen.at.h / 2) < seen.at.h / 2;
+      for (let left = everywhere ? 4 : 1; left--;) {
+        band = (band + 180) % 720;
+        for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
+          if (fresh(hit, seen.marks) && fresh(hit, marks) && !onMap(hit)) marks.push({ ...hit, id: ids += 1, times: 1, missed: 0 });
+        }
       }
+      // A car without its key: the stick to pull back, in the middle of the screen.
+      if (seen.marks.some(({ button, x, y }) => button === 'RS_DOWN' && Math.hypot(x - 642, y - 362) < 30)) seen.pull = true;
       seen.loose = marks.length > 0;
       seen.about = about;
     }
     if (ring) {
-      centre ??= context(96, 96);
-      const side = (96 * height) / 900;
-      centre.drawImage(frame, (width - side) / 2, (height - side) / 2, side, side, 0, 0, 96, 96);
-      seen.breakIn = findRing(centre.getImageData(0, 0, 96, 96).data);
+      const side = 115.2, wide = (side * height * 1920) / 1080 / width;                 // square, whatever the shape of the picture
+      seen.breakIn = findRing(picture.read(96, 96, [{ from: [(1920 - wide) / 2, (1080 - side) / 2, wide, side], to: [0, 0, 96, 96] }]));
     }
     if (ocr) {
-      text ??= context(ocr.width, ocr.height);
-      text.clearRect(0, 0, ocr.width, ocr.height);
+      const list = [];
       for (const [name, { left, top, x, y, w, h }] of Object.entries(ocr.regions)) {
-        if (name !== 'card') text.drawImage(frame, left * 1.5 * u, top * 1.5 * v, w * 1.5 * u, h * 1.5 * v, x, y, w, h);
-        else if (seen.panel) text.drawImage(frame, seen.at.x * u, (600 + seen.at.y - 1.25 * seen.at.h) * v, seen.at.w * u, 1.2 * seen.at.h * v, x, y, w, h);
+        if (name !== 'card') list.push({ from: [left * 1.5, top * 1.5, w * 1.5, h * 1.5], to: [x, y, w, h] });
+        else if (seen.panel) list.push({ from: [seen.at.x, 600 + seen.at.y - 1.25 * seen.at.h, seen.at.w, 1.2 * seen.at.h], to: [x, y, w, h] });
       }
-      seen.pixels = text.getImageData(0, 0, ocr.width, ocr.height).data;
+      seen.pixels = Uint8ClampedArray.from(picture.read(ocr.width, ocr.height, list));
     }
     if (shadow && !seen.blank) {
       try {
-        scene ??= context(512, 288);
-        scene.drawImage(frame, 0, 0, 512, 288);
-        seen.shadowPixels = scene.getImageData(0, 0, 512, 288).data;
+        seen.shadowPixels = Uint8ClampedArray.from(picture.read(512, 288, [{ from: [0, 0, 1920, 1080], to: [0, 0, 512, 288] }]));
       } catch { /* the game can be read without it */ }
     }
     return seen;
@@ -526,7 +671,7 @@ function createReader(matcher) {
   }
   let worker, fallback, retried = false;
   return async (video, job, follow) => {
-    if (fallback) return fallback(video, job, follow);
+    if (fallback) return job.only ? undefined : fallback(video, job, follow);        // here, that would hold up the whole picture
     let timer, frame, timedOut = false;
     try {
       const starting = !worker;
@@ -600,11 +745,13 @@ function createShadowSampler(pad, report) {
  */
 function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
   const { createMatcher, createLabels } = globalThis.padPrompts;
-  const read = createReader(createMatcher);
+  const read = createReader(createMatcher), chase = typeof Worker === 'function' && createReader(createMatcher);
   const label = createLabels(keys);
   let known = { x: 33, y: 284, w: 300, h: 167 };                // where the small map is by default
   let mode = null, labels = null;
   let video = null, busy = false, last = -Infinity, loose = false;
+  // The marks on the screen. Where those that belong to something in the world were last, by their id, and when.
+  let marks = [], about, places = {}, chasing = false;
   const shadow = reportShadow && createShadowSampler(pad, reportShadow);
   let source = {}, stream = 0;                                 // counts up when the picture comes from elsewhere
   let words = null, reading = false, nextRead = 0;
@@ -620,6 +767,32 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     if (of === stream) words = result && ms <= 600 ? { ...result, sampled, ms } : null;
   }
 
+  /** Puts the labels where a picture from `now` has them, or a later one that was read sooner. */
+  function place(from, next, now) {
+    const before = places;
+    places = {};
+    marks = next.map((mark) => {
+      if (!mark.id) return mark;
+      const old = before[mark.id];
+      if (old && (old.now > now || mark.missed)) { places[mark.id] = old; return { ...mark, x: old.x, y: old.y }; }
+      const moved = old && Math.hypot(old.x - mark.x, old.y - mark.y) >= 1 ? now : old?.moved;
+      places[mark.id] = { x: mark.x, y: mark.y, now, moved };
+      return mark;
+    });
+    label(labels, from, marks, about);
+  }
+  /** Reading a whole picture takes longer than it lasts. Meanwhile this only looks where the moving ones went. */
+  async function keepUp() {
+    const now = performance.now(), from = video, { videoWidth: width, videoHeight: height } = from;
+    const only = marks.filter(({ id }) => now - places[id]?.moved < 500);
+    if (!chase || chasing || !only.length || mode !== 'auto' || document.hidden || pad.watching() === null) return;
+    chasing = true;
+    try {
+      const seen = await chase(from, { width, height, only, down: pad.pressing() }, () => {});
+      if (seen && from === video && mode === 'auto' && pad.watching() !== null) place(from, marks.map((mark) => seen.marks.find(({ id }) => id === mark.id) ?? { ...mark, missed: 1 }), now);
+    } catch { /* the whole picture has them as well */ } finally { chasing = false; }
+  }
+
   async function look() {
     let wait = pad.watching();
     if (wait && loose) wait = 0;            // a label has to keep up with what it is on
@@ -633,11 +806,11 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     try {
       // The stream can change, or the player stop, during a read. An old picture is worse than none.
       const late = () => from !== video || from.videoWidth !== width || from.srcObject !== srcObject || document.hidden || pad.watching() === null || performance.now() - now > 250;
-      const follow = ({ marks, about }) => { if (mode === 'auto' && !late()) label(labels, from, marks, about); };
+      const follow = (seen) => { if (mode === 'auto' && !late()) { about = seen.about; place(from, seen.marks, now); } };
       const also = pad.looksFor();
       const ocr = also.words && !reading && now >= nextRead ? recognition?.layout : undefined;
       const sample = srcObject?.active && srcObject.getVideoTracks().length ? shadow?.prepare(now, same) : undefined;
-      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, ring: also.ring, ocr, shadow: !!sample }, follow);
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: wait > 0, ring: also.ring, ocr, shadow: !!sample, at: places }, follow);
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
       follow(seen);
@@ -659,6 +832,7 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     const of = video;
     of.requestVideoFrameCallback(() => { if (of === video) frame(); });
     look();
+    keepUp();
   }
   setInterval(() => {
     const next = playingVideo() ?? null;

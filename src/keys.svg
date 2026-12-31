@@ -73,6 +73,7 @@
   <svg id="Tab" x="202" y="222" width="32" height="28" viewBox="0 0 32 28"><text x="16" y="19.7" textLength="28.0" lengthAdjust="spacingAndGlyphs">Tab</text></svg>
   <svg id="Caps" x="246" y="222" width="42" height="28" viewBox="0 0 42 28"><text x="21" y="19.7" textLength="37.8" lengthAdjust="spacingAndGlyphs">Caps</text></svg>
   <svg id="Esc" x="300" y="222" width="32" height="28" viewBox="0 0 32 28"><text x="16" y="19.7" textLength="27.5" lengthAdjust="spacingAndGlyphs">Esc</text></svg>
+  <svg id="ShiftCtrl" x="344" y="222" width="34" height="28" viewBox="0 0 34 28"><text x="17" y="12" font-size="13" textLength="30" lengthAdjust="spacingAndGlyphs">Shift</text><text x="17" y="25" font-size="13" textLength="25" lengthAdjust="spacingAndGlyphs">Ctrl</text></svg>
   <svg id="PgUp" x="8" y="258" width="43" height="28" viewBox="0 0 43 28"><text x="21.5" y="19.7" textLength="39.0" lengthAdjust="spacingAndGlyphs">PgUp</text></svg>
   <svg id="PgDn" x="63" y="258" width="43" height="28" viewBox="0 0 43 28"><text x="21.5" y="19.7" textLength="38.8" lengthAdjust="spacingAndGlyphs">PgDn</text></svg>
   <svg id="Home" x="118" y="258" width="45" height="28" viewBox="0 0 45 28"><text x="22.5" y="19.7" textLength="40.9" lengthAdjust="spacingAndGlyphs">Home</text></svg>

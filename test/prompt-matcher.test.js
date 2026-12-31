@@ -13,11 +13,17 @@ const strokes = {
     (x > -2.9 && [[0.6, -1.45], [0.9, 1.75]].some(([right, middle]) => Math.abs(Math.hypot(Math.max(0, x - right), y - middle) - 1.6) < 0.8)),
   X: (x, y) => Math.abs(Math.abs(x) - Math.abs(y) * 0.73) < 0.88,
   Y: (x, y) => (y > 0 ? Math.abs(x) : Math.abs(Math.abs(x) + y * 0.73)) < 0.88,
+  // Left of the middle, as in the help boxes of the tutorial.
+  L: (x, y) => y < 3.85 && x > -2.3 && (x < -0.74 || (y > 2.3 && x < 2.85)),
+  R: (x, y) => Math.abs(x + 2) < 0.95 || (x > -2 && x < 2.2 && (y < -2.8 || Math.abs(y - 0.4) < 0.8)) || (x > 1.2 && x < 3 && y < 0.6) || (y > 0 && Math.abs(x - y * 0.5 - 0.6) < 1),
+  I: (x) => Math.abs(x + 1.5) < 0.8,
+  '=': (x, y) => [-3.4, -0.3, 3].some((line) => Math.abs(y - line) < 0.6),
   O: (x, y) => Math.abs(Math.hypot(x, y) - 3.2) < 0.9,
   '+': (x, y) => Math.abs(x) < 0.85 || Math.abs(y) < 0.85,
   ' ': () => false,
 };
-function detect(symbols, size, light) {
+/** `blue`: how much more of it there is than of red and green. `pink`: how much less green. `ink`: how bright the letter is. `behind(u, v)`: what is behind someone. */
+function detect(symbols, size, light, blue = 0, ink = 0, behind = () => false, pink = 0) {
   const width = 40, height = symbols.length * 40;
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -26,11 +32,13 @@ function detect(symbols, size, light) {
       let bright = 0;
       for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
         const u = (x + dx - 20) * 18 / size, v = (y % 40 + dy - 20) * 18 / size;
-        const ink = Math.abs(u) < 4 && Math.abs(v) < 4 && stroke(u, v);
-        if (Math.hypot(u, v) < 9 && !ink) bright++;
+        const letter = Math.abs(u) < 4 && Math.abs(v) < 4 && stroke(u, v);
+        if (Math.hypot(u, v) < 9) bright += (letter ? ink / light : 1) * (behind(u, v) ? 0.75 : 1);
       }
       const i = 4 * (y * width + x);
       rgba.fill(light * bright / 4, i, i + 3);
+      rgba[i + 2] += blue * bright / 4;
+      rgba[i + 1] -= pink * bright / 4;
       rgba[i + 3] = 255;
     }
   }
@@ -47,8 +55,37 @@ test('locates each face button once at the sizes of the game and at several brig
     }
   }
 });
+test('finds the L of the whole left stick, whose letter is not in the middle of the disc', () => {
+  for (const size of [18, 19, 20]) assert.deepEqual(detect('L', size, 250).map(({ button, x }) => [button, Math.abs(x - 20) <= 1]), [['L', true]], `of ${size}`);
+});
+test('a letter is black: the wires of a fence that cross before a light wall are not a Y', () => {
+  for (const size of [17, 18, 19]) for (const light of [170, 250]) {
+    assert.deepEqual(detect('XABY', size, light, 0, light * 0.4).map((hit) => hit.button), ['X', 'A', 'B', 'Y'], `washed out by the stream, ${size} at ${light}`);
+    assert.deepEqual(detect('XABY', size, light, 0, light * 0.68), [], `wires, ${size} at ${light}`);
+  }
+});
+test('a button that is partly behind someone is drawn less bright there, and found all the same', () => {
+  for (const size of [18, 19, 20]) for (let at = -8; at <= 8; at++) {
+    for (const [side, behind] of Object.entries({ right: (u) => u > at, left: (u) => u < at, below: (u, v) => v > at, slanted: (u, v) => u + v > at })) {
+      assert.deepEqual(detect('XAY', size, 250, 0, 45, behind).map((hit) => hit.button), ['X', 'A', 'Y'], `${side} of ${at}, ${size}`);
+    }
+    assert.deepEqual(detect('Y', size, 215, 28, 45, (u) => u > 2), [], 'a sign on the small map has a colour');
+  }
+});
+test('the stick in the ring of a lock is pink at the right angle, and is found all the same', () => {
+  for (const size of [18, 19, 20]) {
+    for (const pink of [0, 28, 58]) assert.deepEqual(detect('R', size, 253, pink && 22 - pink, 60, undefined, pink).map((hit) => hit.button), ['R'], `of ${size}, ${pink} less green`);
+  }
+});
+test('a violet lamp with lines across it is not the menu button, which has no colour', () => {
+  for (const size of [17, 18, 19]) {
+    assert.deepEqual(detect('=', size, 225).map((hit) => hit.button), ['MENU'], `of ${size}`);
+    assert.deepEqual(detect('=', size, 225, 28), [], `a lamp of ${size}`);
+  }
+});
 test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
   assert.deepEqual(detect('O+ ', 18, 185), []);
+  for (const size of [18, 19, 20]) assert.deepEqual(detect('I', size, 250), [], 'an upright line');
   assert.deepEqual(detect('A', 11, 250), [], 'the player on the small map');
   assert.deepEqual(matchPrompts(new Uint8ClampedArray(100 * 100 * 4).fill(90), 100, 100), []);
 });
@@ -56,6 +93,19 @@ test('ignores unmarked discs, unrelated symbols and flat backgrounds', () => {
 test('tells a button that cannot be used, which the game draws grey', () => {
   for (const [light, dim] of [[250, false], [103, true]]) {
     assert.deepEqual(detect('XABY', 18, light).map((hit) => hit.dim), Array(4).fill(dim), `a disc of ${light}`);
+  }
+  // On the land of the map, which is brighter than the button: only its thin outline is darker.
+  for (const at of [0, 0.25, 0.5]) {
+    const rgba = new Uint8ClampedArray(40 * 40 * 4).fill(255);
+    for (let y = 0; y < 40; y++) for (let x = 0; x < 40; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = x + dx - 20 - at, v = y + dy - 20 - at, r = Math.hypot(u, v);
+        sum += r > 9.8 ? 182 : r > 8.5 || (Math.abs(v) < 4 && strokes.X(u, v)) ? 10 : 103;
+      }
+      rgba.fill(sum / 4, 4 * (y * 40 + x), 4 * (y * 40 + x) + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, 40, 40).map(({ button, dim }) => [button, dim]), [['X', true]], `on land, ${at} between pixels`);
   }
 });
 
@@ -108,6 +158,12 @@ test('a disc that is down, small and pale, is still told where it was', () => {
     }
     assert.deepEqual(picture('O', behind, [{ button: 'A', x: 46, y: 25, size: 18, wide: 18 }]), [], 'something else');
   }
+  // The stream can wash the letter out. While the player holds that button, a disc right there is enough.
+  const here = { button: 'B', x: 40, y: 30, size: 18, wide: 18 }, dark = () => 20;
+  assert.deepEqual(picture('O', dark, [here]), []);
+  assert.deepEqual(picture('O', dark, [{ ...here, pressed: true }]), [['B', true]], 'no letter to read');
+  assert.deepEqual(picture('O', dark, [{ ...here, x: 46, pressed: true }]), [], 'a disc beside it');
+  assert.deepEqual(picture(undefined, () => 250, [{ ...here, pressed: true }]), [], 'a white wall');
 });
 
 test('finds the arrow that is meant, and the triggers', () => {
@@ -119,7 +175,7 @@ test('finds the arrow that is meant, and the triggers', () => {
     return matchPrompts(rgba, W, H, known);
   };
   const inside = (x, y, r) => (Math.abs(x) <= 2 + r && Math.abs(y) <= 8 + r) || (Math.abs(y) <= 2 + r && Math.abs(x) <= 8 + r);
-  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2, UD: (x, y) => Math.abs(y) > 2 };
+  const lit = { UP: (x, y) => y < -2, DOWN: (x, y) => y > 2, LEFT: (x) => x < -2, RIGHT: (x) => x > 2, UD: (x, y) => Math.abs(y) > 2, LR: (x) => Math.abs(x) > 2 };
   // LT: a block with its bottom right corner cut round, and letters with stems of two pixels.
   const block = (x, y, r) => Math.abs(x + 0.5) <= 7.5 + r && Math.abs(y) <= 8 + r && !(x > 2 && y > 2 && Math.hypot(x - 2, y - 2) > 6.5 + r);
   const letters = (x, y) => ((x === -5 || x === -4) && y >= -4 && y <= 3) || (y === 3 && x >= -5 && x <= -2) || (y === -4 && x >= 0 && x <= 5) || ((x === 2 || x === 3) && y >= -4 && y <= 3);
@@ -130,6 +186,22 @@ test('finds the arrow that is meant, and the triggers', () => {
       assert.ok(Math.hypot(hits[0].x - 50, hits[0].y - 30) <= 1.5, `${name} at ${hits[0].x}, ${hits[0].y}`);
     }
     assert.deepEqual(picture((x, y) => (inside(x, y, 0) ? 103 : inside(x, y, 1) ? 8 : undefined), behind), [], 'no arrow is lit');
+    const dot = (x, y) => { const r = Math.min(Math.hypot(x + 6.2, y), Math.hypot(x - 6.2, y)); return r < 3.4 ? 176 : r < 4.2 ? 0 : behind; };
+    const dots = (x, y) => [-0.33, 0, 0.33].flatMap((u) => [-0.33, 0, 0.33].map((v) => dot(x + u, y + v))).reduce((a, b) => a + b) / 9;
+    assert.deepEqual(picture(dots, behind), [], `two of the dots that count the pages of a panel, on ${behind}`);
+    // A thin outline takes on some of what is behind it, and the sea of the map is brighter than a grey button.
+    for (const [name, on] of Object.entries(lit)) {
+      const [hit] = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) ? 72 : undefined), 145);
+      assert.equal(hit?.button, name, `${name} on the sea`);
+      // On the land, brighter still, between two rows.
+      const between = (x, y) => [-0.25, 0.25].flatMap((u) => [0.25, 0.75].map((v) => [x + u, y + v]))
+        .reduce((sum, [u, v]) => sum + (inside(u, v, 0.5) ? (on(u, v) ? 250 : 103) : inside(u, v, 1.5) ? 8 : 160) / 4, 0);
+      const [there] = picture(between, 160);
+      assert.equal(there?.button, name, `${name} on the land`);
+      // The outline is a pixel and a half in a 1080p picture. On its way to 720p the light street behind can be left of one side.
+      const [thin] = picture((x, y) => (inside(x, y, 0) ? (on(x, y) ? 250 : 103) : inside(x, y, 1) && x < 9 ? (Math.abs(x) > 3 && Math.abs(y) === 3 ? 142 : 5) : undefined), 191);
+      if (!on(-8, 0)) assert.equal(thin?.button, name, `${name} on a light street`);     // not where the left one is lit: see docs/plan.md
+    }
     const hits = picture((x, y) => (block(x, y, 0) ? (letters(x, y) ? 5 : 250) : block(x, y, 1) ? 5 : undefined), behind);
     assert.deepEqual(hits.map(({ button }) => button), ['LT'], `LT on ${behind}`);
     assert.deepEqual(picture((x, y) => (block(x, y, 0) ? 250 : block(x, y, 1) ? 5 : undefined), behind), [], 'a white block');
@@ -154,7 +226,60 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
-test('tells the left stick pushed down, an L with an arrow under it, from the whole stick', () => {
+test('a white dot between the houses of the map is not an arrow: buttons have no colour', () => {
+  const W = 100, H = 60;
+  const picture = (dot, house, path) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    const put = (x, y, colour) => rgba.set(colour, 4 * (y * W + x));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = Math.abs(x - 50), v = Math.abs(y - 30), inside = (r) => (u <= 2 + r && v <= 8 + r) || (v <= 2 + r && u <= 8 + r);
+      put(x, y, inside(0) ? (x < 48 ? dot : u <= 2 && v <= 2 ? path : house) : inside(1) ? [5, 8, 12] : [40, 40, 40]);
+    }
+    return matchPrompts(rgba, W, H).map(({ button }) => button);
+  };
+  const white = [205, 214, 231];
+  assert.deepEqual(picture(white, [78, 92, 133], [85, 92, 111]), []);
+  assert.deepEqual(picture(white, [109, 112, 131], [109, 112, 128]), [], 'on a street');
+  assert.deepEqual(picture([247, 250, 254], [98, 100, 108], [98, 100, 114]), ['LEFT'], 'as the stream colours a real one');
+});
+
+test('the bars before a window are not an arrow, which has sharper edges when it is that dark', () => {
+  // A post, three bars and a rail across them, with the light of day above and below the rail.
+  for (const rail of [5, 8, 12]) for (const [dark, day] of [[60, 150], [68, 150], [68, 200]]) {
+    const width = 160, height = 96, rgba = new Uint8ClampedArray(width * height * 4).fill(255);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const u = x % 34 - 6, i = 4 * (y * width + x);
+      rgba.fill(u < 0 ? dark : u % 7 < 2 ? 18 : Math.abs(y - 48) < rail ? dark - 6 : day, i, i + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, width, height).map(({ button }) => button), [], `a rail of ${rail}, ${dark} before ${day}`);
+  }
+});
+test('finds a stick with arrows above and below in a corner of the screen and in a help box', () => {
+  const r = (u, v) => (Math.abs(v) < 4 && u > -2.6 && u < -1) || (v > -4 && v < -2.9 && u > -2 && u < 2) || (Math.abs(v) < 0.7 && u > -2 && u < 2) ||
+    (v > -3.6 && v < 0 && u > 1.5 && u < 3) || (v > 0 && v < 4 && Math.abs(u - v * 0.6 - 0.4) < 0.9);
+  const arrow = (u, v) => v > 5.4 && v < 8 && Math.abs(u) < (8 - v) * 0.95;
+  const draw = (size, ink) => {
+    const rgba = new Uint8ClampedArray(60 * 60 * 4).fill(255);
+    for (let y = 0; y < 60; y++) for (let x = 0; x < 60; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = (x + dx - 30) * 18.7 / size, v = (y + dy - 30) * 18.7 / size;
+        sum += Math.hypot(u, v) > 9.35 || ink(u, v) ? 10 : 250;
+      }
+      rgba.fill(sum / 4, 4 * (y * 60 + x), 4 * (y * 60 + x) + 3);
+    }
+    return matchPrompts(rgba, 60, 60).map(({ button, x, y }) => [button, Math.hypot(x - 30, y - 30) <= 1]);
+  };
+  const l = (u, v) => (Math.abs(v) < 4 && u > -2.6 && u < -1) || (v > 2.6 && v < 4 && u > -2.6 && u < 2.4);
+  for (const size of [18.7, 20]) {
+    assert.deepEqual(draw(size, (u, v) => l(u, v) || arrow(u, v) || arrow(u, -v)), [['LY', true]], `the left one, of ${size}`);
+    assert.ok(draw(size, l).every(([button]) => button !== 'LY'), `the whole left one, of ${size}`);
+    assert.deepEqual(draw(size, (u, v) => r(u, v) || arrow(u, v) || arrow(u, -v)), [['RY', true]], `of ${size}`);
+    assert.ok(draw(size, r).every(([button]) => button !== 'RY'), `the whole stick, of ${size}`);
+  }
+});
+
+test('tells the left stick pushed down or up, an L with an arrow under or over it, from the whole stick', () => {
   const W = 100, H = 60;
   /** A white disc of 20 at `cx`, 30 with a dark edge around it. `ink(u, v)`: where it is black, from its middle. */
   const picture = (ink, behind, known, cx = 50) => {
@@ -176,11 +301,43 @@ test('tells the left stick pushed down, an L with an arrow under it, from the wh
     for (const [what, ink] of [['no arrow', letter], ['an arrow up', (u, v) => letter(u, v) || arrow(u, -v)], ['nothing', () => false]]) {
       assert.ok(picture(ink, behind).every(([button]) => button !== 'LS_DOWN'), `${what}, on ${behind}`);
     }
+    // To hit the ball at mini golf, as measured in the game.
+    const low = (u, v) => (u > -3 && u < -1.3 && Math.abs(v) < 4.1) || (u > -3 && u < 2.5 && v > 2.7 && v < 4.1);
+    const up = (u, v) => v < -5.5 && v > -8.4 && Math.abs(u + 0.6) < (v + 8.4) * 0.8;
+    assert.deepEqual(picture((u, v) => low(u, v) || up(u, v), behind), [['LS_UP', true]], `up, on ${behind}`);
+    for (const [what, ink] of [['no arrow', low], ['an arrow down', (u, v) => letter(u, v) || arrow(u, v)], ['two arrows', (u, v) => letter(u, v) || arrow(u, v) || arrow(u, -v)], ['nothing', () => false]]) {
+      assert.ok(picture(ink, behind).every(([button]) => button !== 'LS_UP'), `not up: ${what}, on ${behind}`);
+    }
     // It has not been seen down. And where it just was, the little that is asked of a button that is down would
     // make it of the next button that comes up close by.
     const known = [{ button: 'LS_DOWN', x: 50, y: 30, size: 21, wide: 22 }];
     assert.deepEqual(picture((u, v) => letter(u, v) || arrow(u, v), behind, known), [['LS_DOWN', true]], `still there, on ${behind}`);
     assert.deepEqual(picture((u, v) => Math.abs(u) < 4.4 && Math.abs(v) < 4.4 && strokes.B(u / 1.1, v / 1.1), behind, known, 63), [['B', true]], `B next to where it was, on ${behind}`);
+  }
+});
+
+test('tells the right stick to pull back, as it is in a car without its key, from the whole stick and from slots in a post', () => {
+  // As measured in the game: the R a little above the middle of a disc of 19, and the arrow under it.
+  const r = (u, v) => (u > -2.7 && u < -1 && v > -4.3 && v < 4.3) || (v > -4.3 && v < -3 && u > -2 && u < 2.2) || (v > -0.7 && v < 0.6 && u > -2 && u < 2) ||
+    (u > 1.5 && u < 3.2 && v > -3.8 && v < 0.2) || (v > 0 && v < 4.3 && Math.abs(u - v * 0.55 - 0.4) < 0.95);
+  const arrow = (u, v) => v > 5.6 && v < 8.4 && Math.abs(u - 0.2) < (8.4 - v) * 0.95;
+  const slot = (u, v) => Math.hypot(u, v + 3) < 2.6 || (Math.abs(u) < 1.4 && v > -3 && v < 4.5) || Math.hypot(u, v - 13.5) < 2.6 || Math.hypot(u, v + 19.5) < 2.6;
+  const draw = (behind, ink, post) => {
+    const W = 80, H = 60, rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
+        const u = x + dx - 40, v = y + dy - 30, far = post ? Math.abs(u) : Math.hypot(u, v);
+        sum += far < 9.2 ? (ink(u, v) ? 22 : 254) : far < 10.6 ? 40 : behind;
+      }
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    return matchPrompts(rgba, W, H).filter(({ button }) => button === 'RS_DOWN').map(({ x, y }) => Math.hypot(x - 40, y - 30) <= 1.5);
+  };
+  for (const behind of [40, 120, 217]) {
+    assert.deepEqual(draw(behind, (u, v) => r(u, v) || arrow(u, v)), [true], `on ${behind}`);
+    assert.deepEqual(draw(behind, r), [], `the whole stick, on ${behind}`);
+    assert.deepEqual(draw(behind, slot, true), [], `a post with slots, on ${behind}`);
   }
 });
 
@@ -240,6 +397,13 @@ test('the keys of buttons to press together stay apart: they get smaller, each a
   assert.equal(gaps()[0], 3);
   label(keys, video, [at('LS', 101, 208), at('RS', 105, 208)]);
   assert.deepEqual(caps().map(([, side]) => side), [14, 14], 'no smaller than can be read');
+  // One key that presses both goes over the two of them, 24 wide and as far on as they are apart.
+  const one = { ...keys, chord: { 'LS+RS': 'Caps' } };
+  label(one, video, [at('LS', 101, 208), at('RS', 125, 208)]);
+  assert.deepEqual(caps(), [['Caps', 48, 24, 0]]);
+  assert.equal(parseFloat(inOrder()[0].style.translate), 89, 'in the middle of them');
+  label(one, video, [at('LS', 101, 208), at('RS', 1244, 691)]);
+  assert.deepEqual(caps().map(([name]) => name), ['Shift', 'C'], 'not when they are apart');
   label(keys, video, [at('A', 1244, 657), at('X', 1244, 691)]);
   assert.deepEqual(caps().map(([, side]) => side), [24, 24], 'the lines of the game are far enough apart');
 });
@@ -253,6 +417,11 @@ test('in a page of the pause menu the text gets the keys of the game, and the re
   label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');
   assert.deepEqual(texts(), ['Q', 'E', 'Space', 'R', 'N', 'Tab', 'Tab', '↵', '⌫'], 'the keys of a car, and another one to hold than to press');
   assert.deepEqual(inOrder().map(({ style }) => /[\d.]+turn/.exec(style.background)?.[0]).filter(Boolean), ['0.25turn'], 'as full as the ring of the game');
+  label({ ...labels, chord: {}, game: { foot: { LS: 'Shift', RS: 'C', chord: { 'LS+RS': 'Caps' } } } }, video, [...hits.slice(0, 2), at('LS', 900, 300), at('RS', 925, 300)]);
+  assert.deepEqual(texts(), ['Q', 'E', 'Caps'], 'one key for two buttons to press together');
+  label(labels, video, [...hits.slice(0, 2), at('A', 1248, 352), at('B', 1244, 691)]);
+  assert.deepEqual(texts(), ['Q', 'E', '↵', '⌫'], 'a shop has tabs too, and its own buttons in the last column, where no text of the pause menu comes');
+  label(labels, video, [...hits, at('LB', 900, 420, { ring: true, held: 0.25 }), at('LB', 900, 460, { said: true })], 'drive');
   label.press(['Tab', 'E']);
   assert.deepEqual(inOrder().filter(({ children: [cap] }) => cap.style.scale < 1).map(({ children: [cap] }) => cap.textContent), ['E', 'Tab', 'Tab'], 'the keys that are down');
   label.press([]);
@@ -295,5 +464,45 @@ test('there is a picture for every key that a command has', () => {
     const name = names.pictures[code] ?? names.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
     assert.ok(pictures.has(name), `${code}: ${name}`);
   }
-  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'ล้อ↕', 'Esc']) assert.ok(pictures.has(name), name);
+  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'ล้อ↕', 'Esc', 'ShiftCtrl']) assert.ok(pictures.has(name), name);
+});
+
+test('the arrow that opens the list is found on bright land of the map, where its outline falls between two pixels', () => {
+  const W = 80, H = 60;
+  // In 1080p: a cross of 28 with arms of 8, an outline of 1, and the right arm lit.
+  const arm = (x, y, r = 0) => (Math.abs(x) < 14 + r && Math.abs(y) < 4 + r) || (Math.abs(y) < 14 + r && Math.abs(x) < 4 + r);
+  const ink = (x, y) => (arm(x, y) ? (x > 4 ? 252 : 101) : arm(x, y, 1) ? 3 : 180);
+  // The game draws it in the same column every time.
+  for (const down of [0, 0.25, 0.5, 0.75, 1, 1.25]) {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const u of [0.25, 0.75]) for (const v of [0.25, 0.75]) sum += ink((x - 40 + u) * 1.5 + 1, (y - 30 + v) * 1.5 + down);
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, W, H).map(({ button }) => button), ['RIGHT'], `${down}`);
+  }
+});
+
+test('the grey left stick on the sea and on a road of the map is found wherever it falls between the rows', () => {
+  const W = 80, H = 60, within = (x, y, [a, b, c, d], r = 0) => x >= a - r && x < b + r && y >= c - r && y < d + r;
+  // In 1080p: the wide top of the stick, what is under it, and the L.
+  const parts = [[5, 30, 13, 18], [10, 26, 18, 32]], letter = [[15, 17, 16, 28], [15, 23, 26, 28]];
+  const ink = (x, y, behind) => {
+    const tip = y - 5;                                        // the small arrow above it
+    if (tip >= 0 && tip < 5 && Math.abs(x - 18) < 5 - tip) return 104;
+    if (letter.some((part) => within(x, y, part))) return 3;
+    if (parts.some((part) => within(x, y, part))) return 105;
+    return parts.some((part) => within(x, y, part, 2)) || (tip >= -2 && tip < 7 && Math.abs(x - 18) < 7 - tip) ? 5 : behind;
+  };
+  // Half a column to the left (`across` 0) it is still missed. The game always draws it in the same column.
+  for (const behind of [114, 210]) for (const across of [0.5, 1]) for (const down of [0, 0.25, 0.5, 0.75, 1, 1.25]) {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const u of [0.25, 0.75]) for (const v of [0.25, 0.75]) sum += ink(Math.floor((x - 28) * 1.5 + across + u), Math.floor((y - 18) * 1.5 + down + v), behind);
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, W, H).map(({ button, dim }) => [button, dim]), [['LS', true]], `${behind}: ${across}, ${down}`);
+  }
 });

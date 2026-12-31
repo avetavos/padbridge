@@ -169,9 +169,9 @@ function build(copy) {
   edit('main.js', (text) => `${text}\n(${inMain})(${JSON.stringify(path.dirname(copy))});\n`);
   edit('preload.js', (text) => `'use strict';\n(${before})();\n${text}\n(${after})();\n`);
   edit('screen.js', (text) => {
-    const read = 'createReader(createMatcher)';
+    const read = 'read = createReader(createMatcher)';
     if (text.split(read).length !== 2) throw new Error(`screen.js has no single ${read} any more: bring scripts/live.js up to date`);
-    return text.replace(read, `globalThis.live.timed(${read})`);
+    return text.replace(read, 'read = globalThis.live.timed(createReader(createMatcher))');
   });
 }
 

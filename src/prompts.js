@@ -2,12 +2,12 @@
 
 /**
  * Finds the pad's buttons in what the game shows, wherever they are. L and R are the whole stick, LS and RS
- * its press, RY the right stick with arrows up and down, LS_DOWN the left stick with an arrow under its L:
- * pull it back. The game puts a ring around a button to be held,
+ * its press, LY and RY one with arrows up and down, LS_DOWN and RS_DOWN a stick with an arrow under its
+ * letter: pull it back. The game puts a ring around a button to be held,
  * which fills up meanwhile, or writes "hold" in front of it: `ring`, `held` from 0 to 1, and `said`, missing
  * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
  * down, `down`, it can only be told by that, or by being in a line of text: `along`, how far it may be to
- * either side. For pictures at 720p. Self-contained: it also runs in a worker.
+ * either side. `pressed`: the player holds it, so its letter need not be readable. For pictures at 720p. Self-contained: it also runs in a worker.
  */
 function createMatcher() {
   // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
@@ -34,9 +34,9 @@ function createMatcher() {
     const arm = (name) => (lit.includes(name) ? '#' : '+').repeat(5);
     const side = (name) => (lit.includes(name) ? '######' : '++++++');
     return [
-      ...Array(5).fill(`......-${arm('UP')}-......`), '------.+++++.------',
+      ...Array(5).fill(`......-${arm('UP')}-......`), `------.${arm('UP')}.------`,
       ...Array(5).fill(`-${side('LEFT').slice(1)}.+++++.${side('RIGHT').slice(1)}-`),
-      '------.+++++.------', ...Array(5).fill(`......-${arm('DOWN')}-......`),
+      `------.${arm('DOWN')}.------`, ...Array(5).fill(`......-${arm('DOWN')}-......`),
     ];
   };
   const drawings = {
@@ -75,10 +75,16 @@ function createMatcher() {
       '......--.....--......',
     ],
     RY: [
-      '.......-.....-.......', '.....-..#####..-.....', '....-.###.-####.-....', '...-####.---####.-...', '..-####.-----####.-..', '.-.###############.-.',
-      '..#####......######..', '-######.-..--.#####.-', '-######.-###--######-', '.######.-.#.--######-', '.######.-----.######-', '.######.-..-.#######-',
-      '-######.-##--#######-', '-######.-##.-.#####.-', '-.#####..###..#####..', '.-################.-.', '...####.----.#####-..', '..-.####.---.####.-..',
-      '...-.####...###.-....', '.....-..#####..-.....', '.......--...--.......',
+      '.....----...----.....', '....--.###.##..--....', '...-..###.-.###.--...', '..-.####.---.###.--..', '.--#####.....####.--.', '.-######....######.-.',
+      '-.#####.----.#####.--', '-.#####.-.#.-.#####--', '-.#####.-.#.-.#####.-', '-.#####.-----######.-', '-.#####.-.--.######.-', '-.#####.-..-.######--',
+      '-.#####.-.#.-.#####--', '--#####..###..####.--', '.-.###############--.', '.--.####----.####.--.', '..--.###.--.####.--..', '..---.####.###.----..',
+      '....---..###..---....', '.....-----------.....',
+    ],
+    LY: [
+      '........-------.......', '......---....----.....', '....---.#######.---...', '...--.####.-.###.---..', '..--.####.---.###.--..', '..--#####.....####.--.',
+      '.--######.#########.--', '.-.######-.########.--', '.-.######-.#########.-', '--.######-.#########.-', '--.######-.#########.-', '--.######-.#########.-',
+      '.-.######-.#########.-', '.-.######--...######--', '.--######.....#####.--', '.--.###############--.', '..--.####----.####.--.', '...--####.--.####.--..',
+      '....--.####.###.---...', '.....---..###..---....', '......-----------.....',
     ],
     // Only the L, the arrow under it and what is lit around them. With all of the disc, any disc would fit.
     LS_DOWN: [
@@ -87,28 +93,46 @@ function createMatcher() {
       '-.##...#.-.#..........', '.......#.-............', '......................', '........######........', '......##.----.##......', '.......##.--.##.......',
       '........##..##........', '......................', '......................',
     ],
-    UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'),
+    // The same with the arrow over it: push the stick, to hit the ball at mini golf.
+    LS_UP: [
+      '.......................', '.........####..........', '.......##.--.##........', '......##..--..##.......', '.......#.----.#........', '........######.........',
+      '.......#.-.#...........', '-.###..#.-.##....###...', '-.###..#.-.##....###...', '-.###..#.-.##....###...', '-.###..#.-.##....###...', '-.###..#.-.##....###...',
+      '.......#.-.##..........', '.......#.-----.#.......', '.......#.......#.......', '........######.........', '........######.........', '........######.........',
+      '.........####..........', '.......................', '.......................',
+    ],
+    // The same of the right stick: pull it back to start a car without its key.
+    RS_DOWN: [
+      '......................', '......................', '......................', '.........####.........', '......................', '........####..........',
+      '......................', '.......#.---..#.......', '.......#.-...-.#......', '.-.##..#.-...-.#..##..', '.-.##..#.----..#..##..', '.-.##..#.-..-..#..##..',
+      '.-.##..#.-...-..#.##..', '.......#.-...-..#.....', '......................', '......##......##......', '......##..---..#......', '.......##..-..##......',
+      '......................', '......................', '......................',
+    ],
+    UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'), LR: arrows('LEFT RIGHT'),
   };
   const shapes = Object.entries(drawings).map(([button, rows]) => {
     // The search starts from a lit point with the outline to its left, in the middle of the left edge.
     const starts = rows.flatMap((row, y) => { const [edge] = row.match(/^\.*-\.?[#+]/) ?? ['']; return edge ? [{ x: edge.length - 1, y }] : []; });
-    const least = Math.min(...starts.map(({ x }) => x)), outer = starts.filter(({ x }) => x === least);
-    const from = outer[outer.length >> 1];
+    const edges = Object.values(Object.groupBy(starts, ({ x }) => x)).sort((a, b) => a[0].x - b[0].x);
+    // The wide top of a stick is three rows, and one can be lost between two of the picture: what is under it is higher.
+    const edge = edges[0].length > 3 ? edges[0] : edges.reduce((best, other) => (other.length > best.length ? other : best));
+    const from = edge[edge.length >> 1];
     const level = { '#': 1, '+': 0.41, '-': 0 }, base = level[rows[from.y][from.x]];
     // Points that follow one another are far apart, so that a few of them are enough to rule a place out.
     const points = rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '.' ? [] : [{ x: x - from.x, y: y - from.y, want: level[c] }])))
       .map((p, i) => [(i * 0.618034) % 1, p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
     const n = points.length;
+    // Not the outline, which takes on what is behind the button: what is lit, and a letter between lit points.
+    const inside = points.map(({ x, y, want }) => { const row = rows[y + from.y], at = x + from.x; return want > 0 || (row.slice(0, at).includes('#') && row.slice(at).includes('#')); });
     const weigh = (levels) => {
       const mean = levels.reduce((sum, level) => sum + level, 0) / n;
       return { want: Float32Array.from(levels, (level) => level - mean), spread: Math.hypot(...levels.map((level) => level - mean)) };
     };
     const reach = (side) => [Math.floor(1.12 * Math.min(...points.map((p) => p[side]))) - 2, Math.ceil(1.12 * Math.max(...points.map((p) => p[side]))) + 2];
     return {
-      button, n, across: reach('x'), along: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
+      button, n, inside, across: reach('x'), along: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
       least: Float32Array.from(points, ({ want }) => 0.72 * want / base), most: Float32Array.from(points, ({ want }) => (want ? 1.35 * want : 0.45 * Math.max(base, 0.6)) / base),
       up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
-      x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
+      arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), lit: points.filter(({ want }) => want === 1), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
     };
   });
 
@@ -118,6 +142,8 @@ function createMatcher() {
     const grey = new Uint8Array(width * height);
     for (let i = 0; i < grey.length; i++) grey[i] = rgba[4 * i + 1];
     const gray = (x, y) => grey[y * width + x];
+    // The stick in the ring of a lock, at the right angle: it pulses, 253 216 233 to 253 194 216.
+    const pink = (i) => rgba[i + 1] > 180 && rgba[i] > rgba[i + 2] && rgba[i + 2] > rgba[i + 1] && rgba[i] - rgba[i + 1] < 70;
     const tint = (i) => Math.abs(rgba[i] - rgba[i + 1]) + Math.abs(rgba[i + 2] - rgba[i + 1]);
     function sample(x, y) {
       const i = Math.floor(x), j = Math.floor(y);
@@ -127,10 +153,10 @@ function createMatcher() {
     }
 
     const grid = new Float32Array(64);
-    function classify(x, y, size, only) {
+    function classify(x, y, size, only, aside = 0, cap = 255) {
       let sum = 0, squares = 0;
       for (let i = 0; i < grid.length; i++) {
-        const value = sample(x + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18);
+        const value = Math.min(cap, sample(x + aside + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18));
         grid[i] = value;
         sum += value;
         squares += value * value;
@@ -150,30 +176,41 @@ function createMatcher() {
       // An upright line can resemble an L, and the lines of the menu button are thin. Where the same button just
       // was, 0.8 will do: of 16,000 places without one, 4 at most come to that.
       if (score < ({ L: 0.93, MENU: 0.78 }[button] ?? (only ? 0.8 : 0.87)) || (only && button !== only)) return;
+      // Letters are black, 0.49 of the disc at most when the stream washes them out. Wires that cross in a fence are 0.67.
+      if (!only && button !== 'MENU') { const by = [...grid].sort((a, b) => a - b); if (by[3] > by[60] * 0.58) return; }
+      // So little is asked of the menu button that a lamp or a railing can do. Its disc has no colour: 10 at most, a violet lamp 25.
+      // Nor has one in two shades, unlike the sign of a restaurant on the small map.
+      if ((button === 'MENU' || cap < 255) && ring.filter(([dx, dy]) => tint(4 * (Math.round(y + dy * size * 0.39) * width + Math.round(x + dx * size * 0.39))) > 17).length >= 8) return;
       add({ button, x, y, size, wide: size, score });
     }
 
+    /** 0 when there is no disc. How bright to take it at most: what is behind someone is drawn 187 instead of 250, and then all of it is as if behind them. */
     function isDisc(x, y, size, known) {
       let lo = 255, hi = 0, light = 0;
       for (const [dx, dy] of ring) {
         const value = gray(Math.round(x + dx * size * 0.39), Math.round(y + dy * size * 0.39));
         lo = Math.min(lo, value);
         hi = Math.max(hi, value);
-        if (lo < 43 || hi - lo > hi * 0.42) return false;
-        if (!known && value - gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56)) <= 20 && ++light > 4) return false;
+        if (lo < 43 || hi - lo > hi * 0.42) return 0;
+        if (known) continue;
+        let out = gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56));
+        // Brighter than the button: the land of the map behind a grey one. Its thin outline is just inside of there.
+        if (out > value) out = gray(Math.round(x + dx * size * 0.5), Math.round(y + dy * size * 0.5));
+        if (value - out <= 20 && ++light > 4) return 0;
       }
-      return true;
+      return hi > 200 && hi - lo > 45 ? lo : 255;
     }
 
     /** How well a drawing fits from (left, top): the best of `best` and the places around it, `step` apart, in some sizes. */
-    function closer({ n, xs, ys }, { want, spread }, left, top, best, scales, step, reach = 1) {
+    function closer({ n, xs, ys }, { want, spread }, left, top, best, scales, step, reach = 1, cap = 255) {
       const { dx: cx, dy: cy } = best;
       for (const scale of scales) {
         for (let dx = cx - reach * step; dx <= cx + reach * step; dx += step) {
           for (let dy = cy - reach * step; dy <= cy + reach * step; dy += step) {
             let sum = 0, squares = 0, dot = 0;
             for (let j = 0; j < n; j++) {
-              const value = sample(left + dx + xs[j] * scale, top + dy + ys[j] * scale);
+              const x = left + dx + xs[j] * scale, y = top + dy + ys[j] * scale, i = x | 0, k = y | 0, u = x - i, at = k * width + i;
+              const value = Math.min(cap, (1 - y + k) * ((1 - u) * grey[at] + u * grey[at + 1]) + (y - k) * ((1 - u) * grey[at + width] + u * grey[at + width + 1]));
               sum += value; squares += value * value; dot += value * want[j];
             }
             const score = dot / (spread * Math.sqrt(Math.max(1, squares - sum * sum / n)));     // 1: where it is all the same, rounding is not a fit
@@ -184,31 +221,68 @@ function createMatcher() {
       return best;
     }
     const none = { score: 0, scale: 1, dx: 0, dy: 0 };
+    /** How well what is inside of the outline fits there. */
+    function filling({ n, xs, ys, least, inside }, left, top, scale) {
+      let count = 0, v1 = 0, v2 = 0, w1 = 0, w2 = 0, dot = 0;
+      for (let i = 0; i < n; i++) {
+        if (!inside[i]) continue;
+        const v = sample(left + xs[i] * scale, top + ys[i] * scale), w = least[i];
+        count += 1; v1 += v; v2 += v * v; w1 += w; w2 += w * w; dot += v * w;
+      }
+      return (dot - v1 * w1 / count) / Math.sqrt(Math.max(1, (v2 - v1 * v1 / count) * (w2 - w1 * w1 / count)));
+    }
 
     /**
      * Whether one of the other buttons has its left edge here. Most places are ruled out by a few points,
      * give or take a pixel. For the rest, find the exact place and size.
      */
-    function shape(left, top, light) {
+    function shape(left, top, light, washed) {
       for (const drawing of shapes) {
-        const { button, n, across, along, xs, ys, least, most, up, x, y, size, wide } = drawing;
+        const { button, n, across, along, xs, ys, least, most, up, arrow, lit, x, y, size, wide } = drawing;
         if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
         const at = top * width + left;
+        // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
+        const pale = light < 130 && grey[at - 4] > light;
+        // A road on the map is twice as bright as the button, and would count for more than the drawing itself.
+        const cap = pale && !arrow ? light * 1.1 : 255;
+        // Every letter on a disc is somewhat like the right stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
+        const slack = button === 'RY' || button === 'LY' || button === 'RS_DOWN' ? 0.03 : 0.1;
+        if (drawing.width !== width) Object.assign(drawing, { width, offsets: Int32Array.from(xs, (x, i) => Math.round(ys[i] * 1.06) * width + Math.round(x * 1.06)) });
+        const { offsets } = drawing;
         let wrong = 0, i = 0;
+        // Most of the time goes here, so it is all written out.
         for (; i < n; i++) {
-          const k = at + Math.round(ys[i] * 1.06) * width + Math.round(xs[i] * 1.06), low = least[i] * light, high = most[i] * light;
-          const fit = (v) => v >= low && v <= high;
-          if (!fit(grey[k]) && !fit(grey[k - 1]) && !fit(grey[k + 1]) && !fit(grey[k - width]) && !fit(grey[k + width]) && ++wrong > 2 + i * 0.1) break;
+          if (pale && arrow && !least[i]) continue;             // the outline can be missing there
+          const k = at + offsets[i], low = least[i] * light, high = pale && !least[i] ? 0.85 * light : most[i] * light;
+          let v = grey[k];
+          if (v >= low && v <= high) continue;
+          v = grey[k - 1]; if (v >= low && v <= high) continue;
+          v = grey[k + 1]; if (v >= low && v <= high) continue;
+          v = grey[k - width]; if (v >= low && v <= high) continue;
+          v = grey[k + width]; if (v >= low && v <= high) continue;
+          if (++wrong > 2 + i * slack) break;
         }
         if (i < n) continue;
-        let best = closer(drawing, up, left, top, none, [1.06], 1);
-        if (best.score < 0.6) continue;
-        best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5);
-        const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5);
+        let best = closer(drawing, up, left, top, none, [pale ? 1 : 1.06], 1, 1, cap);
+        if (best.score < (pale ? 0.5 : 0.6)) continue;
+        best = closer(drawing, up, left, top, best, [0.96, 1, 1.12], 0.5, 1, cap);
+        const { score, scale, dx, dy } = closer(drawing, up, left, top, best, [best.scale], 0.5, 1, cap);
         const cx = left + dx + x * scale, cy = top + dy + y * scale, middle = 4 * (Math.round(cy) * width + Math.round(cx));
         // The whole stick, R, is not unlike the one with arrows. The stick pulled back is 0.99 in a recording, L without
         // the arrow 0.83, and black text on white 0.89 at most. And buttons have no colour, unlike a small square on a map.
-        if (score < ({ RY: 0.9, LS_DOWN: 0.94 }[button] ?? 0.77) || tint(middle) > 40) continue;
+        // The right one comes to 0.988, and the slots in the posts of a gun shop to 0.947.
+        // One this dark is in a dark corner and comes to 0.89. The bars before the window of a shop come to 0.81.
+        // Left and right together are 0.94, and two of the dots that count the pages of a panel 0.79.
+        const stick = button === 'LS' || button === 'RS';
+        // An arrow on something brighter, with its outline missing on some sides, fits to 0.65 at least. What is inside of
+        // the outline then comes to 0.995, and things that are not an arrow to 0.973.
+        // On bright land it is 0.98 at least, and in the m of a large "am" 0.87.
+        // Of a grey stick on a road of the map it is 0.70 at least, and of things in the scene 0.51 at most.
+        const inner = pale && (arrow || stick) && score > 0.6 ? filling(drawing, left + dx, top + dy, scale) : 0;
+        if (score < (inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
+        // The lit arm is white: 7 more blue than red at most in the stream. The dot of a place on the map: 26.
+        const blue = ({ x: px, y: py }) => { const k = 4 * (Math.round(top + dy + py * scale) * width + Math.round(left + dx + px * scale)); return rgba[k + 2] - rgba[k]; };
+        if (arrow && lit.reduce((sum, point) => sum + blue(point), 0) > 16 * lit.length) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
@@ -252,37 +326,45 @@ function createMatcher() {
     // Start at a left edge and reject unlikely diameters before testing the full ring.
     for (let y = 8; y < height - 8; y++) {
       for (let left = 2; left < width - 15; left++) {
-        const base = 4 * (width * y + left);
-        const light = rgba[base + 1];
-        if (light < 50 || light - Math.min(rgba[base - 3], rgba[base - 7]) < 25 || tint(base) > 40) continue;
+        const at = width * y + left, light = grey[at];
+        // Between two pixels the outline of a grey button takes on so much of bright land that it is hardly darker.
+        const washed = light - grey[at - 1] < 25 && light - grey[at - 2] < 25;
+        if (light < 50 || (washed && !(light < 130 && grey[at - 1] < 0.92 * light && grey[at - 4] > 1.6 * light)) || (tint(4 * at) > 40 && !pink(4 * at))) continue;
         // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
-        const inside = gray(left + 1, y), at = y * width + left;
-        const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * 0.65;
-        if (inside > light * 0.9 && edge(at) && edge(at - width) && edge(at + width)) shape(left, y, inside);
+        const inside = grey[at + 1];
+        const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * (washed ? 0.92 : inside < 130 && grey[k - 4] > inside ? 0.72 : 0.65);
+        if (inside > light * 0.9 && edge(at) && edge(at - width) && edge(at + width)) shape(left, y, inside, washed);
         // They are 17 to 21 wide. The player on the small map is an arrow on a disc too, not unlike an A, but of 11.
         for (let size = 15; size <= 23 && left + size < width; size++) {
           const right = left + size - 2;
-          if (Math.abs(gray(right, y) - light) > 30 || light - gray(right + 2, y) < 24) continue;
+          const other = grey[at + size - 2];
+          if (Math.abs(other - light) > (Math.min(other, light) > 150 ? 75 : 30) || light - grey[at + size] < 24) continue;
           const x = (left + right) / 2;
           const margin = Math.ceil(size * 0.56);
-          if (x < margin || x >= width - margin || y < margin || y >= height - margin || !isDisc(x, y, size)) continue;
-          classify(x, y, size);
-          classify(x, y + 0.5, size);
-          classify(x, y - 0.5, size);
+          if (x < margin || x >= width - margin || y < margin || y >= height - margin) continue;
+          const cap = isDisc(x, y, size);
+          if (!cap) continue;
+          for (const dy of [0, 0.5, -0.5]) {
+            classify(x, y + dy, size, undefined, 0, cap);
+            classify(x, y + dy, size, 'L', -1, cap);               // its letter can be left of the middle
+          }
         }
       }
     }
     // While a button is down it is drawn at 86%, with pale letters and hardly an outline, and an arrow is all
     // white. That is too little to go by anywhere but where the button just was.
-    for (const { button, x, y, size, wide, along } of known) {
+    for (const { button, x, y, size, wide, along, pressed } of known) {
       // The stick pulled back has not been seen down, and so little is drawn of it that a B close by would do.
-      if (button === 'LS_DOWN') continue;
+      if (/^(L|R)S_(UP|DOWN)$/.test(button)) continue;
       const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
       if (Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || (!along && Math.hypot(m.x - x, m.y - y) < 12))) continue;
       if (!drawing) {                                         // a disc of 14 or so, told by its letter
         for (let small = 14; small < 17; small++) {
           for (let v = Math.round(y) - 12; v <= y + 12; v++) for (let u = Math.round(x) - 12; u <= x + 12; u++) if (isDisc(u, v, small, true)) classify(u, v, small, button);
         }
+        // The stream can wash the pale letter out: a B in a gun shop came to 0.62.
+        const there = (small) => [-1, 0, 1].some((dx) => [-1, 0, 1].some((dy) => isDisc(Math.round(x) + dx, Math.round(y) + dy, small)));
+        if (pressed && !matches.some((m) => Math.hypot(m.x - x, m.y - y) < 12) && [14, 15].some(there)) matches.push({ button, x, y, size: 14, wide: 14, down: true });
         continue;
       }
       const left = x - drawing.x * 0.86, top = y - drawing.y * 0.86;
@@ -401,10 +483,20 @@ function createLabels(file) {
     const side = Math.max(17, Math.round(24 * unit));
     const next = [], middle = [];
     // The pages of the pause menu, with LB and RB at the top, tell how to play. What a button does in the
-    // game is not what it does in a menu, but for those at the top and the bottom.
+    // game is not what it does in a menu, but for those at the top and the bottom. Shops have tabs as well, and
+    // buttons of their own in the last column, at 1248: the text of the pause menu ends at 1222.
     const page = ['LB', 'RB'].every((tab) => hits.some(({ button, y }) => button === tab && y < 90));
     for (const { x, y, button, first, ring, held = 0, said, dim = false, down: low = false } of hits) {
-      const set = (page && y > 90 && y < 660 && labels.game?.[about]) || labels;
+      const set = (page && y > 90 && y < 660 && x < 1236 && labels.game?.[about]) || labels;
+      // Two to press together are one key, when there is one that does it: its label goes over both.
+      let chord;
+      const other = set.chord && hits.find((hit) => hit.button !== button && Math.abs(hit.y - y) < 4 && Math.abs(hit.x - x) < 40 && (chord = set.chord[[button, hit.button].sort().join('+')]));
+      if (other) {
+        if (other.x < x) continue;
+        middle.push([x0 + ((x + other.x) / 2 + 0.5) * sx * w / 1280, y0 + (y + 0.5) * unit]);
+        next.push({ name: chord, button, side, wide: Math.round((other.x - x) * sx * w / 1280), edge: 0, held: 0, dim, low });
+        continue;
+      }
       // One key does whatever the game offers first; see `first` in config.js. But to skip a scene, which is to hold A,
       // is only offered once A is down: that takes the key of A itself.
       const name = (first && !(ring && button === 'A' && set.A) && labels.first) || (!ring && !said && set.tap?.[button]) || set[button];
@@ -412,7 +504,7 @@ function createLabels(file) {
       // One to hold has an edge around the key, over the ring of the game, which is 28 wide whatever the button.
       const edge = ring ? Math.round(2.5 * unit) : 0;
       middle.push([x0 + (x + 0.5) * sx * w / 1280, y0 + (y + 0.5) * unit]);
-      next.push({ name, button, side, edge, held, dim, low });
+      next.push({ name, button, side, wide: 0, edge, held, dim, low });
     }
     // Buttons to press together stand side by side, no further apart than a key is wide. Their keys get smaller,
     // each as much as the other, and stay `gap` apart; but no smaller than can still be read.
@@ -420,7 +512,7 @@ function createLabels(file) {
     for (let i = 0; i < next.length; i++) {
       for (let j = i + 1; j < next.length; j++) {
         const a = next[i], b = next[j];
-        const room = Math.round(Math.max(Math.abs(middle[i][0] - middle[j][0]), Math.abs(middle[i][1] - middle[j][1]))) - a.edge - b.edge - gap;
+        const room = Math.round(Math.max(Math.abs(middle[i][0] - middle[j][0]) - (a.wide + b.wide) / 2, Math.abs(middle[i][1] - middle[j][1]))) - a.edge - b.edge - gap;
         if (room >= side) continue;
         close.push([a, b]);
         a.side = b.side = Math.max(least, Math.min(a.side, b.side, room));
@@ -430,16 +522,16 @@ function createLabels(file) {
       even = true;
       for (const [a, b] of close) if (a.side !== b.side) { a.side = b.side = Math.min(a.side, b.side); even = false; }
     }
-    next.forEach((key, i) => { key.left = Math.round(middle[i][0] - key.side / 2); key.top = Math.round(middle[i][1] - key.side / 2); });
+    next.forEach((key, i) => { key.left = Math.round(middle[i][0] - (key.side + key.wide) / 2); key.top = Math.round(middle[i][1] - key.side / 2); });
     const id = innerWidth + JSON.stringify(next);
     if (previous === id) return;
     previous = id;
     const free = shown;
-    shown = next.map(({ name, button, left, top, side, edge, held, dim, low }) => {
+    shown = next.map(({ name, button, left, top, side, wide, edge, held, dim, low }) => {
       const at = free.findIndex((key) => key.name === name);
       const key = { ...(at < 0 ? make(name) : free.splice(at, 1)[0]), button, low };
       Object.assign(key.node.style, {
-        translate: `${left - edge}px ${top - edge}px`, width: `${side + 2 * edge}px`, height: `${side + 2 * edge}px`, padding: `${edge}px`,
+        translate: `${left - edge}px ${top - edge}px`, width: `${side + wide + 2 * edge}px`, height: `${side + 2 * edge}px`, padding: `${edge}px`,
         background: edge ? `conic-gradient(#fff ${held}turn,#777 0)` : 'none', boxShadow: edge ? '0 0 0 1px #000a' : 'none',
         filter: dim ? 'brightness(.42)' : 'none',          // white becomes the grey of the game's button
       });

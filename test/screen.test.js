@@ -14,7 +14,7 @@ const MAP = { ...NOTHING, map: true };
 function randomizer(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
 
 /** A noisy corner of a picture, with the game's small map drawn on it if asked. */
-function corner({ map, clock, card, sign, district, turn, air, lit, route, mark, icons = 1, x = 32, y = 284, size = 1, noise = 30, night = false } = {}) {
+function corner({ map, clock, card, sign, district, turn, air, lit, route, mark, dots, icons = 1, x = 32, y = 284, size = 1, noise = 30, night = false } = {}) {
   const W = 640, H = 480, grey = new Uint8Array(W * H);
   const random = randomizer(3);
   for (let i = 0; i < grey.length; i++) grey[i] = (night ? 25 : 90) + random() * noise;
@@ -48,6 +48,7 @@ function corner({ map, clock, card, sign, district, turn, air, lit, route, mark,
     // Up to three lines of text, or something else that is lit, right in the middle.
     const lines = sign ? [[-100, 180]] : { 1: [[-79, 180]], 2: [[-107, 180], [-79, 40]], 3: [[-135, 90], [-107, 180], [-79, 40]] }[card];
     for (const [at, wide] of lines) text(x + (151 - wide / 2) * size, up + at * size, wide * size, 19 * size);
+    if (dots) for (const at of [95, 101]) fill(x + at * size, up - 112 * size, 4 * size, 4 * size, () => 160);       // of an Ü
     fill(x, up - 48 * size, w, 39 * size, (i) => 68 - (i - x) * 0.06);
     // The two icons under the name, lit as on a boat or in a plane: a ring with something in it.
     if (lit) {
@@ -81,6 +82,7 @@ test('the map, its clock, the vehicle card and the scale of an aircraft are foun
       assert.deepEqual(look({ night, map: true, clock: true }, known), { ...MAP, clock: true });
       for (const card of [1, 2, 3]) assert.deepEqual(look({ night, map: true, card }, known), { ...MAP, card: true, panel: true }, `${card} lines`);
       assert.deepEqual(look({ night, map: true, card: 2, clock: true, lit: true }, known), { ...MAP, card: true, panel: true, clock: true }, 'its icons lit, as on a boat');
+      assert.deepEqual(look({ night, map: true, card: 2, dots: true }, known), { ...MAP, card: true, panel: true }, 'the dots of a name with an Ü');
       assert.deepEqual(look({ night, map: true, sign: true }, known), { ...MAP, panel: true }, 'a lit window at night');
       assert.deepEqual(look({ night, map: true, air: true }, known), { ...MAP, air: true });
       assert.deepEqual(look({ night, map: true, district: true }, known), MAP, 'the name of a district');
@@ -143,7 +145,7 @@ const LETTERS = {
   K: '##.##..|##.##..|##.##..|####...|#####..|##.##..|##.##..|##..#..|##..##.',
   M: '##...##|##...##|###.###|#######|##.#.##|##.#.##|##...##|##...##|##...##',
   N: '##..##|##..##|##..##|###.##|######|##.###|##..##|##..##|##..##',
-  O: '.###.|#####|##.##|##.##|##.##|##.##|##.##|#####|.###.',
+  O: '.####.|######|##..##|##..##|##..##|##..##|##..##|######|.####.',
   P: '####.|#####|##.##|##.##|#####|####.|##...|##...|##...',
   R: '####.|#####|##.##|##.##|####.|##.##|##.##|##.##|##.##',
   T: '######|######|..##..|..##..|..##..|..##..|..##..|..##..|..##..',
@@ -171,12 +173,26 @@ function prompt(word, { light = 235, behind = 60, noise = 12 } = {}) {
   }
   return grey;
 }
-test('BACK, EXIT and CLOSE MENU tell that something is open, other prompts do not', () => {
+/** The end of SELECT, as wide as in the game, and a round A. */
+function select(behind, word = [['####|##..|##..|####|####|##..|##..|####|####', 5], ['##..|##..|##..|##..|##..|##..|##..|####|####', 10], ['####|##..|##..|####|####|##..|##..|####|####', 15],
+  ['.###.|##.##|##.##|##...|##...|##...|##.##|##.##|.###.', 21], ['#####|..#..|..#..|..#..|..#..|..#..|..#..|..#..|..#..', 27]]) {
+  const grey = prompt('', { behind }), lit = [];
+  for (const [rows, x] of word) rows.split('|').forEach((row, j) => [...row].forEach((c, i) => { if (c === '#') lit.push([x + i - 3, 3 + j]); }));
+  const inside = '..##..|..##..|.#..#.|.#..#.|.####.|##..##|#....#'.split('|');
+  for (let j = 1; j <= 13; j++) for (let i = 36; i <= 49; i++) if (Math.hypot(i - 42.5, j - 7) < 6.9 && inside[j - 4]?.[i - 40] !== '#') lit.push([i, j]);
+  for (const [i, j] of lit) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if (i + dx >= 0) grey[(j + dy) * 50 + i + dx] = 20;
+  for (const [i, j] of lit) grey[j * 50 + i] = 235;
+  return grey;
+}
+test('BACK, EXIT, CLOSE MENU and the NO of a question tell that something is open, other prompts do not', () => {
   for (const behind of [20, 60, 150]) {
     assert.equal(findExit(prompt('BACK', { behind })), true, `BACK on ${behind}`);
     assert.equal(findExit(prompt('EXIT', { behind })), true, `EXIT on ${behind}`);
     assert.equal(findExit(prompt('MENU', { behind })), true, `the end of CLOSE MENU on ${behind}`);
-    for (const word of ['DROP', 'TAXI', 'ROPE', 'PUTON', '']) assert.equal(findExit(prompt(word, { behind })), false, `${word} on ${behind}`);
+    assert.equal(findExit(prompt('NO', { behind })), true, `YES or NO on ${behind}`);
+    assert.equal(findExit(select(behind)), true, `SELECT alone, in a shop that does not let go yet, on ${behind}`);
+    assert.equal(findExit(select(behind, [])), false, `an A without a word on ${behind}`);
+    for (const word of ['DROP', 'TAXI', 'ROPE', 'PUTON', 'ON', 'NOD', 'RUNTO', '']) assert.equal(findExit(prompt(word, { behind })), false, `${word} on ${behind}`);
   }
   assert.equal(findExit(new Uint8Array(800).fill(255)), false);
 });
@@ -203,13 +219,13 @@ test('the weapon wheel: which place is chosen, and which have something in them'
 });
 
 /** The middle of a picture with the ring of a lock: a shaded track, and a marker with lettering on it. */
-function lock({ track = true, marker = true, ink = true, offset = 0 } = {}) {
+function lock({ track = true, marker = true, ink = true, offset = 0, filled = 0 } = {}) {
   const data = new Uint8ClampedArray(96 * 96 * 4);
   for (let y = 0; y < 96; y++) {
     for (let x = 0; x < 96; x++) {
       const radius = Math.hypot(x - 48, y - 48), dx = x - 48 - offset, dy = y - 48;
       let color = [28, 28, 28, 255];
-      if (track && radius >= 27 && radius <= 34) color = [138, 94, 150, 255];
+      if (track && radius >= 27 && radius <= 34) color = Math.atan2(y - 48, x - 48) / Math.PI < 2 * filled - 1 ? [252, 251, 253, 255] : [138, 94, 150, 255];
       if (marker && Math.hypot(dx, dy) <= 11) color = ink && Math.abs(dx) <= 2 && Math.abs(dy) <= 6 ? [20, 20, 20, 255] : [240, 219, 230, 255];
       data.set(color, (y * 96 + x) * 4);
     }
@@ -218,6 +234,7 @@ function lock({ track = true, marker = true, ink = true, offset = 0 } = {}) {
 }
 test('the ring of a lock has a track, a bright marker and dark lettering', () => {
   for (const offset of [0, 17, -17]) assert.equal(findRing(lock({ offset })), true, `pushed ${offset}`);
+  for (const filled of [0.3, 0.75, 1]) assert.equal(findRing(lock({ offset: 17, filled })), true, `white for ${filled}, as at the wrong angle`);
   for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), false, `no ${missing}`);
 });
 
@@ -226,8 +243,9 @@ test('the black bars of the cinematic camera', () => {
   const read = (picture) => {
     const parts = [];
     globalThis.OffscreenCanvas = class {
-      getContext() {
-        return {
+      getContext(kind) {
+        if (kind !== '2d') return null;
+        return { clearRect() {},
           drawImage: (_frame, ...part) => parts.push(part),
           getImageData(_x, _y, w, h) {
             const data = new Uint8ClampedArray(w * h * 4);
@@ -258,8 +276,9 @@ test('a video frame is drawn once, because each draw converts all of it again', 
   let draws = 0;
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { Object.assign(this, { width, height }); }
-    getContext() {
-      return {
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {},
         canvas: this, drawImage(from) { if (from === video) draws += 1; },
         getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }),
       };
@@ -282,9 +301,10 @@ function watcher(t, blocked = false, recognition, report) {
   const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], looksFor: () => s.also, gameState: () => s.state(), saw: (result) => { seen.push(result); s.saw?.(result); } };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
-    getContext() {
-      return {
-        canvas: this, clearRect() {}, drawImage(_frame, ...to) { if (this.canvas.width === 96) s.ringFrom = to; },
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {},
+        canvas: this, drawImage(_frame, ...to) { if (this.canvas.width === 96) s.ringFrom = to; },
         getImageData(x, y, w, h) {
           reads.push(w);
           if (w === 96) return { data: lock() };
@@ -352,6 +372,52 @@ test('every frame is looked at while something is changing, one at a time', asyn
   await s.tick(500);
   await s.frame();
   assert.equal(s.work.length, 0);
+});
+test('a label goes where the latest picture has its button, also while a whole picture is being read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 0, frame, shown;
+  const jobs = [], video = { videoWidth: 1920, videoHeight: 1080, requestVideoFrameCallback: (fn) => { frame = fn; } };
+  class Worker {
+    constructor() { queueMicrotask(() => this.onmessage({ data: 'ready' })); }
+    postMessage({ job }) { jobs.push({ ...job, answer: async (data) => { this.onmessage({ data }); await setImmediate(); } }); }
+    terminate() {}
+  }
+  const world = {
+    process: { type: 'renderer' }, document: {}, performance: { now: () => now }, setTimeout, clearTimeout, setInterval, Worker, OffscreenCanvas: class {},
+    URL: { createObjectURL() {}, revokeObjectURL() {} }, Blob: class {}, VideoFrame: class { close() {} },
+    padPrompts: { createMatcher() {}, createLabels: () => (_labels, _video, marks) => { shown = marks?.map(({ x }) => x); } },
+  };
+  runInNewContext(sources[1].replace("'use strict';", ''), world);
+  const pad = { watching: () => 0, choosing: () => false, pressing: () => [], looksFor: () => ({}), saw() {} };
+  world.watchScreen(pad, () => video)('auto', {});
+  const picture = async (ms = 16) => { now += ms; frame(); await setImmediate(); };
+  const mark = (x, more) => ({ marks: [{ id: 1, button: 'Y', x, y: 50, ...more }] });
+  t.mock.timers.tick(500);
+  await setImmediate();
+  await jobs.shift().answer(mark(100));
+  await picture();
+  assert.equal(jobs.length, 1, 'nothing has moved');
+  await jobs.shift().answer(mark(110));
+
+  await picture();
+  const [whole, chase] = jobs.splice(0);
+  assert.deepEqual([whole.only, chase.only.map(({ x }) => x)], [undefined, [110]]);
+  await chase.answer(mark(130));
+  assert.deepEqual([...shown], [130]);
+  await picture();
+  await jobs.shift().answer(mark(140));
+  await whole.answer(mark(120));
+  assert.deepEqual([...shown], [140], 'the whole picture is an older one');
+
+  await picture();
+  const [next, blurred] = jobs.splice(0);
+  assert.equal(next.at[1].x, 140);
+  await blurred.answer({ marks: [] });
+  assert.deepEqual([...shown], [140]);
+  await next.answer(mark(150));
+  assert.deepEqual([...shown], [150], 'one that was not found tells nothing about where it is');
+  await picture(600);
+  assert.equal(jobs.length, 1, 'it stands still');
 });
 test('a stream that changed during the read, or a picture that is too old, does not count', async (t) => {
   const s = watcher(t);
@@ -523,17 +589,47 @@ test('a new stream is told apart, so that a clip never has pictures of two', asy
   assert.deepEqual(streams, [1, 1, 2]);
 });
 
+test('both triggers side by side over a B are weights to lift, and nothing else is', () => {
+  let source, shown = [];
+  const saved = globalThis.OffscreenCanvas;
+  globalThis.OffscreenCanvas = class {
+    getContext(kind) { if (kind !== '2d') return null; return { clearRect() {},  canvas: this, drawImage(_, x, y) { source = { x: x / 1.5, y: y / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }) }; }
+  };
+  const matcher = () => (_, w, h) => shown.map(([button, x, y]) => ({ button, x: x - source.x, y: y - source.y, size: 17, wide: 17, ring: true })).filter(({ x, y }) => x > 9 && y > 9 && x < w - 9 && y < h - 9);
+  try {
+    const lifts = (...marks) => { shown = marks; return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).lift; };
+    const LT = ['LT', 1215, 656], RT = ['RT', 1244, 656], B = ['B', 1244, 691];
+    assert.equal(lifts(LT, RT, B), true, 'LIFT, and PUT DOWN');
+    for (const marks of [[RT, B], [LT, B], [LT, RT], [['LT', 1244, 621], RT, B], [['LT', 1100, 656], RT, B]]) assert.equal(lifts(...marks), undefined, JSON.stringify(marks));
+    const stick = (...marks) => { shown = marks; return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).stick; };
+    assert.deepEqual([stick(['LY', 1244, 656], B), stick(['LY', 1244, 656]), stick(['RY', 1244, 656], B)], [true, undefined, undefined], 'RAISE / LOWER, and EXIT');
+    const studio = (...marks) => { shown = marks; return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).studio; };
+    assert.equal(studio(['L', 1244, 482], ['R', 1244, 517], B), true, 'MOVE and ANGLE of the Photo Studio');
+    assert.equal(studio(['L', 1244, 482], B), undefined);
+    // The stick to pull back in a car without its key is in the middle of the screen. New buttons there have to be seen twice.
+    const pulls = (x, y) => {
+      shown = [['RS_DOWN', x, y]];
+      const scan = createScan(PARTS, matcher), look = () => scan({}, { width: 1920, height: 1080, prompts: true, down: [] }, () => {}).pull;
+      return Array.from({ length: 12 }, look).at(-1);
+    };
+    assert.equal(pulls(642, 362), true);
+    assert.equal(pulls(400, 362), undefined, 'and nowhere else');
+  } finally { globalThis.OffscreenCanvas = saved; }
+});
+
 test('a button on something in the world is found and followed, and forgotten when it is gone', () => {
   // A canvas that only remembers which part of the picture it holds, and a matcher that looks there.
-  let source, target = null, heading = 0;
+  let source, target = null, heading = 0, street = null, asked = [];
   const saved = globalThis.OffscreenCanvas;
   globalThis.OffscreenCanvas = class {
     constructor(width, height) { Object.assign(this, { width, height }); }
-    getContext() {
-      return { canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {}, canvas: this, drawImage(_, x, y, w) { source = { x: x / 1.5, y: y / 1.5, w: w / 1.5 }; }, getImageData: (x, y, w, h) => ({ data: new Uint8ClampedArray(w * h * 4).map((_, i) => (w === 640 && street ? street[i >> 2] ?? i % 97 : w === 250 && (i >> 2) % w < heading ? 255 : 0)) }) };
     }
   };
   const matcher = () => (data, w, h, known = []) => {
+    asked.push(...known);
     const at = target && { x: target.x - source.x, y: target.y - source.y };
     const room = at && Math.min(at.x, at.y, w - at.x, h - at.y);
     if (target?.pale && !known.some(({ button, x, y, along = 0 }) => button === (target.button ?? 'Y') && Math.abs(x - at.x) < along + 5 && Math.abs(y - at.y) < 5)) return [];
@@ -542,7 +638,7 @@ test('a button on something in the world is found and followed, and forgotten wh
   try {
     const scan = createScan(PARTS, matcher);
     let followed;
-    const look = (down) => { followed = null; return scan({}, { width: 1920, height: 1080, prompts: true, down }, ({ marks }) => { followed = marks; }); };
+    const look = (down) => { followed = null; asked = []; return scan({}, { width: 1920, height: 1080, prompts: true, down }, ({ marks }) => { followed = marks; }); };
     const until = (times) => { let seen; for (let i = 0; i < times; i++) seen = look(); return seen; };
     target = { x: 500, y: 300 };
     assert.deepEqual(until(6).marks.map(({ x, y }) => [x, y]), [[500, 300]]);
@@ -565,12 +661,22 @@ test('a button on something in the world is found and followed, and forgotten wh
     assert.equal(seen.marks.length, 1);
     target = { x: 1244.4, y: 691, pale: true };
     assert.equal(until(9).marks.length, 1, 'in the corner too');
-    for (const [size, down] of [[14.8, true], [14.8, true], [16.4, false], [18, false], [17, false]]) {
+    for (const [size, down] of [[14.8, true], [14.8, true], [16.4, false], [18, false], [17, false], [21, false], [18, false], [19, false], [17, false], [18, false]]) {
       target = { x: 1244, y: 691, size };
       const [mark] = look().marks;
       assert.deepEqual([!!mark.down, mark.size], [down, down ? 18 : size], `a disc of ${size}, after one of 18, is down or not`);
     }
     target = { x: 1244, y: 691, size: 18 };
+    look();
+    look(['Y']);
+    assert.ok(asked.some(({ button, pressed }) => button === 'Y' && pressed), 'the matcher is told what the player holds');
+    look();
+    assert.ok(!asked.some(({ pressed }) => pressed));
+    target.size = 14.8;
+    look(['Y']);
+    look();
+    assert.ok(asked.some(({ button, pressed }) => button === 'Y' && pressed), 'the picture is later than the key');
+    target.size = 18;
     look();
     // The name of who the player looks at comes with an LT that is down from the start.
     target = { x: 1244, y: 690, button: 'LT', pale: true };
@@ -579,6 +685,10 @@ test('a button on something in the world is found and followed, and forgotten wh
     assert.equal(look([]).marks.length, 1, 'the picture is later than the key');
     assert.equal(seen.marks[0].first, true);
     assert.equal(seen.hits[0].button, 'Y');
+    // A button that floats on a thing can come by the corner. It is not of the list there.
+    target = { x: 1075, y: 630, size: 18 };
+    const floating = until(4);
+    assert.deepEqual([floating.marks.length, floating.marks[0].first, floating.hits], [1, undefined, []]);
     // The help text is one line in the middle. It can change from one picture to the next, with the button in the same place or not.
     target = null;
     until(3);
@@ -587,17 +697,54 @@ test('a button on something in the world is found and followed, and forgotten wh
       const { marks, hits } = look();
       assert.deepEqual([marks.map((mark) => [mark.button, mark.x]), hits], [[[button, x]], []], `${button} at ${x}, and only that`);
     }
-    target = { button: 'LT', x: 632, y: 690, pale: true };
+    // The weapon wheel has its buttons in the same places every time.
+    for (const [button, x, y] of [['Y', 142, 690], ['X', 59, 690], ['RB', 640, 46]]) {
+      target = null;
+      until(3);
+      target = { button, x, y };
+      const wheel = () => scan({}, { width: 1920, height: 1080, prompts: true, wheel: true, down: ['LB'] }, () => {}).marks.map((mark) => [mark.button, mark.x, mark.y]);
+      assert.deepEqual(wheel(), [[button, x, y]], `${button} of the wheel, in the first picture that has it`);
+      assert.deepEqual(wheel(), [[button, x, y]], 'and once');
+    }
+    // No button of the game is on the small map. Its roads, lawns and icons can look like one.
+    target = null;
+    until(3);
+    street = corner({ map: true });
+    target = { button: 'LEFT', x: 136, y: 664 };
+    const { map, marks: none } = until(9);
+    assert.deepEqual([map, none], [true, []], 'on the small map');
+    target.x = 300;
+    assert.equal(until(9).marks.length, 1, 'next to it');
+    street = target = null;
+    until(3);
+    target = { button: 'RB', x: 632, y: 690, pale: true };
     assert.deepEqual(until(3).marks, [], 'not what the player holds');
+    target.button = 'LT';
     assert.deepEqual(look(['RT', 'LT']).marks.map(({ button, x }) => [button, x]), [['LT', 632]], 'hold LT to aim, while aiming');
+    assert.equal(until(9).marks.length, 1);
+    // The tutorial draws its LT as down with nobody holding it. That takes a look with time to spare, and lasts.
+    target = null;
+    until(3);
+    target = { button: 'LT', x: 632, y: 690, pale: true };
+    assert.deepEqual(until(3).marks, []);
+    scan({}, { width: 1920, height: 1080, prompts: true, everywhere: true }, () => {});
     assert.equal(until(9).marks.length, 1);
     for (const [x, y] of [[1030, 600], [1036, 600], [1044, 600], [1050, 600], [1100, 470], [1100, 484], [1100, 490]]) {
       target = { x, y };
       assert.deepEqual(until(6).marks.map((mark) => [mark.x, mark.y, mark.ring]), [[x, y, true]], `with all that is around it, at ${x}, ${y}`);
     }
+    // Between looks far apart there is time to look everywhere.
+    for (const y of [100, 300, 460, 640]) {
+      target = null;
+      until(3);
+      target = { x: 500, y };
+      const rare = () => scan({}, { width: 1920, height: 1080, prompts: true, everywhere: true }, () => {});
+      rare();
+      assert.equal(rare().marks.length, 1, `at the second look, at ${y}`);
+    }
     // The page with the controls always has View here. The heading over the controller says what they are for.
     target = { x: 664, y: 176, button: 'VIEW' };
-    for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [80, undefined]]) {
+    for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [55, 'aim'], [80, undefined]]) {
       heading = wide;
       assert.equal(until(6).about, about, `a heading of ${wide}`);
     }

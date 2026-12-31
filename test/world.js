@@ -29,7 +29,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
     querySelectorAll: () => [], appendChild(child) { child.parentNode = this; },
   });
   const document = {
-    body: element(), documentElement: element(), fullscreenElement: null, pointerLockElement: null, addEventListener: on, createElement: element,
+    body: element(), documentElement: element(), fullscreenElement: null, pointerLockElement: null, addEventListener: on, createElement: element, querySelectorAll: () => [],
     exitPointerLock() { this.pointerLockElement = null; fire('pointerlockchange'); },
   };
   document.body.requestPointerLock = async () => { document.pointerLockElement = document.body; fire('pointerlockchange'); };
@@ -67,8 +67,8 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
     advance(ms) { now += ms; }, // advance the clock without reading the pad
     pad: () => navigator.getGamepads().find(Boolean),
     wait(ms, step = 4, each = nothing) { for (let t = 0; t < ms; t += step) { now += step; each(now); world.pad(); } },
-    down: (code) => fire('keydown', { code, key: code }),
-    up: (code) => fire('keyup', { code, key: code }),
+    down: (code) => (/^Mouse/.test(code) ? fire('mousedown', { button: +code[5] }) : fire('keydown', { code, key: code })),
+    up: (code) => (/^Mouse/.test(code) ? fire('mouseup', { button: +code[5] }) : fire('keyup', { code, key: code })),
     tap(code) { world.down(code); world.wait(60); world.up(code); },
     /** Which buttons and sticks are in use. */
     using() {

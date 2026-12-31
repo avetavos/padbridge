@@ -67,6 +67,9 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     const pressed = (id) => on.has(id) && !before.has(id);
     const tapped = (id) => !on.has(id) && before.has(id) && world.now - since[id] < 400;
     for (const id of on) if (!before.has(id)) since[id] = world.now;
+    // Moving through a list throws away a B that comes in the same moment. See TURN_MS.
+    if (['UP', 'DOWN', 'LEFT', 'RIGHT'].some((id) => on.has(id))) game.turnedAt = world.now;
+    const leaves = pressed('B') && !(world.now - game.turnedAt < 40);
     if (game.idle && (on.size || axes.some((v) => Math.abs(v) > 0.1))) game.scene = game.idle = false;
     if (game.screen === null) {
       if (on.has('RT') && game.place !== 'foot') game.engine = true;
@@ -82,6 +85,8 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
       if (tapped('UP')) { game.done.push('phone'); go('phone', 1200); }
       if (tapped('DOWN')) { game.done.push('ask'); at(200, game.ask); }
       if (pressed('Y') && !on.has('LB')) door();
+      // Both sticks: Focus. It hides the small map, and lasts until they are pressed again.
+      if (on.has('LS') && on.has('RS') && !(before.has('LS') && before.has('RS'))) game.focus = !game.focus;
       const was = game.wheel;
       game.wheel = on.has('LB') && world.now - since.LB > 150;
       if (game.wheel) {
@@ -97,7 +102,9 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
       }
     } else if (open) {
       const back = { pause: null, map: 'pause', list: 'map', page: 'pause', phone: null, shop: null }[game.screen];
-      if (pressed('B')) { game.done.push('back'); go(back, 230); }
+      if (game.screen === 'counter') {                              // a shop that is only left by holding B
+        if (on.has('B') && world.now - since.B > 800) { game.done.push('left'); go(null); }
+      } else if (leaves) { game.done.push('back'); go(back, 230); }
       else if (pressed('MENU') && game.screen !== 'phone') { game.done.push('close'); go(null); }
       else if (pressed('A') && game.screen === 'pause') { game.done.push('map'); go('map', 630); }
       else for (const id of ['A', 'X', 'UP', 'DOWN', 'LEFT', 'RIGHT']) if (pressed(id)) game.done.push(id);
@@ -109,14 +116,17 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
   function picture() {
     const { now } = world;
     if (game.blank) return { ui: null, map: false, clock: false, card: false, air: false, bars: false, blank: true };
-    const ui = open === 'map' ? 'map' : open ? 'list' : null;
-    const behind = (ui && open !== 'phone') || game.scene;
+    // While the way out is down it is drawn smaller, and no longer reads as one.
+    const exit = open === 'counter' && { button: 'B', x: 1244, y: 691, ring: true, down: before.has('B') };
+    // With the weights up, the way to put them down looks like the way out of a menu.
+    const ui = game.studio === 'hidden' ? null : open === 'map' ? 'map' : (open && !exit?.down) || game.weights === 'up' || game.crane ? 'list' : null;
+    const behind = (open && open !== 'phone') || game.scene || !!game.focus;
     const map = (!behind || game.near) && (hud.map || now < hud.clock || !!game.parachute);
     if (!map || ui) hidden = now;                // the map fades in, and what is written on it can be read a little later
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
       route: map && !ui && game.route && now - hidden > 200,
-      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, hits: game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : {}),
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire, studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : game.glare != null && before.has('LB') ? { slot: game.glare, filled } : {}),
     };
   }
 
