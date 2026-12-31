@@ -1837,13 +1837,18 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
-    const mode = !active ? '' : ring.on ? 'Break In อัตโนมัติ' : assets.commands[outside ? 'xbox' : open ?? place].name;
+    const mode = !active ? '' : ring.on ? 'หมุนเมาส์หามุม' : assets.commands[outside ? 'xbox' : open ?? place].name;
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
     // It is under the ammunition, the stars and the money. While playing it goes away again, unless the connection is poor.
     // The page of a menu can have a button there, and shows what it is.
-    if (mode !== told && (!active || !open || told === null)) { told = mode; clearTimeout(tellTimer); tellTimer = mode && setTimeout(() => { tellTimer = 0; renderStats(); }, 3000); }
+    if (mode !== told) {
+      const page = active && open && told !== null;
+      clearTimeout(tellTimer);
+      if (!page) told = mode;
+      tellTimer = !page && mode && setTimeout(() => { tellTimer = 0; renderStats(); }, 3000);
+    }
     const poor = statsText && statsColor !== GOOD;
     statsBox.hidden = !statsBox.textContent || (showStats === 1 ? active && !tellTimer && !poor : !showStats);
     const parent = document.fullscreenElement || document.body;
