@@ -4,10 +4,16 @@
 // Xbox page is: a <video> to read, and somebody who calls navigator.getGamepads().
 const api = window.playstation;
 const video = document.querySelector('video');
-const note = document.querySelector('#note');
+const note = document.querySelector('#note'), failed = document.querySelector('#failed');
 const WAITING = 'กำลังรอภาพจาก PlayStation';
 /** Words for the player. While something is on its way the background moves (style.css), so that the window never looks stuck. */
-const say = (text, waiting = false) => { note.textContent = text; document.body.classList.toggle('waiting', waiting); };
+const say = (text, waiting = false) => {
+  note.textContent = text;
+  // In this order, and at once: the light of a try that failed goes on from where it stopped.
+  document.body.classList.toggle('waiting', waiting);
+  document.body.classList.remove('failed');
+  failed.hidden = true;
+};
 
 let peer = null, again;
 function retry() {
@@ -60,13 +66,28 @@ const pick = document.querySelector('#pick'), list = document.querySelector('#co
 // The pictures there are, and the name of each on its card. Nothing says which model a console is: the player does.
 const MODELS = { disc: 'รุ่นใส่แผ่น', digital: 'รุ่นดิจิทัล', pro: 'PS5 Pro' };
 const element = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
-/** Plays on the console the player chose. */
-async function play(name) {
+let chosen = '';
+/** Plays on the console the player chose. With `fresh`, after a try that failed. */
+async function play(name, fresh = false) {
+  chosen = name;
   pick.hidden = true;
   document.body.classList.remove('choosing');   // dark from here on, for the picture
   say(`กำลังเชื่อมต่อ ${name} อาจใช้เวลาสักครู่`, true);
-  const problem = await api.start(name);
-  if (problem) say(problem); else connect();
+  const problem = await api.start(name, fresh);
+  if (problem) fail(problem); else connect();
+}
+
+/** The end of a try. The light stops where it was, and the player says what comes next: the same console again, or the list. */
+function fail(text) {
+  if (document.body.classList.contains('choosing')) return;   // no try is on: the list says what the last one came to
+  clearTimeout(again);                                         // nothing more to ask the media server for
+  peer?.close();
+  peer = null;
+  note.textContent = text;
+  document.body.classList.add('failed');
+  document.body.classList.remove('waiting');
+  failed.hidden = false;
+  failed.querySelector('#retry').focus();
 }
 
 /** The player signs in to PlayStation Network in a window of Sony's page. With `fresh`, as somebody else. */
@@ -115,6 +136,8 @@ async function choose() {
 document.querySelector('#again').onclick = choose;
 document.querySelector('#other').onclick = () => signIn(true);
 signin.onclick = () => signIn(false);
+failed.querySelector('#retry').onclick = () => play(chosen, true);
+failed.querySelector('#back').onclick = () => location.reload();   // as F5 does: the list is asked for again
 // A step on the way keeps the wait; what the app says when it has given up ends it.
-api.onStatus((text, over) => say(text, !over));
+api.onStatus((text, over) => (over ? fail(text) : say(text, true)));
 choose();

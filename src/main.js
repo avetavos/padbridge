@@ -291,7 +291,7 @@ ipcMain.handle('ps:consoles', async (e) => {
 // The player says which model a console is, for its picture. What is not a model or a name does not get past sanitize().
 ipcMain.handle('ps:model', (e, name, model) => { if (fromPS(e)) setConfig({ ...config, psModels: { ...config.psModels, [String(name)]: model } }); });
 ipcMain.handle('ps:signin', (e, fresh) => (fromPS(e) ? signInToPSN(fresh === true) : false));
-ipcMain.handle('ps:start', (e, name) => (fromPS(e) ? bridge.start(String(name)) : null));
+ipcMain.handle('ps:start', (e, name, fresh) => (fromPS(e) ? bridge.start(String(name), fresh === true) : null));
 ipcMain.handle('ps:offer', async (e, sdp) => {
   const answer = fromPS(e) ? await bridge.offer(fetch, sdp) : null;
   // There is a picture, so chiaki-ng has put its own window over ours.

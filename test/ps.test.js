@@ -162,21 +162,39 @@ test('while a console is being reached the page says so by its name and somethin
   assert.ok(page.includes('say(`กำลังเชื่อมต่อ ${name} อาจใช้เวลาสักครู่`, true)'));
   // The words and the moving background go together: every say() either keeps the wait or ends it.
   assert.match(page, /classList\.toggle\('waiting', waiting\)/);
-  assert.match(page, /api\.onStatus\(\(text, over\) => say\(text, !over\)\)/);
+  assert.match(page, /api\.onStatus\(\(text, over\) => \(over \? fail\(text\) : say\(text, true\)\)\)/);
   assert.match(read('src/preload.js'), /ipcRenderer\.on\('ps:status', \(_e, text, over\) => callback\(text, over\)\)/);
   // What the bridge says when it has given up ends the wait; a step on the way does not.
-  const said = [...bridge.matchAll(/^\s+(?:if \(.*\) )?say\((.*)\);$/gm)].map(([, inside]) => inside);
-  assert.ok(said.length >= 5, String(said.length));
-  for (const inside of said) assert.equal(/, true$/.test(inside), /F5/.test(inside), inside);
+  for (const step of [/say\(`กำลังลงทะเบียน [^`]+`\);/, /say\(`กำลังปลุก [^`]+`\);/]) assert.match(bridge, step);
+  for (const end of [/say\(why = '[^']+', true\);/, /say\('ระบบส่งภาพ[^']+', true\);/, /say\(why \|\| '[^']+', true\);/]) assert.match(bridge, end);
   // Motion that never stops, and for those who asked for less motion the light only brightens and dims where it is.
   // There and back without an end: a loop that only goes one way would jump to its start.
-  for (const layer of ['before', 'after']) assert.match(style, new RegExp(`body\\.waiting::${layer} \\{[^}]*animation: drift [\\d.]+s ease-in-out infinite alternate`), layer);
+  for (const layer of ['before', 'after']) assert.match(style, new RegExp(`body:is\\(\\.waiting, \\.failed\\)::${layer} \\{[^}]*animation: drift [\\d.]+s ease-in-out infinite alternate`), layer);
   // The words are in the middle of the window, also when the wait ends in a failure. The light page keeps its own place for them.
-  assert.match(style, /\n#note \{[^}]*inset: 50% 0 auto;[^}]*transform: translateY\(-50%\)/);
-  assert.match(style, /body\.choosing #note \{[^}]*inset: 40% 0 auto;[^}]*transform: none/);
+  assert.match(style, /\n#status \{[^}]*inset: 50% 0 auto;[^}]*transform: translateY\(-50%\)/);
+  assert.match(style, /body\.choosing #status \{[^}]*inset: 40% 0 auto;[^}]*transform: none/);
   // The owner wants the light behind the words and nothing else: no bar, no spinner.
   assert.doesNotMatch(style, /#note::(before|after)/);
-  assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*body\.waiting::before, body\.waiting::after \{ animation: breathe [\d.]+s [^;}]*infinite/);
+  assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*body:is\(\.waiting, \.failed\)::before, body:is\(\.waiting, \.failed\)::after \{ animation: breathe [\d.]+s [^;}]*infinite/);
+});
+
+test('a try that failed leaves the light where it was, and offers the same console again or the list', () => {
+  const page = read('src/playstation/page.js'), style = read('src/playstation/style.css'), bridge = read('src/ps.js'), html = read('src/playstation/index.html');
+  // The same light as in the wait, stopped: the rule that stops it comes after every rule that sets the animation.
+  assert.match(style, /body\.failed::before, body\.failed::after \{ animation-play-state: paused; \}/);
+  assert.ok(style.indexOf('animation-play-state: paused') > style.lastIndexOf('animation: '), 'a later animation would run again');
+  assert.match(style, /body\.failed video \{ display: none; \}/);
+  // Two buttons under the words, and the words no longer send the player to a key.
+  assert.match(html, /<div id="status">\s*<p id="note"><\/p>\s*<p id="failed" hidden><button id="retry">ลองอีกครั้ง<\/button> <button id="back">กลับไปหน้าเลือกเครื่อง<\/button><\/p>\s*<\/div>/);
+  for (const line of bridge.split('\n')) if (/[ก-๙]/.test(line)) assert.doesNotMatch(line, /F5/, line.trim().slice(0, 60));
+  // The same console again starts from nothing: what is left of the last try ends first, and the page waits for that.
+  assert.match(page, /if \(problem\) fail\(problem\); else connect\(\);/);
+  assert.match(page, /onclick = \(\) => play\(chosen, true\)/);
+  assert.match(page, /onclick = \(\) => location\.reload\(\)/);
+  assert.match(read('src/preload.js'), /start: \(name, fresh\) => ipcRenderer\.invoke\('ps:start', name, fresh === true\)/);
+  assert.match(read('src/main.js'), /bridge\.start\(String\(name\), fresh === true\)/);
+  assert.match(bridge, /start\(name, fresh = false\)/);
+  assert.match(bridge, /child\.once\('exit', done\)/);
 });
 
 test('every model of console has its picture, and the player says which one a console is', () => {

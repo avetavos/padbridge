@@ -2295,7 +2295,7 @@ if (isPS) {
   contextBridge.exposeInMainWorld('playstation', {
     consoles: () => ipcRenderer.invoke('ps:consoles'),
     signIn: (fresh) => ipcRenderer.invoke('ps:signin', fresh === true),
-    start: (name) => ipcRenderer.invoke('ps:start', name),
+    start: (name, fresh) => ipcRenderer.invoke('ps:start', name, fresh === true),
     setModel: (name, model) => ipcRenderer.invoke('ps:model', name, model),
     offer: (sdp) => ipcRenderer.invoke('ps:offer', sdp),
     input: (axes, buttons) => { ipcRenderer.send('ps:input', axes, buttons); },

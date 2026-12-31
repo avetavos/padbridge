@@ -105,10 +105,10 @@ const streamArgs = ({ name, duid }, host) => (host ? ['--exit-app-on-stream-exit
 
 /** Why a console elsewhere could not be played on, for the player; the keys are the errors of our stream command. */
 const AWAY = {
-  start: 'เครื่องไม่ตอบกลับผ่าน PlayStation Network ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วกด F5 เพื่อลองใหม่',
-  unreachable: 'เครือข่ายของคอมพิวเตอร์กับของเครื่อง PlayStation เชื่อมต่อกันโดยตรงไม่ได้ ลองเปลี่ยนเครือข่ายหรือเปิด UPnP ที่เราเตอร์ แล้วกด F5 เพื่อลองใหม่',
-  connect: 'เชื่อมต่อผ่านอินเทอร์เน็ตไม่สำเร็จ กด F5 เพื่อลองใหม่',
-  psn: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ต หรือกด F5 แล้วลงชื่อเข้าใช้ใหม่',
+  start: 'เครื่องไม่ตอบกลับผ่าน PlayStation Network ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วลองอีกครั้ง',
+  unreachable: 'เครือข่ายของคอมพิวเตอร์กับของเครื่อง PlayStation เชื่อมต่อกันโดยตรงไม่ได้ ลองเปลี่ยนเครือข่ายหรือเปิด UPnP ที่เราเตอร์ แล้วลองอีกครั้ง',
+  connect: 'เชื่อมต่อผ่านอินเทอร์เน็ตไม่สำเร็จ',
+  psn: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง ถ้ายังไม่ได้ ให้กลับไปหน้าเลือกเครื่องแล้วเปลี่ยนบัญชีเพื่อลงชื่อเข้าใช้ใหม่',
 };
 
 /** What a failed try through PSN says of the console, for its card. Any other failure says only that it failed. */
@@ -220,7 +220,7 @@ function createBridge(dir, log, say) {
   let known = [], signIn = null;
   // What the last try through PSN came to, by the id of the console, and the id of the one being reached that way now.
   const lost = new Map();
-  let reaching = '';
+  let reaching = '', stops = 0;
   // chiaki-ng keeps its settings where macOS keeps those of every program.
   const SETTINGS = 'com.chiaki.Chiaki';
   /** The number that wakes a console. Read when it is needed, and never kept or written down: it is a secret of the player. */
@@ -245,8 +245,8 @@ function createBridge(dir, log, say) {
       out.setEncoding('utf8').on('data', (text) => {
         for (const line of text.split('\n')) {
           if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error/i.test(line)) log(name, line);
-          if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแอปยังแสดงไม่ได้ กด F5 เพื่อลองใหม่', true);
-          if (/No configuration found/.test(line)) why = 'PlayStation เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์ กด F5 แล้วเลือกเครื่องอีกครั้ง';
+          if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแอปยังแสดงไม่ได้', true);
+          if (/No configuration found/.test(line)) why = 'PlayStation เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์ กลับไปหน้าเลือกเครื่องแล้วเลือกเครื่องนี้อีกครั้ง';
           const { error } = padAnswer(line);
           if (AWAY[error]) { why = AWAY[error]; if (reaching) lost.set(reaching, error); }
         }
@@ -255,11 +255,15 @@ function createBridge(dir, log, say) {
     child.on('error', (err) => log(name, `not started: ${err.message}`));
     return child;
   };
+  /** Ends both programs. The promise is kept when they are gone, and with them their hold on the ports. */
   function stop() {
     wanted = false;
+    stops++;
+    const gone = [client, server].map((child) => child?.pid && child.exitCode === null && child.signalCode === null && new Promise((done) => { child.once('exit', done); }));
     for (const child of [client, server]) child?.kill();
     socket?.close();
     server = client = socket = null;
+    return Promise.all(gone);
   }
   /** Starts what is not running, for the console the player chose. Says why not, or nothing when both are up. */
   async function begin(name) {
@@ -267,7 +271,7 @@ function createBridge(dir, log, say) {
     if (!found) return MISSING();
     if (server && client) return '';
     const chosen = known.find((one) => one.name === name);
-    if (!chosen) return 'ไม่พบเครื่องนี้ในรายการ กด F5 แล้วเลือกเครื่องอีกครั้ง';
+    if (!chosen) return 'ไม่พบเครื่องนี้ในรายการ กลับไปหน้าเลือกเครื่องแล้วเลือกอีกครั้ง';
     wanted = true;
     reaching = chosen.awake === null ? chosen.duid : '';
     lost.delete(chosen.duid);
@@ -276,13 +280,13 @@ function createBridge(dir, log, say) {
     if (chosen.awake !== null) {
       if (!chosen.registered) {
         say(`กำลังลงทะเบียน ${name} กับคอมพิวเตอร์เครื่องนี้ ครั้งแรกอาจใช้เวลาสักครู่`);
-        if ((await ask(['register', chosen.duid])).name !== name) return `ลงทะเบียน ${name} ไม่สำเร็จ ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วกด F5 เพื่อลองใหม่`;
+        if ((await ask(['register', chosen.duid])).name !== name) return `ลงทะเบียน ${name} ไม่สำเร็จ ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วลองอีกครั้ง`;
         chosen.registered = true;
       }
       // Where it is now: it may have gone to sleep or got another address since the list was made.
       const here = async () => (await findConsoles({ wanted: name })).find((one) => one.name === name);
       let seen = await here();
-      if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจสอบว่าเครื่องอยู่ในเครือข่ายเดียวกับคอมพิวเตอร์ แล้วกด F5 เพื่อลองใหม่`;
+      if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจสอบว่าเครื่องอยู่ในเครือข่ายเดียวกับคอมพิวเตอร์ แล้วลองอีกครั้ง`;
       const key = seen.awake ? '' : await credential(name);
       // Asked again every time: one packet can get lost, and a PS5 takes about 10 s to wake up.
       for (let tries = 0; key && wanted && !seen.awake && tries < 20; tries++) {
@@ -291,7 +295,7 @@ function createBridge(dir, log, say) {
         await new Promise((done) => { setTimeout(done, 2000); });
         seen = await here() ?? seen;
       }
-      if (!seen.awake) return `ปลุก ${name} จากโหมดพักไม่สำเร็จ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่อง แล้วกด F5 เพื่อลองใหม่`;
+      if (!seen.awake) return `ปลุก ${name} จากโหมดพักไม่สำเร็จ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่อง แล้วลองอีกครั้ง`;
       ({ host } = seen);
     }
     if (!wanted) return '';                                     // the window was closed meanwhile
@@ -307,7 +311,7 @@ function createBridge(dir, log, say) {
         if (server !== mine) return;
         server = null;
         log('mediamtx', `ended ${code}`);
-        say('ระบบส่งภาพ (MediaMTX) หยุดทำงาน อาจมีโปรแกรมอื่นใช้พอร์ตเดียวกันอยู่ ดูไฟล์บันทึกปัญหา แล้วกด F5 เพื่อลองใหม่', true);
+        say('ระบบส่งภาพ (MediaMTX) หยุดทำงาน อาจมีโปรแกรมอื่นใช้พอร์ตเดียวกันอยู่ ดูไฟล์บันทึกปัญหา แล้วลองอีกครั้ง', true);
       });
     }
     if (!client) {
@@ -324,7 +328,7 @@ function createBridge(dir, log, say) {
         if (client !== mine) return;
         client = null;
         log('chiaki', `ended ${code}`);
-        say(why || 'การเชื่อมต่อกับ PlayStation หลุด ตรวจสอบว่าเครื่องยังเปิดอยู่ แล้วกด F5 เพื่อเชื่อมต่อใหม่', true);
+        say(why || 'การเชื่อมต่อกับ PlayStation หลุด ตรวจสอบว่าเครื่องยังเปิดอยู่ แล้วลองอีกครั้ง', true);
       });
     }
     socket ??= dgram.createSocket('udp4');
@@ -332,9 +336,19 @@ function createBridge(dir, log, say) {
   }
   return {
     stop,
-    /** One at a time: the page asks again when it is loaded again. */
-    start(name) {
-      starting ??= begin(name).finally(() => { starting = null; });
+    /**
+     * One at a time: the page asks again when it is loaded again. With `fresh`, what is left of the last try ends
+     * first: a program of it may still run, with nowhere to send the picture.
+     */
+    start(name, fresh = false) {
+      starting ??= (async () => {
+        if (fresh) {
+          const ended = stop(), mine = stops;
+          await ended;
+          if (mine !== stops) return '';                        // stopped again meanwhile: the window was closed
+        }
+        return begin(name);
+      })().finally(() => { starting = null; });
       return starting;
     },
     /**
