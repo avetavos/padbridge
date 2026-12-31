@@ -518,6 +518,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   p.down('F3');
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'LB', 'LT', 'L', 'R', 'first'), { A: '↵', B: '⌫', X: 'Space', Y: 'F', LB: 'Q', LT: 'PgDn', L: undefined, R: undefined, first: undefined });
   const { foot, drive, fly } = p.prompts.labels.game;
+  assert.deepEqual([foot.MENU, drive.MENU, fly.MENU], ['Esc', 'Esc', 'Esc'], 'PAUSE');
   assert.equal(drive.LB, 'Tab', 'opens the weapon wheel in a vehicle too');
   assert.equal(drive.tap.LB, undefined, 'the text "Hold LB" cannot be told from "Press LB", and Tab does both');
   assert.equal(drive.tap.B, 'H', 'a short press of X would not be one: it ducks');

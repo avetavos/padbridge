@@ -1483,7 +1483,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
     // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
-    if (open === 'menu' && !inStudio()) labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, labelsOf([place])]));
+    if (open === 'menu' && !inStudio()) labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, { MENU: pictureOf('Escape'), ...labelsOf([place]) }]));
     updatePrompts(promptMode, labels);
   }
 

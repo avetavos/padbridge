@@ -468,10 +468,16 @@ function createScan(parts, matcher) {
     };
     return {
       read, area, parts: () => area(0, 720, 640, 512),
-      take(video, width, height) {
+      // With `only`, [x, y, w, h] in a 720p picture, just that part: waiting for all of it takes most of the time.
+      take(video, width, height, only) {
         u = width / 1920; v = height / 1080;
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
-        read(1280, 1232, everything, sheet);
+        if (!only) read(1280, 1232, everything, sheet);
+        else {
+          const [x, y, w, h] = only;
+          const part = read(w, h, [{ from: [x * 1.5, y * 1.5, w * 1.5, h * 1.5], to: [0, 0, w, h] }]);
+          for (let row = 0; row < h; row++) sheet.set(part.subarray(4 * row * w, 4 * (row + 1) * w), 4 * ((y + row) * 1280 + x));
+        }
         return !gl.isContextLost() && !gl.getError();           // the driver can restart, and take it all with it
       },
     };
@@ -479,17 +485,27 @@ function createScan(parts, matcher) {
   let picture = byCard() ?? byCanvas();
   const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
-  let wheel, corner = [], marks = [], band = 0, lately = [];
+  let wheel, corner = [], marks = [], band = 0, lately = [], ids = 0;
+  /** Where a part `2 * reach` wide begins, with `at` in the middle if there is room. */
+  const around = (at, size, reach) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
   const apart = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
+  // Something light behind a round one makes it look up to 21 wide instead of 18, but one that is down has 14 to 15.
+  const less = ({ button, size }, old) => size < old.size * 0.9 && (size < 16 || !/^[ABXY]$/.test(button));
   /** What has not really moved stays exactly where it was. A disc that is down is smaller, all at once: its label is not. */
   const steady = (hit, old) => (old ? {
-    ...hit, ...(apart(hit, old) < 1 && { x: old.x, y: old.y }), ...(hit.size < old.size * 0.9 && { size: old.size, wide: old.wide, down: true }),
+    ...hit, ...(apart(hit, old) < 1 && { x: old.x, y: old.y }), ...(less(hit, old) && { size: old.size, wide: old.wide, down: true }),
   } : hit);
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
-  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow }, follow) => {
-    if (!picture.take(video, width, height)) (picture = byCanvas()).take(video, width, height);
+  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow, only, at = {} }, follow) => {
+    let part;
+    if (only) {
+      const xs = only.map(({ x }) => around(x, 1280, 72)), ys = only.map(({ y }) => around(y, 720, 72));
+      const [x, y] = [Math.min(...xs), Math.min(...ys)];
+      part = [x, y, Math.max(...xs) + 144 - x, Math.max(...ys) + 144 - y];
+    }
+    if (!picture.take(video, width, height, part)) (picture = byCanvas()).take(video, width, height);
 
     /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
     const search = (x, y, w, h, known = []) => {
@@ -498,15 +514,15 @@ function createScan(parts, matcher) {
     };
     // Some move with what they belong to, and their labels have to keep up. So they come before everything
     // else: close to where they were, then further around.
-    const found = marks.map((mark) => {
+    const found = (only ?? marks.map((mark) => ({ ...mark, ...at[mark.id] }))).map((mark) => {
       for (const reach of [24, 72]) {
-        const from = (at, size) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
-        const [hit] = search(from(mark.x, 1280), from(mark.y, 720), 2 * reach, 2 * reach, [mark])
+        const [hit] = search(around(mark.x, 1280, reach), around(mark.y, 720, reach), 2 * reach, 2 * reach, [mark])
           .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
-        if (hit) return { ...steady(hit, mark), times: mark.times + 1, missed: 0 };
+        if (hit) return { ...steady(hit, mark), id: mark.id, times: mark.times + 1, missed: 0 };
       }
       return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
     }).filter(({ missed }) => missed < 3);
+    if (only) return { marks: found.filter(({ missed }) => !missed) };
     // The page with the controls has View here, and over the controller what they are for: the width tells.
     let about;
     if (found.some(({ button, x, y }) => button === 'VIEW' && Math.hypot(x - 664, y - 176) < 4)) {
@@ -584,14 +600,14 @@ function createScan(parts, matcher) {
       }
       for (const hit of help) {
         if (!fresh(hit, seen.marks)) continue;
-        marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, times: 2, missed: 0 }];
+        marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, id: ids += 1, times: 2, missed: 0 }];
         seen.marks.push(hit);
       }
       // New ones can be anywhere: look in one part of the picture after another, or in all if there is time.
       for (let left = everywhere ? 4 : 1; left--;) {
         band = (band + 180) % 720;
         for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
-          if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, times: 1, missed: 0 });
+          if (fresh(hit, seen.marks) && fresh(hit, marks)) marks.push({ ...hit, id: ids += 1, times: 1, missed: 0 });
         }
       }
       // A car without its key: the stick to pull back, in the middle of the screen.
@@ -650,7 +666,7 @@ function createReader(matcher) {
   }
   let worker, fallback, retried = false;
   return async (video, job, follow) => {
-    if (fallback) return fallback(video, job, follow);
+    if (fallback) return job.only ? undefined : fallback(video, job, follow);        // here, that would hold up the whole picture
     let timer, frame, timedOut = false;
     try {
       const starting = !worker;
@@ -724,11 +740,13 @@ function createShadowSampler(pad, report) {
  */
 function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
   const { createMatcher, createLabels } = globalThis.padPrompts;
-  const read = createReader(createMatcher);
+  const read = createReader(createMatcher), chase = typeof Worker === 'function' && createReader(createMatcher);
   const label = createLabels(keys);
   let known = { x: 33, y: 284, w: 300, h: 167 };                // where the small map is by default
   let mode = null, labels = null;
   let video = null, busy = false, last = -Infinity, loose = false;
+  // The marks on the screen. Where those that belong to something in the world were last, by their id, and when.
+  let marks = [], about, places = {}, chasing = false;
   const shadow = reportShadow && createShadowSampler(pad, reportShadow);
   let source = {}, stream = 0;                                 // counts up when the picture comes from elsewhere
   let words = null, reading = false, nextRead = 0;
@@ -744,6 +762,32 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     if (of === stream) words = result && ms <= 600 ? { ...result, sampled, ms } : null;
   }
 
+  /** Puts the labels where a picture from `now` has them, or a later one that was read sooner. */
+  function place(from, next, now) {
+    const before = places;
+    places = {};
+    marks = next.map((mark) => {
+      if (!mark.id) return mark;
+      const old = before[mark.id];
+      if (old && (old.now > now || mark.missed)) { places[mark.id] = old; return { ...mark, x: old.x, y: old.y }; }
+      const moved = old && Math.hypot(old.x - mark.x, old.y - mark.y) >= 1 ? now : old?.moved;
+      places[mark.id] = { x: mark.x, y: mark.y, now, moved };
+      return mark;
+    });
+    label(labels, from, marks, about);
+  }
+  /** Reading a whole picture takes longer than it lasts. Meanwhile this only looks where the moving ones went. */
+  async function keepUp() {
+    const now = performance.now(), from = video, { videoWidth: width, videoHeight: height } = from;
+    const only = marks.filter(({ id }) => now - places[id]?.moved < 500);
+    if (!chase || chasing || !only.length || mode !== 'auto' || document.hidden || pad.watching() === null) return;
+    chasing = true;
+    try {
+      const seen = await chase(from, { width, height, only, down: pad.pressing() }, () => {});
+      if (seen && from === video && mode === 'auto' && pad.watching() !== null) place(from, marks.map((mark) => seen.marks.find(({ id }) => id === mark.id) ?? { ...mark, missed: 1 }), now);
+    } catch { /* the whole picture has them as well */ } finally { chasing = false; }
+  }
+
   async function look() {
     let wait = pad.watching();
     if (wait && loose) wait = 0;            // a label has to keep up with what it is on
@@ -757,11 +801,11 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     try {
       // The stream can change, or the player stop, during a read. An old picture is worse than none.
       const late = () => from !== video || from.videoWidth !== width || from.srcObject !== srcObject || document.hidden || pad.watching() === null || performance.now() - now > 250;
-      const follow = ({ marks, about }) => { if (mode === 'auto' && !late()) label(labels, from, marks, about); };
+      const follow = (seen) => { if (mode === 'auto' && !late()) { about = seen.about; place(from, seen.marks, now); } };
       const also = pad.looksFor();
       const ocr = also.words && !reading && now >= nextRead ? recognition?.layout : undefined;
       const sample = srcObject?.active && srcObject.getVideoTracks().length ? shadow?.prepare(now, same) : undefined;
-      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: wait > 0, ring: also.ring, ocr, shadow: !!sample }, follow);
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: wait > 0, ring: also.ring, ocr, shadow: !!sample, at: places }, follow);
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
       follow(seen);
@@ -783,6 +827,7 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     const of = video;
     of.requestVideoFrameCallback(() => { if (of === video) frame(); });
     look();
+    keepUp();
   }
   setInterval(() => {
     const next = playingVideo() ?? null;

@@ -370,6 +370,52 @@ test('every frame is looked at while something is changing, one at a time', asyn
   await s.frame();
   assert.equal(s.work.length, 0);
 });
+test('a label goes where the latest picture has its button, also while a whole picture is being read', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
+  let now = 0, frame, shown;
+  const jobs = [], video = { videoWidth: 1920, videoHeight: 1080, requestVideoFrameCallback: (fn) => { frame = fn; } };
+  class Worker {
+    constructor() { queueMicrotask(() => this.onmessage({ data: 'ready' })); }
+    postMessage({ job }) { jobs.push({ ...job, answer: async (data) => { this.onmessage({ data }); await setImmediate(); } }); }
+    terminate() {}
+  }
+  const world = {
+    process: { type: 'renderer' }, document: {}, performance: { now: () => now }, setTimeout, clearTimeout, setInterval, Worker, OffscreenCanvas: class {},
+    URL: { createObjectURL() {}, revokeObjectURL() {} }, Blob: class {}, VideoFrame: class { close() {} },
+    padPrompts: { createMatcher() {}, createLabels: () => (_labels, _video, marks) => { shown = marks?.map(({ x }) => x); } },
+  };
+  runInNewContext(sources[1].replace("'use strict';", ''), world);
+  const pad = { watching: () => 0, choosing: () => false, pressing: () => [], looksFor: () => ({}), saw() {} };
+  world.watchScreen(pad, () => video)('auto', {});
+  const picture = async (ms = 16) => { now += ms; frame(); await setImmediate(); };
+  const mark = (x, more) => ({ marks: [{ id: 1, button: 'Y', x, y: 50, ...more }] });
+  t.mock.timers.tick(500);
+  await setImmediate();
+  await jobs.shift().answer(mark(100));
+  await picture();
+  assert.equal(jobs.length, 1, 'nothing has moved');
+  await jobs.shift().answer(mark(110));
+
+  await picture();
+  const [whole, chase] = jobs.splice(0);
+  assert.deepEqual([whole.only, chase.only.map(({ x }) => x)], [undefined, [110]]);
+  await chase.answer(mark(130));
+  assert.deepEqual([...shown], [130]);
+  await picture();
+  await jobs.shift().answer(mark(140));
+  await whole.answer(mark(120));
+  assert.deepEqual([...shown], [140], 'the whole picture is an older one');
+
+  await picture();
+  const [next, blurred] = jobs.splice(0);
+  assert.equal(next.at[1].x, 140);
+  await blurred.answer({ marks: [] });
+  assert.deepEqual([...shown], [140]);
+  await next.answer(mark(150));
+  assert.deepEqual([...shown], [150], 'one that was not found tells nothing about where it is');
+  await picture(600);
+  assert.equal(jobs.length, 1, 'it stands still');
+});
 test('a stream that changed during the read, or a picture that is too old, does not count', async (t) => {
   const s = watcher(t);
   await s.tick(500);
@@ -612,7 +658,7 @@ test('a button on something in the world is found and followed, and forgotten wh
     assert.equal(seen.marks.length, 1);
     target = { x: 1244.4, y: 691, pale: true };
     assert.equal(until(9).marks.length, 1, 'in the corner too');
-    for (const [size, down] of [[14.8, true], [14.8, true], [16.4, false], [18, false], [17, false]]) {
+    for (const [size, down] of [[14.8, true], [14.8, true], [16.4, false], [18, false], [17, false], [21, false], [18, false], [19, false], [17, false], [18, false]]) {
       target = { x: 1244, y: 691, size };
       const [mark] = look().marks;
       assert.deepEqual([!!mark.down, mark.size], [down, down ? 18 : size], `a disc of ${size}, after one of 18, is down or not`);
