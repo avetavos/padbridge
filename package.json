@@ -1,7 +1,7 @@
 {
   "name": "padbridge",
   "productName": "PadBridge",
-  "version": "2.4.0",
+  "version": "2.4.1",
   "description": "Play GTA VI over Xbox Remote Play with a keyboard and mouse",
   "author": "avetavos",
   "private": true,
@@ -64,7 +64,9 @@
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
-      "asarUnpack": ["src/native/*.node"],
+      "asarUnpack": [
+        "src/native/*.node"
+      ],
       "target": [
         {
           "target": "dmg",
