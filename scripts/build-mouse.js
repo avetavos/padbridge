@@ -9,7 +9,7 @@ if (process.platform === 'darwin') {
   if (!existsSync(path.join(include, 'node_api.h'))) throw new Error('Node.js headers not found under ' + include);
   function build(name, ...flags) {
     execFileSync('/usr/bin/xcrun', [
-      'clang', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=12.0', '-O2',
+      'clang', '-arch', 'arm64', '-mmacosx-version-min=12.0', '-O2',
       '-bundle', '-undefined', 'dynamic_lookup', '-I', include, ...flags,
       '-o', path.join(native, name + '.node'), path.join(native, name + '.m'),
     ], { stdio: 'inherit' });
