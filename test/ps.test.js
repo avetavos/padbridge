@@ -135,6 +135,17 @@ test('a console that is asleep is told to wake up, with the key of its registrat
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
 
+test('the console in the list is a photograph of a real one, and the page says whose it is', () => {
+  const page = read('src/playstation/index.html'), notice = read('src/playstation/NOTICE');
+  assert.match(page, /<template id="console">\s*<img src="ps5\.webp" alt="">/);
+  assert.match(page, /img-src 'self' /);
+  assert.ok(read('src/playstation/ps5.webp').length > 1000);
+  // CC BY-SA asks for the authors and the licence where the picture is shown, and for what was changed.
+  for (const text of [page, notice]) for (const word of ['Osh33m', 'Soberian', 'CC BY-SA 4.0']) assert.ok(text.includes(word), word);
+  assert.match(notice, /commons\.wikimedia\.org\/wiki\/File:PlayStation_5_and_DualSense_with_transparent_background_\(cropped\)\.png/);
+  assert.match(notice, /creativecommons\.org\/licenses\/by-sa\/4\.0/);
+});
+
 test('chiaki-ng is asked only for commands that our file in it has, and the build script puts that file in', () => {
   // A console at home is played on straight at its address; one that is elsewhere, through PSN by its id.
   const duid = 'ab'.repeat(32), one = { name: 'PS5-123', duid };

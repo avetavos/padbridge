@@ -288,9 +288,9 @@ npm run dist:linux # AppImage
 | `src/shadow.js`, `src/cloud-vision.js`, `src/video.js` | เทียบกับโมเดลใน cloud เฉพาะตอนรันจากโค้ด |
 | `src/main.js` | หน้าต่าง ไฟล์ตั้งค่า และสิทธิ์ของหน้าเว็บ |
 | `src/ps.js` | PlayStation: รายชื่อเครื่องของบัญชี PSN หาเครื่องในเครือข่าย ปลุกเครื่อง เปิด chiaki-ng กับ MediaMTX ส่งปุ่มให้ และขอภาพมา |
-| `src/playstation/` | หน้าเลือกเครื่องและหน้าที่แสดงภาพของ PlayStation ในหน้าต่างเล่น |
+| `src/playstation/` | หน้าเลือกเครื่องและหน้าที่แสดงภาพของ PlayStation ในหน้าต่างเล่น ภาพเครื่องเป็นภาพถ่ายจาก Wikimedia Commons ใช้สัญญาอนุญาต CC BY-SA 4.0 (ดู `NOTICE` ในนั้น) |
 | `scripts/ps-bridge.sh` | build chiaki-ng กับ MediaMTX สำหรับ PlayStation (Mac) |
-| `scripts/chiaki/` | คำสั่งของเราที่ build เข้าไปใน chiaki-ng: ลงชื่อ PSN รายชื่อเครื่อง และลงทะเบียนเครื่อง (ส่วนเดียวของ repo ที่ใช้สัญญาอนุญาตของ chiaki-ng ดู `NOTICE` ในนั้น) |
+| `scripts/chiaki/` | คำสั่งของเราที่ build เข้าไปใน chiaki-ng: ลงชื่อ PSN รายชื่อเครื่อง ลงทะเบียนเครื่อง และเล่นกับเครื่องที่อยู่ที่อื่น (ส่วนเดียวของ repo ที่ใช้สัญญาอนุญาตของ chiaki-ng ดู `NOTICE` ในนั้น) |
 | `src/controller.svg` | ภาพจอยในส่วนทดสอบของหน้าเมาส์ |
 | `src/settings/` | หน้าแรก ตั้งปุ่ม และเมาส์ |
 
