@@ -650,6 +650,22 @@ test('a locked car opens with one key: S pulls the stick back while the game sho
   assert.ok(game.axes[1] > 0.9, 'walks back');
   world.up('KeyS');
 });
+test('the phone goes by the arrows alone: the wheel does nothing there, not even change the weapon or the station', async () => {
+  for (const key of [null, 'F1', 'F2']) {
+    const { world, game } = await play();
+    if (key) world.tap(key);
+    game.tap('KeyT');
+    game.wait(2000);
+    assert.equal(game.screen, 'phone');
+    game.done.length = 0;
+    for (const deltaY of [100, -100]) { world.fire('wheel', { deltaY }); game.wait(1500); }
+    assert.deepEqual(game.done, [], key ?? 'on foot');
+    game.tap('ArrowDown');
+    game.tap('ArrowUp');
+    game.wait(300);
+    assert.deepEqual(game.done, ['DOWN', 'UP']);
+  }
+});
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
   const notches = (n, deltaY, ms = 0) => { for (let i = 0; i < n; i++) { world.fire('wheel', { deltaY }); game.wait(ms); } };

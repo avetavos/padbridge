@@ -255,7 +255,7 @@ const COMMANDS = {
     when: 'สลับให้เองตอนเปิดมือถือในเกม ปุ่มเดินและขับยังใช้ได้',
     groups: {
       มือถือ: [
-        cmd('UP', 'ขึ้น', ['ArrowUp', 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', 'WheelDown'], { hold: ['DOWN'] }),
+        cmd('UP', 'ขึ้น', ['ArrowUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown'], { hold: ['DOWN'] }),
         cmd('LEFT', 'ซ้าย', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }), cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
         cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['KeyF'], { hold: ['Y'] }),

@@ -117,6 +117,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       // With a list over the map, the key that closes the map closes the list, and the map when pressed again. The
       // map takes 0.6 s to be seen after that, and B would then lead from it to the pause menu.
       if (command?.id === 'CLOSE' && layer === 'map' && overList() && performance.now() - used.close > 1000) return { ...command, hold: ['B'] };
+      // The buttons that change the weapon or the station would move through the phone.
+      if (command && open === 'phone' && layer === place && code.startsWith('Wheel')) return undefined;
       // Weights go up with the keys of 'workout' alone: the buttons of the mouse stay out of it.
       if (command && layer === 'foot' && lifting() && command.hold?.some((button) => button === 'LT' || button === 'RT')) return undefined;
       if (command) return command;
@@ -1501,7 +1503,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
     if (labels.LEFT && labels.RIGHT) labels.LR = labels.LEFT + labels.RIGHT;
-    // The messages scroll with the arrows and the wheel as well as with the right stick.
+    // The messages scroll with the arrows as well as with the right stick.
     if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
     // In a menu it is only the wheel; see press().
     if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
