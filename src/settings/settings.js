@@ -10,7 +10,6 @@ let config;
 let tab = 'foot';         // the situation whose keys are shown, or 'app' for PadBridge's own shortcuts
 let commands;             // those on this tab, by id
 let listening = null;     // { id, index } while waiting for a new key
-const tested = new Set(); // commands on this tab that were tried
 let rows = new Map();     // command id -> { node, state }
 let padButtons;           // parts of the controller drawing
 let mouseInputs;
@@ -19,6 +18,18 @@ const profile = () => config.profiles[config.active];
 const groupsOf = (id) => (id === 'app' ? { ใช้ได้ทุกเวลา: meta.appActions } : meta.commands[id].groups);
 const keysOf = (p, id) => (id === 'app' ? p.app : p.keys[id]);
 const codesOf = (id) => keysOf(profile(), tab)[id];
+// Situations of play. An action that has the same name and keys in several of them is one to the player: it is changed in all.
+const PLACES = ['foot', 'drive', 'fly'];
+const TABS = { กำลังเล่น: PLACES, 'หน้าจอที่เปิดอยู่': ['menu', 'map', 'phone', 'camera', 'studio', 'xbox'], 'ตอนกดค้างหรือทำกิจกรรม': ['weapons', 'radio', 'markers', 'partner', 'scope', 'workout'], PadBridge: ['app'] };
+const nameOf = (label) => label.split(' (')[0];
+/** The other situations where this action is the same one, with the same keys. */
+function twins(id) {
+  if (!PLACES.includes(tab)) return [];
+  return PLACES.filter((place) => {
+    const twin = place !== tab && Object.values(groupsOf(place)).flat().find((command) => command.id === id);
+    return twin && nameOf(twin.label) === nameOf(commands.get(id).label) && String(profile().keys[place][id]) === String(codesOf(id));
+  });
+}
 const keyName = (code) => meta.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
 const shortName = (code) => meta.keys.short[code] ?? keyName(code).slice(0, 4);
 const appKey = (id) => (profile().app[id][0] ? keyName(profile().app[id][0]) : '(ยังไม่ได้ตั้งปุ่ม)');
@@ -51,23 +62,22 @@ function notify(text, warn = false) {
 // ── Commands and their keys ──
 function showTab(id) {
   tab = id;
-  tested.clear();
   rows = new Map();
   commands = new Map(Object.values(groupsOf(id)).flat().map((command) => [command.id, command]));
-  $('#list').replaceChildren(...Object.entries(groupsOf(id)).flatMap(([title, group]) => [
-    el('h3', { textContent: title }),
-    ...group.map((command) => {
+  $('#list').replaceChildren(el('div', {}, ...Object.entries(groupsOf(id)).map(([title, group]) =>
+    el('section', {}, el('h2', { textContent: title }), ...group.map((command) => {
       const row = { node: el('div'), state: '' };
       rows.set(command.id, row);
       return row.node;
-    }),
-  ]));
+    })))));
   $('#list').scrollTop = 0;
-  for (const button of $('#tabs').children) button.ariaPressed = String(button.dataset.tab === id);
+  notify('คลิกปุ่มที่อยากเปลี่ยน แล้วกดปุ่มใหม่ หรือกดปุ่มไหนก็ได้เพื่อดูว่าทำอะไร');
+  $('#title').textContent = id === 'app' ? 'ปุ่มของ PadBridge' : meta.commands[id].name;
+  for (const button of document.querySelectorAll('#tabs button')) button.ariaPressed = String(button.dataset.tab === id);
   const openers = [...new Set(Object.values(meta.commands).flatMap(({ groups }) => Object.values(groups).flat())
     .filter(({ opens }) => opens === id && id !== 'phone').map((command) => command.id))];
   const keys = openers.flatMap((opener) => profile().keys.drive[opener] ?? profile().keys.foot[opener] ?? []).slice(0, 1);
-  $('#when').textContent = id === 'app' ? 'ปุ่มของ PadBridge เอง ใช้ได้ทุกสถานการณ์'
+  $('#when').textContent = id === 'app' ? 'ใช้ได้ทุกสถานการณ์'
     : (keys.length ? `ใช้ตอนกด ${keyName(keys[0])} ค้าง ` : '') + meta.commands[id].when;
   render();
 }
@@ -141,8 +151,8 @@ function renderPadLabel(button) {
 
 async function removeKey(id, index) {
   const code = codesOf(id)[index];
-  const { label } = commands.get(id);
-  if (!await edit((p) => { keysOf(p, tab)[id].splice(index, 1); })) return;
+  const { label } = commands.get(id), places = [tab, ...twins(id)];
+  if (!await edit((p) => { for (const place of places) keysOf(p, place)[id].splice(index, 1); })) return;
   const empty = !codesOf(id).length;
   notify(empty ? `"${label}" ยังไม่มีปุ่ม` : `ลบ ${keyName(code)} ออกจาก "${label}" แล้ว`, empty);
 }
@@ -180,17 +190,21 @@ async function assign(code) {
     notify(`${keyName(code)} เป็นปุ่มเริ่ม/หยุดปุ่มเดียวที่เหลือ เพิ่มปุ่มอื่นให้ก่อน`, true);
     return;
   }
+  const same = twins(id), free = same.filter((place) => !Object.values(profile().keys[place]).flat().includes(code));
   const saved = await edit((p) => {
     for (const { place, command } of owners) {
       const keys = keysOf(p, place);
       keys[command.id] = keys[command.id].filter((c) => c !== code);
     }
-    keysOf(p, tab)[id][index] = code;
+    for (const place of [tab, ...free]) keysOf(p, place)[id][index] = code;
   });
   if (!saved) return;
   const emptied = owners.some(({ place, command }) => !keysOf(profile(), place)[command.id].length);
   notify(`"${label}" ใช้ ${keyName(code)} แล้ว` +
-    (owners.length ? ` ย้ายมาจาก "${owners[0].command.label}"${emptied ? ' ซึ่งตอนนี้ยังไม่มีปุ่ม' : ''}` : ''), emptied);
+    (owners.length ? ` ย้ายมาจาก "${owners[0].command.label}"${emptied ? ' ซึ่งตอนนี้ยังไม่มีปุ่ม' : ''}` : '') +
+    (free.length ? ` เปลี่ยนในชุด${free.map((place) => meta.commands[place].name).join(' และ')}ด้วย` : '') +
+    (same.length > free.length ? ` แต่ในชุด${same.filter((place) => !free.includes(place)).map((place) => meta.commands[place].name).join(' และ')}ยังเป็นปุ่มเดิม เพราะที่นั่นใช้ ${keyName(code)} อยู่` : ''),
+  emptied || same.length > free.length);
 }
 
 let swallowClicksUntil = 0;
@@ -231,9 +245,10 @@ document.addEventListener('pointerlockchange', renderCapture);
 window.addEventListener('padinput', ({ detail: { code, action, id, label } }) => {
   if (action === 'TOGGLE') return;
   const name = action ? meta.appActions.find((a) => a.id === action).label : label;
-  $('#status').textContent = name ? `${keyName(code)} → ${name}` : `${keyName(code)} ไม่ได้ใช้ในสถานการณ์นี้`;
+  const text = name ? `${keyName(code)} คือ "${name}"` : `${keyName(code)} ไม่ได้ใช้ในสถานการณ์นี้`;
+  $('#status').textContent = text;
+  if (!listening) notify(text);
   if (id && rows.has(id)) {
-    tested.add(id);
     rows.get(id).node.scrollIntoView({ block: 'nearest' });
   }
 });
@@ -250,16 +265,16 @@ function pressedButtons(pad) {
   }
   return on;
 }
-const setup = $('#setup');
+const looking = () => $('#home').hidden;
 let sticks;
 let frame = null;
 
 function requestTick() {
-  if (!setup.hidden && frame === null) frame = requestAnimationFrame(tick);
+  if (looking() && frame === null) frame = requestAnimationFrame(tick);
 }
 function tick() {
   frame = null;
-  if (setup.hidden) return;
+  if (!looking()) return;
   const pad = navigator.getGamepads().find(Boolean);
   // Mouse smoothing needs regular samples during capture. Otherwise wake on input.
   if (document.pointerLockElement || window.hasPendingPadInput()) requestTick();
@@ -267,11 +282,7 @@ function tick() {
   for (const button of padButtons) button.classList.toggle('on', on.has(button.dataset.a));
   sticks.forEach((stick, i) => stick.setAttribute('transform', `translate(${pad.axes[i * 2] * 11} ${pad.axes[i * 2 + 1] * 11})`));
   const active = new Set(window.activeCommands());
-  for (const [id, { node }] of rows) {
-    node.classList.toggle('on', active.has(id));
-    node.classList.toggle('tested', tested.has(id));
-  }
-  $('#progress').textContent = tab === 'app' ? '' : `ลองแล้ว ${tested.size}/${rows.size}`;
+  for (const [id, { node }] of rows) node.classList.toggle('on', active.has(id));
 }
 window.addEventListener('keydown', (e) => { if (!e.repeat) requestTick(); }, true);
 for (const type of ['keyup', 'mousedown', 'mouseup', 'blur']) {
@@ -282,7 +293,7 @@ document.addEventListener('pointerlockchange', requestTick);
 // ── Wiring ──
 function show(view) {
   if (listening) cancelListening();
-  for (const id of ['home', 'setup']) $(`#${id}`).hidden = id !== view;
+  for (const id of ['home', 'keys', 'mouse']) $(`#${id}`).hidden = id !== view;
   for (const button of document.querySelectorAll('nav [data-view]')) {
     button.toggleAttribute('aria-current', button.dataset.view === view);
   }
@@ -300,33 +311,24 @@ async function main() {
   $('.pad').innerHTML = meta.drawing;
   padButtons = document.querySelectorAll('.pad [data-a]');
   sticks = ['LS', 'RS'].map((id) => $(`.pad [data-a="${id}"] .cap`));
-  for (const button of padButtons) {
-    const pick = () => {
-      const command = commandFor(button.dataset.a);
-      if (command) listen(command.id, 0);
-      else notify('ปุ่มนี้ไม่มีคำสั่งที่กดเดี่ยวๆ ในสถานการณ์นี้ เลือกคำสั่งจากรายการแทน');
-    };
-    button.onclick = pick;
-    button.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } };
+  for (const [title, ids] of Object.entries(TABS)) {
+    $('#tabs').append(el('h2', { textContent: title }), ...ids.map((id) => {
+      const button = el('button', { textContent: id === 'app' ? 'ปุ่มของโปรแกรม' : meta.commands[id].name, onclick: () => {
+        if (listening) cancelListening();
+        if (id !== 'app') window.setPadLayer(id);
+        if (id !== tab) showTab(id);
+      } });
+      button.dataset.tab = id;
+      return button;
+    }));
   }
-  const tabs = [...Object.entries(meta.commands).map(([id, { name }]) => [id, name]), ['app', 'โปรแกรม']];
-  $('#tabs').append(...tabs.map(([id, name]) => {
-    const button = el('button', { textContent: name, onclick: () => {
-      if (listening) cancelListening();
-      if (id !== 'app') window.setPadLayer(id);
-      if (id !== tab) showTab(id);
-    } });
-    button.dataset.tab = id;
-    return button;
-  }));
 
   api.onChange((next) => { config = next; if (!listening) render(); });
   for (const button of document.querySelectorAll('nav [data-view]')) button.onclick = () => show(button.dataset.view);
-  $('#goSetup').onclick = () => show('setup');
+  $('#goSetup').onclick = () => show('keys');
   $('#play').onclick = () => api.play();
   $('#showLog').onclick = () => api.showLog();
   $('#start').onclick = () => { $('#start').blur(); window.startCapture(); };
-  $('#clear').onclick = () => { tested.clear(); requestTick(); };
 
   for (const input of mouseInputs) {
     const key = input.dataset.m;

@@ -12,8 +12,11 @@
     <button data-view="home">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 8h-3v8h-5v-6h-2v6H6v-8H3z"/></svg>หน้าแรก
     </button>
-    <button data-view="setup">
-      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v2h2V8zm4 0v2h2V8zm4 0v2h2V8zm4 0v2h2V8zM7 14v2h10v-2z" fill-rule="evenodd"/></svg>ปุ่มและเมาส์
+    <button data-view="keys">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18v12H3zm2 2v2h2V8zm4 0v2h2V8zm4 0v2h2V8zm4 0v2h2V8zM7 14v2h10v-2z" fill-rule="evenodd"/></svg>ตั้งปุ่ม
+    </button>
+    <button data-view="mouse">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 1 6 6v8a6 6 0 0 1-12 0V8a6 6 0 0 1 6-6zm-1 3v5h2V5z" fill-rule="evenodd"/></svg>เมาส์
     </button>
     <button id="showLog" class="last">ไฟล์บันทึกปัญหา</button>
   </nav>
@@ -25,15 +28,8 @@
       <p>ปุ่มเหมือน GTA V บน PC และเปลี่ยนชุดให้เองตามที่เห็นบนจอ ทั้งเดินเท้า ขับรถ บิน เมนู แผนที่ มือถือ และหน้า Home ของ Xbox</p>
       <div class="actions">
         <button id="play" class="primary">เปิด Remote Play</button>
-        <button id="goSetup">ทดสอบและตั้งปุ่ม</button>
+        <button id="goSetup">ตั้งปุ่ม</button>
       </div>
-      <h2>ตั้งค่าในเกมก่อนเล่น</h2>
-      <ul>
-        <li>UI: Minimap เป็น Dynamic, UI Text Size เป็น Medium และเปิด Vehicle Name &amp; Status, Altimeter กับ Bottom Right Prompts เพราะแอปดูสิ่งเหล่านี้บนภาพเพื่อเลือกชุดปุ่ม</li>
-        <li>Controller: Control Scheme เป็น Default, View Button เป็น Camera, Look และ Aim Sensitivity 14, Look และ Aim Acceleration 14, Aim Response Curve เป็น Standard, Deadzone (Right Stick) 0</li>
-        <li>Gameplay: Targeting เป็น Free Aim, Aim Assist Strength 0, ปิด Shooting Assist, Aiming เป็น Hold, Movement Speed เป็น Jog</li>
-        <li>Camera: Horizontal และ Vertical Follow Speed ตอนเดินเท้าเป็น 0, ปิด Weapon Sway และ Camera Shake</li>
-      </ul>
       <h2>ระหว่างเล่น</h2>
       <ul>
         <li><kbd data-key="TOGGLE"></kbd> จับหรือปล่อยเมาส์, Esc เปิดเมนูของเกมหรือย้อนกลับ, <kbd data-key="OVERLAY"></kbd> ดูผังปุ่มของสถานการณ์นั้น</li>
@@ -41,59 +37,110 @@
       </ul>
       <p id="calState"></p>
     </section>
-  </main>
-
-  <main id="setup" hidden>
-    <section id="tester" aria-label="ทดสอบปุ่ม">
-      <div class="testbar">
-        <button id="start" class="primary">เริ่มทดสอบ</button>
-        <p id="status" role="status"></p>
-        <span id="progress"></span>
-        <button id="clear" class="quiet">ล้างผล</button>
+    <section id="game">
+      <h2>ตั้งค่าในเกมก่อนเล่น</h2>
+      <p>ทำครั้งเดียว ในเกมกด <kbd>Esc</kbd> แล้วเลือก <b>Settings</b> หัวข้อข้างล่างคือแท็บด้านบนของหน้านั้น เปลี่ยนแท็บด้วย <kbd>Q</kbd> <kbd>E</kbd></p>
+      <h3>จำเป็น ไม่ตั้งแล้วปุ่ม ป้าย หรือเมาส์จะเพี้ยน</h3>
+      <div class="pages">
+        <table>
+          <caption><b>CONTROL SCHEME</b></caption>
+          <tr><th scope="row">Control Scheme</th><td>Default</td><td>ปุ่มทั้งหมดของแอปอิงแบบนี้</td></tr>
+        </table>
+        <table>
+          <caption><b>CONTROLLER</b> สองแถวล่างต้องเลื่อนลงไป</caption>
+          <tr><th scope="row">Horizontal / Vertical Look Sensitivity</th><td>14</td><td>สุดแถบ</td></tr>
+          <tr><th scope="row">Horizontal / Vertical Aim Sensitivity</th><td>14</td><td>สุดแถบ</td></tr>
+          <tr><th scope="row">Look / Aim Acceleration</th><td>14</td><td>สุดแถบ</td></tr>
+          <tr><th scope="row">Aim Response Curve</th><td>Standard</td><td></td></tr>
+          <tr><th scope="row">Deadzone (Right Stick)</th><td>0</td><td></td></tr>
+          <tr><th scope="row">View Button</th><td>Camera</td><td></td></tr>
+        </table>
+        <table>
+          <caption><b>UI</b> ตั้งแต่ Minimap ต้องเลื่อนลงไป</caption>
+          <tr><th scope="row">UI Text Size</th><td>Medium</td><td></td></tr>
+          <tr><th scope="row">Minimap</th><td>Dynamic</td><td></td></tr>
+          <tr><th scope="row">Vehicle Name &amp; Status</th><td>On</td><td></td></tr>
+          <tr><th scope="row">Altimeter</th><td>On</td><td></td></tr>
+          <tr><th scope="row">Bottom Right Prompts</th><td>On</td><td></td></tr>
+        </table>
       </div>
-
-      <div class="pad"></div>
-
-      <div id="mouse">
-        <h2>เมาส์</h2>
-        <label>DPI ของเมาส์ <input type="number" data-m="dpi" step="50"></label>
-        <label>ระยะหมุนครบรอบ (cm/360°) <input type="number" data-m="cm360" step="0.5"></label>
-        <label>ความไวตอนเล็ง <input type="range" data-m="adsScale" step="0.05"><output></output></label>
-        <label>ความไวแนวตั้ง <input type="range" data-m="vertical" step="0.05"><output></output></label>
-        <label title="เทียบกับความไวตอนเดินเท้า">ความไวตอนขับรถ <input type="range" data-m="driveScale" step="0.05"><output></output></label>
-        <label title="เทียบกับความไวตอนเดินเท้า">ความไวตอนบิน <input type="range" data-m="flyScale" step="0.05"><output></output></label>
-        <label>ลดการสั่น (เพิ่มดีเลย์) <input type="range" data-m="smoothing" step="0.05"><output></output></label>
-        <label class="check"><input type="checkbox" data-m="lowLatency"> ลดดีเลย์เมาส์และบัฟเฟอร์ภาพ</label>
-        <label class="check" id="nativeMouse" hidden title="ปิดตัวเลือกนี้ถ้าเมาส์ความถี่สูงทำให้เกมกระตุก"><input type="checkbox" data-m="uncoalesced"> รับเมาส์โดยไม่รวมเหตุการณ์บน Mac (ทดลอง)</label>
-        <label class="check" title="ไวกว่าและตามมือน้อยกว่า สลับระหว่างเล่นด้วย F12"><input type="checkbox" data-m="vodka"> หมุนกล้องแบบ VODKA (ทดลอง)</label>
-        <label class="check" title="กด A หรือ D แล้วพวงมาลัยไปสุดทันที เหมือนโปรแกรมอื่นของเกมนี้ สลับระหว่างขับด้วย ]"><input type="checkbox" data-m="steerAtOnce"> พวงมาลัยหักสุดทันที (ทดลอง)</label>
-        <label class="check"><input type="checkbox" data-m="invertY"> กลับแกนแนวตั้ง</label>
-        <label class="check" title="เมื่อเห็นวงแหวนก้านขวากลางจอตอนเดินเท้า ใช้เมาส์หมุนได้เลย กด F1 เพื่อยกเลิก"><input type="checkbox" data-m="autoBreakIn"> งัดกุญแจด้วยเมาส์อย่างเดียว (เห็นวงแหวนกลางจอแล้วค้างก้านให้เอง)</label>
-        <label class="check" id="hudOCR" hidden title="อ่านคำสั่งภาษาอังกฤษ เมนู และชื่อยานพาหนะด้วย Apple Vision ในเครื่อง เมื่อตรวจพบชื่อเครื่องบินหรือเฮลิคอปเตอร์ที่รองรับสองครั้งจะเลือกผังบิน"><input type="checkbox" data-m="hudOCR"> อ่านข้อความในเกมและตรวจจับโหมดบิน (OCR บน Mac)</label>
-        <details>
-          <summary id="calSummary"></summary>
-          <p>กด <kbd data-key="CALIBRATE"></kbd> ระหว่างเล่นเพื่อวัดค่าเหล่านี้จากเกมจริง หรือแก้เองได้</p>
-          <label>Deadzone <input type="number" data-m="deadzone" step="0.01"></label>
-          <label>ความเร็วหมุนสูงสุด (องศา/วินาที) <input type="number" data-m="maxTurn" step="5"></label>
-          <label>ความโค้งของก้าน <input type="number" data-m="curve" step="0.05"></label>
-          <label>ความเร็วหมุนตอนเล็ง (องศา/วินาที) <input type="number" data-m="adsTurn" step="5"></label>
-          <label>แนวตั้งเทียบแนวนอน (เท่า) <input type="number" data-m="verticalTurn" step="0.05"></label>
-          <label>เฟรมเรตของเกม <input type="number" data-m="fps" step="1"></label>
-        </details>
+      <h3>แนะนำ ให้เล่นเหมือนบน PC</h3>
+      <div class="pages">
+        <table>
+          <caption><b>GAMEPLAY</b> ช่องขวาคือหัวข้อย่อยในแท็บ</caption>
+          <tr><th scope="row">Targeting</th><td>Free Aim</td><td>COMBAT</td></tr>
+          <tr><th scope="row">Aim Assist Strength</th><td>0</td><td>COMBAT</td></tr>
+          <tr><th scope="row">Shooting Assist</th><td>Off</td><td>COMBAT</td></tr>
+          <tr><th scope="row">Movement Speed</th><td>Jog</td><td>MOVEMENT</td></tr>
+          <tr><th scope="row">Aiming</th><td>Hold</td><td>ACCESSIBILITY</td></tr>
+        </table>
+        <table>
+          <caption><b>CAMERA</b></caption>
+          <tr><th scope="row">Horizontal / Vertical Follow Speed</th><td>0</td><td>ของตอนเดินเท้า</td></tr>
+          <tr><th scope="row">Weapon Sway</th><td>Off</td><td></td></tr>
+          <tr><th scope="row">Camera Shake</th><td>Off</td><td></td></tr>
+        </table>
+        <table>
+          <caption><b>DISPLAY</b></caption>
+          <tr><th scope="row">Motion Blur Strength</th><td>0</td><td>ถ้าเวียนหัวตอนกวาดเมาส์</td></tr>
+        </table>
       </div>
     </section>
+  </main>
 
-    <section id="mapping" aria-label="ตั้งปุ่ม">
-      <div class="tools">
-        <h2>ตั้งปุ่ม</h2>
+  <main id="keys" hidden>
+    <nav id="tabs" aria-label="สถานการณ์"></nav>
+    <section aria-label="ตั้งปุ่ม">
+      <header>
+        <div>
+          <h1 id="title"></h1>
+          <p id="when"></p>
+        </div>
         <button id="import" class="quiet">นำเข้า</button>
         <button id="export" class="quiet">ส่งออก</button>
         <button id="reset" class="quiet">คืนค่าเริ่มต้น</button>
-      </div>
-      <div id="tabs"></div>
-      <p id="when"></p>
-      <p id="notice" role="status">คลิกปุ่มที่ต้องการเปลี่ยน แล้วกดปุ่มใหม่</p>
+      </header>
+      <p id="notice" role="status"></p>
       <div id="list"></div>
+    </section>
+  </main>
+
+  <main id="mouse" hidden>
+    <section class="options">
+      <h1>เมาส์</h1>
+      <label>DPI ของเมาส์ <input type="number" data-m="dpi" step="50"></label>
+      <label>ระยะหมุนครบรอบ (cm/360°) <input type="number" data-m="cm360" step="0.5"></label>
+      <label>ความไวตอนเล็ง <input type="range" data-m="adsScale" step="0.05"><output></output></label>
+      <label>ความไวแนวตั้ง <input type="range" data-m="vertical" step="0.05"><output></output></label>
+      <label title="เทียบกับความไวตอนเดินเท้า">ความไวตอนขับรถ <input type="range" data-m="driveScale" step="0.05"><output></output></label>
+      <label title="เทียบกับความไวตอนเดินเท้า">ความไวตอนบิน <input type="range" data-m="flyScale" step="0.05"><output></output></label>
+      <label>ลดการสั่น (เพิ่มดีเลย์) <input type="range" data-m="smoothing" step="0.05"><output></output></label>
+      <label class="check"><input type="checkbox" data-m="lowLatency"> ลดดีเลย์เมาส์และบัฟเฟอร์ภาพ</label>
+      <label class="check" id="nativeMouse" hidden title="ปิดตัวเลือกนี้ถ้าเมาส์ความถี่สูงทำให้เกมกระตุก"><input type="checkbox" data-m="uncoalesced"> รับเมาส์โดยไม่รวมเหตุการณ์บน Mac (ทดลอง)</label>
+      <label class="check" title="ไวกว่าและตามมือน้อยกว่า สลับระหว่างเล่นด้วย F12"><input type="checkbox" data-m="vodka"> หมุนกล้องแบบ VODKA (ทดลอง)</label>
+      <label class="check" title="กด A หรือ D แล้วพวงมาลัยไปสุดทันที เหมือนโปรแกรมอื่นของเกมนี้ สลับระหว่างขับด้วย ]"><input type="checkbox" data-m="steerAtOnce"> พวงมาลัยหักสุดทันที (ทดลอง)</label>
+      <label class="check"><input type="checkbox" data-m="invertY"> กลับแกนแนวตั้ง</label>
+      <label class="check" title="เมื่อเห็นวงแหวนก้านขวากลางจอตอนเดินเท้า ใช้เมาส์หมุนได้เลย กด F1 เพื่อยกเลิก"><input type="checkbox" data-m="autoBreakIn"> งัดกุญแจด้วยเมาส์อย่างเดียว (เห็นวงแหวนกลางจอแล้วค้างก้านให้เอง)</label>
+      <label class="check" id="hudOCR" hidden title="อ่านคำสั่งภาษาอังกฤษ เมนู และชื่อยานพาหนะด้วย Apple Vision ในเครื่อง เมื่อตรวจพบชื่อเครื่องบินหรือเฮลิคอปเตอร์ที่รองรับสองครั้งจะเลือกผังบิน"><input type="checkbox" data-m="hudOCR"> อ่านข้อความในเกมและตรวจจับโหมดบิน (OCR บน Mac)</label>
+      <details>
+        <summary id="calSummary"></summary>
+        <p>กด <kbd data-key="CALIBRATE"></kbd> ระหว่างเล่นเพื่อวัดค่าเหล่านี้จากเกมจริง หรือแก้เองได้</p>
+        <label>Deadzone <input type="number" data-m="deadzone" step="0.01"></label>
+        <label>ความเร็วหมุนสูงสุด (องศา/วินาที) <input type="number" data-m="maxTurn" step="5"></label>
+        <label>ความโค้งของก้าน <input type="number" data-m="curve" step="0.05"></label>
+        <label>ความเร็วหมุนตอนเล็ง (องศา/วินาที) <input type="number" data-m="adsTurn" step="5"></label>
+        <label>แนวตั้งเทียบแนวนอน (เท่า) <input type="number" data-m="verticalTurn" step="0.05"></label>
+        <label>เฟรมเรตของเกม <input type="number" data-m="fps" step="1"></label>
+      </details>
+    </section>
+    <section id="tester" aria-label="ทดสอบ">
+      <h2>ทดสอบ</h2>
+      <div class="testbar">
+        <button id="start" class="primary">เริ่มทดสอบ</button>
+        <p id="status" role="status"></p>
+      </div>
+      <p class="hint">รูปนี้คือสิ่งที่เกมได้รับ ใช้ดูอย่างเดียว เปลี่ยนปุ่มได้ในหน้า ตั้งปุ่ม</p>
+      <div class="pad"></div>
     </section>
   </main>
   <script src="settings.js"></script>

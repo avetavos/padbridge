@@ -62,8 +62,8 @@ const MOVING = [
   cmd('FOCUS', 'Focus', ['CapsLock'], { hold: ['LS', 'RS'] }),
   cmd('LOOK_BACK', 'มองหลัง / ซูมตอนเล็ง', ['KeyC'], { hold: ['RS'] }),
   cmd('CAMERA', 'เปลี่ยนมุมกล้อง', ['KeyV'], { hold: ['VIEW'] }),
-  cmd('STICK', 'ดันก้านขวาค้างด้วยเมาส์ / กดไกทีละนิด', ['KeyJ'], { stick: true }),
-  cmd('HALF_LT', 'ค้าง LT ครึ่งเดียว (7 ลด 8 เพิ่ม)', ['KeyU'], { half: 'LT' }), cmd('HALF_RT', 'ค้าง RT ครึ่งเดียว (9 ลด 0 เพิ่ม)', ['KeyO'], { half: 'RT' }),
+  cmd('STICK', 'บิดหรือหมุนของด้วยเมาส์ในมินิเกม (ค้าง)', ['KeyJ'], { stick: true }),
+  cmd('HALF_LT', 'เบรกหรือเล็งเบาๆ (ค้าง, 7 ลด 8 เพิ่ม)', ['KeyU'], { half: 'LT' }), cmd('HALF_RT', 'เร่งหรือยิงเบาๆ (ค้าง, 9 ลด 0 เพิ่ม)', ['KeyO'], { half: 'RT' }),
 ];
 const ITEMS = [
   cmd('WEAPONS', 'วงล้ออาวุธ (แตะ = เก็บปืน)', ['Tab'], { hold: ['LB'], opens: 'weapons' }),
@@ -79,8 +79,8 @@ const system = (confirm) => [
   cmd('PAUSE', 'เมนูของเกม (Esc เปิดได้เสมอ)', [], { hold: ['MENU'] }),
   cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
   // For whatever the game asks when PadBridge does not know that something is open. Where Space is A already, that will do.
-  cmd('CONFIRM', 'ตกลง (A)', confirm, { hold: ['A'] }),
-  cmd('CANCEL', 'ย้อนกลับ (B)', ['Backspace'], { hold: ['B'] }),
+  cmd('CONFIRM', 'ตกลง', confirm, { hold: ['A'] }),
+  cmd('CANCEL', 'ย้อนกลับ', ['Backspace'], { hold: ['B'] }),
 ];
 const RADIO = [
   cmd('RADIO', 'วิทยุและเมนูรถ', ['KeyQ'], { hold: ['LEFT'], least: DPAD_HOLD, opens: 'radio' }),
@@ -124,7 +124,7 @@ const COMMANDS = {
         cmd('PHONE', 'มือถือ (ค้าง = สแกน WAiNK)', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'แผนที่ย่อและเวลา (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
         cmd('RADIO', 'วิทยุหูฟัง', ['ArrowLeft'], { hold: ['LEFT'], opens: 'radio' }),
-        cmd('DPAD_RIGHT', 'D-pad ขวา (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner', spare: true }),
+        cmd('DPAD_RIGHT', 'จุดระเบิด (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner', spare: true }),
         ...PARTNER, ...system([]),
       ],
     },
@@ -192,14 +192,14 @@ const COMMANDS = {
       เมนูและรายการ: [
         cmd('UP', 'ขึ้น', [W, 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', [S, 'WheelDown'], { hold: ['DOWN'] }),
         cmd('LEFT', 'ซ้าย / ลดค่า', [A], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา / เพิ่มค่า', [D], { hold: ['RIGHT'] }),
-        cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }),
-        cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
-        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['KeyF'], { hold: ['Y'] }),
+        cmd('SELECT', 'เลือก', ['Enter', 'Mouse0'], { hold: ['A'] }),
+        cmd('BACK', 'ย้อนกลับ', ['Backspace', 'Mouse2'], { hold: ['B'] }),
+        cmd('OPTION', 'คำสั่งเสริม 1 เช่น RESTORE DEFAULT', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'คำสั่งเสริม 2 เช่น RESTORE ALL', ['KeyF'], { hold: ['Y'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
-        cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
+        cmd('RT', 'คำสั่งเสริม 3', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'คำสั่งเสริม 4', ['PageDown'], { hold: ['LT'] }),
         // As on the map, which has lists over it with the same two commands.
-        cmd('LS', 'กดก้านซ้าย', ['KeyC'], { hold: ['LS'] }), cmd('RS', 'กดก้านขวา', ['KeyV'], { hold: ['RS'] }),
-        cmd('STICK', 'เลื่อนด้วยก้านขวา', ['KeyJ'], { stick: true }),
+        cmd('RS', 'คำสั่งเสริม 5 เช่น PAUSE PREVIEW', ['KeyV'], { hold: ['RS'] }), cmd('LS', 'คำสั่งเสริม 6', ['KeyC'], { hold: ['LS'] }),
+        cmd('STICK', 'เลื่อนหรือหมุนด้วยเมาส์ (ค้าง)', ['KeyJ'], { stick: true }),
         cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
@@ -214,7 +214,7 @@ const COMMANDS = {
         cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp'], { hold: ['RT'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown'], { hold: ['LT'], least: 150 }),
         cmd('SELECT', 'ตั้ง / ลบจุดหมาย', ['Mouse0', 'Enter'], { hold: ['A'] }),
         cmd('MARKER', 'ปักหมุด', ['Mouse1', 'Space'], { hold: ['X'] }),
-        cmd('INVITE', 'ชวน Lucia หรือ Jason (Y)', ['KeyF'], { hold: ['Y'] }),
+        cmd('INVITE', 'ชวน Lucia หรือ Jason', ['KeyF'], { hold: ['Y'] }),
         cmd('PREV_FILTER', 'หมวดก่อนหน้า', ['ArrowUp'], { hold: ['UP'] }), cmd('NEXT_FILTER', 'หมวดถัดไป', ['ArrowDown'], { hold: ['DOWN'] }),
         cmd('PREV_PLACE', 'ที่ก่อนหน้าในหมวด', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('NEXT_PLACE', 'ที่ถัดไปในหมวด', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('RECENTER', 'กลับมาที่ตัวละคร', ['KeyC'], { hold: ['LS'] }), cmd('VIEW', 'มุมมอง 2D / 3D', ['KeyV'], { hold: ['RS'] }),
@@ -229,11 +229,11 @@ const COMMANDS = {
     name: 'Xbox',
     when: 'สลับให้เองเมื่อออกจากเกมไปหน้า Home, Guide, Store หรือแอปอื่น ขยับเมาส์เพื่อเลื่อนได้',
     groups: {
-      ปุ่มจอย: [
+      เลื่อนและเลือก: [
         cmd('UP', 'ขึ้น', ['ArrowUp', 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', 'WheelDown'], { hold: ['DOWN'] }),
         cmd('LEFT', 'ซ้าย', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา', ['ArrowRight'], { hold: ['RIGHT'] }),
-        cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }),
-        cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
+        cmd('SELECT', 'เลือก', ['Enter', 'Mouse0'], { hold: ['A'] }),
+        cmd('BACK', 'ย้อนกลับ', ['Backspace', 'Mouse2'], { hold: ['B'] }),
         cmd('X', 'ปุ่ม X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('Y', 'ปุ่ม Y', ['KeyF'], { hold: ['Y'] }),
         cmd('LB', 'แท็บก่อนหน้า (LB)', ['KeyQ'], { hold: ['LB'] }), cmd('RB', 'แท็บถัดไป (RB)', ['KeyE'], { hold: ['RB'] }),
         cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
@@ -258,8 +258,8 @@ const COMMANDS = {
       มือถือ: [
         cmd('UP', 'ขึ้น', ['ArrowUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown'], { hold: ['DOWN'] }),
         cmd('LEFT', 'ซ้าย', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('RIGHT', 'ขวา', ['ArrowRight'], { hold: ['RIGHT'] }),
-        cmd('SELECT', 'เลือก (A)', ['Enter', 'Mouse0'], { hold: ['A'] }), cmd('BACK', 'ย้อนกลับ (B)', ['Backspace', 'Mouse2'], { hold: ['B'] }),
-        cmd('OPTION', 'ตัวเลือก X', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'ตัวเลือก Y', ['KeyF'], { hold: ['Y'] }),
+        cmd('SELECT', 'เลือก', ['Enter', 'Mouse0'], { hold: ['A'] }), cmd('BACK', 'ย้อนกลับ', ['Backspace', 'Mouse2'], { hold: ['B'] }),
+        cmd('OPTION', 'คำสั่งเสริม 1', ['Space', 'Mouse1'], { hold: ['X'] }), cmd('OPTION2', 'คำสั่งเสริม 2', ['KeyF'], { hold: ['Y'] }),
       ],
     },
   },
@@ -268,9 +268,9 @@ const COMMANDS = {
     when: 'ชี้อาวุธด้วยเมาส์แล้วปล่อยปุ่ม',
     groups: {
       วงล้ออาวุธ: [
-        cmd('HEAL', 'กินยา (X)', ['KeyR'], { hold: ['X'] }), cmd('ARMOR', 'ใช้ขวดหัวใจทอง (Y)', ['KeyF'], { hold: ['Y'] }),
+        cmd('HEAL', 'กินยา', ['KeyR'], { hold: ['X'] }), cmd('ARMOR', 'ใช้ขวดหัวใจทอง', ['KeyF'], { hold: ['Y'] }),
         cmd('ITEMS', 'อาวุธ / ไอเทม', ['KeyE'], { hold: ['RB'] }),
-        cmd('USE', 'แต่งปืน / ใช้ไอเทม (A)', ['Mouse0'], { hold: ['A'] }), cmd('DROP', 'ทิ้ง (B)', ['Backspace'], { hold: ['B'] }),
+        cmd('USE', 'แต่งปืน / ใช้ไอเทม', ['Mouse0'], { hold: ['A'] }), cmd('DROP', 'ทิ้ง', ['Backspace'], { hold: ['B'] }),
         cmd('DETAILS', 'รายละเอียด', ['Mouse1'], { hold: ['RS'] }),
         // As the mouse wheel of GTA V there: the other guns of the slot under the pointer.
         cmd('NEXT_GUN', 'ปืนถัดไปในช่อง', ['WheelDown'], { hold: ['RT'], step: true }), cmd('PREV_GUN', 'ปืนก่อนหน้าในช่อง', ['WheelUp'], { hold: ['LT'], step: true }),
@@ -283,7 +283,7 @@ const COMMANDS = {
     groups: {
       วิทยุและเมนูรถ: [
         cmd('NEXT', 'ถัดไป', [D, 'WheelDown'], { tap: ['RB'] }), cmd('PREV', 'ก่อนหน้า', [A, 'WheelUp'], { tap: ['LB'] }),
-        cmd('USE', 'เปิด / ปิด (A)', ['Mouse0'], { hold: ['A'] }), cmd('DETAILS', 'รายละเอียดรถ', ['Mouse1'], { hold: ['RS'] }),
+        cmd('USE', 'เปิด / ปิด', ['Mouse0'], { hold: ['A'] }), cmd('DETAILS', 'รายละเอียดรถ', ['Mouse1'], { hold: ['RS'] }),
       ],
     },
   },
@@ -337,8 +337,8 @@ const COMMANDS = {
     groups: {
       ออกกำลังกาย: [
         // The same way round as in menus, which some of these screens are read as.
-        cmd('RT', 'ยก / ลดน้ำหนัก (RT)', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ยก / ลดน้ำหนัก (LT)', ['PageDown'], { hold: ['LT'] }),
-        cmd('STOP', 'วางน้ำหนัก / เลิก (B)', ['Backspace'], { hold: ['B'] }),
+        cmd('RT', 'ยก / ลดน้ำหนัก (ไกขวา)', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ยก / ลดน้ำหนัก (ไกซ้าย)', ['PageDown'], { hold: ['LT'] }),
+        cmd('STOP', 'วางน้ำหนัก / เลิก', ['Backspace'], { hold: ['B'] }),
       ],
     },
   },
@@ -348,8 +348,8 @@ const COMMANDS = {
     groups: {
       สั่งคู่หู: [
         cmd('SWITCH', 'สลับ Jason / Lucia', ['Mouse0'], { hold: ['RB'] }),
-        cmd('Y', 'คำสั่งที่ปุ่ม Y', ['KeyF'], { hold: ['Y'] }), cmd('X', 'คำสั่งที่ปุ่ม X', ['KeyR'], { hold: ['X'] }),
-        cmd('A', 'คำสั่งที่ปุ่ม A', ['Space'], { hold: ['A'] }), cmd('B', 'คำสั่งที่ปุ่ม B', ['KeyX'], { hold: ['B'] }),
+        cmd('Y', 'คำสั่งคู่หู 1', ['KeyF'], { hold: ['Y'] }), cmd('X', 'คำสั่งคู่หู 2', ['KeyR'], { hold: ['X'] }),
+        cmd('A', 'คำสั่งคู่หู 3', ['Space'], { hold: ['A'] }), cmd('B', 'คำสั่งคู่หู 4', ['KeyX'], { hold: ['B'] }),
       ],
     },
   },

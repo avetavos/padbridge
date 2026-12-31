@@ -1377,7 +1377,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (active && e.code === 'Escape') { swallow(e); if (isTester) stopCapture(); else if (!e.repeat) escape(true); return; }
     const caps = e.code === 'CapsLock' ? CAPS_TAP_MS : 0;
     // The tester lights up keys even before capture starts, without blocking the page.
-    if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) press(e.code, caps);
+    if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) { report(e.code); press(e.code, caps); }
     if (!active || e.metaKey) return;
     if (!e.repeat && stillHere()) { swallow(e); return; }
     if (calibration || measuring) {
@@ -1435,7 +1435,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const code = `Mouse${e.button}`;
     if (!active) {
       // Tester: clicks on empty space light up too; clicks on controls stay normal clicks.
-      if (isTester && !paused() && !e.target.closest('button, input, select, label, summary, [data-a]')) press(code);
+      if (isTester && !paused() && !e.target.closest('button, input, select, label, summary')) { report(code); press(code); }
       return;
     }
     swallow(e);
