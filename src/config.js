@@ -213,6 +213,7 @@ const COMMANDS = {
         cmd('ZOOM_IN', 'ซูมเข้า', ['WheelUp'], { hold: ['RT'], least: 150 }), cmd('ZOOM_OUT', 'ซูมออก', ['WheelDown'], { hold: ['LT'], least: 150 }),
         cmd('SELECT', 'ตั้ง / ลบจุดหมาย', ['Mouse0', 'Enter'], { hold: ['A'] }),
         cmd('MARKER', 'ปักหมุด', ['Mouse1', 'Space'], { hold: ['X'] }),
+        cmd('INVITE', 'ชวน Lucia หรือ Jason (Y)', ['KeyF'], { hold: ['Y'] }),
         cmd('PREV_FILTER', 'หมวดก่อนหน้า', ['ArrowUp'], { hold: ['UP'] }), cmd('NEXT_FILTER', 'หมวดถัดไป', ['ArrowDown'], { hold: ['DOWN'] }),
         cmd('PREV_PLACE', 'ที่ก่อนหน้าในหมวด', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('NEXT_PLACE', 'ที่ถัดไปในหมวด', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('RECENTER', 'กลับมาที่ตัวละคร', ['KeyC'], { hold: ['LS'] }), cmd('VIEW', 'มุมมอง 2D / 3D', ['KeyV'], { hold: ['RS'] }),

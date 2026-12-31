@@ -17,6 +17,14 @@ test('every command has a key or is done by another one, and no key is used twic
     assert.equal(new Set(ids).size, ids.length);
   }
 });
+test('any button the game can show on a page has a key there', () => {
+  // On the map INVITE LUCIA is Y. B is left out there on purpose: a stray click must not close the map.
+  for (const layer of ['menu', 'map', 'xbox']) {
+    const held = commandsOf(layer).flatMap(({ hold = [], tap = [] }) => [...hold, ...tap]);
+    const missing = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'UP', 'DOWN', 'LEFT', 'RIGHT'].filter((button) => !held.includes(button));
+    assert.deepEqual(missing, layer === 'map' ? ['B'] : [], layer);
+  }
+});
 test('every command does something PadBridge knows', () => {
   const { BUTTONS } = require('../src/config');
   const buttons = BUTTONS.map(({ id }) => id);
