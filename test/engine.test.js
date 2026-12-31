@@ -532,6 +532,23 @@ test('the wheel zooms while the game offers it, whatever the keys were, and aimi
   game.wait(120);
   assert.deepEqual(world.using().sort(), ['LT', 'UP'], 'a gun, also without the words');
 });
+test('in the camera of the phone a click takes the picture and the wheel zooms, and the label says so', async () => {
+  const { world, game } = await play();
+  const click = () => { world.fire('mousedown', { button: 0 }); const on = world.using().join(); world.fire('mouseup', { button: 0 }); game.wait(120); return on; };
+  game.tap('KeyT');
+  game.wait(1800);
+  assert.equal(click(), 'A', 'picks an app');
+  game.scope = true;                                          // ZOOM, beside TAKE PHOTO
+  game.wait(300);
+  assert.equal(click(), 'RT');
+  assert.deepEqual([world.labels.RT, world.labels.B, world.labels.first], ['M1', '⌫', undefined]);
+  world.fire('wheel', { deltaY: -100 });
+  game.wait(60);
+  assert.deepEqual(world.using(), ['UP']);
+  game.scope = false;
+  game.wait(1000);
+  assert.equal(click(), 'A', 'an app again');
+});
 test('weights are lifted with Page Up and Page Down only, and the labels say so', async () => {
   const { world, game } = await play();
   const key = (code) => { world.down(code); const on = world.using().join(); game.wait(120); world.up(code); game.wait(120); return on; };

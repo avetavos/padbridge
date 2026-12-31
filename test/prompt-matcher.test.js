@@ -531,6 +531,22 @@ test('the arrow that opens the list is found on bright land of the map, where it
   }
 });
 
+test('the arrow to both sides is found on sand, as beside FILTER in the camera of the phone', () => {
+  const W = 80, H = 60, part = [1, 3, 5, 7, 9, 11].map((n) => n / 12);
+  // In 1080p: a cross of 28 with arms of 8, an outline of 1.5, and the arms at the sides lit.
+  const arm = (x, y, r = 0) => (Math.abs(x) < 14 + r && Math.abs(y) < 4 + r) || (Math.abs(y) < 14 + r && Math.abs(x) < 4 + r);
+  const ink = (x, y) => (arm(x, y) ? (Math.abs(x) > 4 ? 252 : 101) : arm(x, y, 1.5) ? 3 : undefined);
+  for (const behind of [150, 170, 190]) for (const across of [-0.5, -0.25, 0, 0.25, 0.5, 0.75]) {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const u of part) for (const v of part) sum += ink((x - 40 + u) * 1.5 + across, (y - 30 + v) * 1.5) ?? behind;
+      rgba.fill(sum / 36, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, W, H).map(({ button }) => button), ['LR'], `on ${behind}, ${across}`);
+  }
+});
+
 test('the grey left stick on the sea and on a road of the map is found wherever it falls between the rows', () => {
   const W = 80, H = 60, within = (x, y, [a, b, c, d], r = 0) => x >= a - r && x < b + r && y >= c - r && y < d + r;
   // In 1080p: the wide top of the stick, what is under it, and the L.
