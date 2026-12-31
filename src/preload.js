@@ -21,7 +21,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const LEAVE_MS = 2000;          // at most this long Escape holds the B of a shop; the ring takes 0.8 s to fill
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
-  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'workout', 'studio'];      // keys laid over those of a place
+  const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'camera', 'workout', 'studio'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
   // It was 300: a camera that goes on after the hand has stopped makes players sick.
@@ -108,7 +108,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (inStudio(now)) return ['studio', 'menu'];
     if (open && open !== 'phone') return [open];
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
-    return [opener?.command.opens, open, lifting(now) ? 'workout' : (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
+    const zooms = now - sight.zoomAt < 500;
+    // Of all there is on the phone, only its camera zooms.
+    return [opener?.command.opens, open === 'phone' && zooms && 'camera', open, lifting(now) ? 'workout' : (aiming() || zooms) && 'scope', place].filter(Boolean);
   }
   /** A list that lies over the map. */
   const overList = () => open === 'menu' && sight.overMap;
@@ -1533,7 +1535,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           if (button.startsWith('LS_') && name.length > 1) { long[button] ??= name; continue; }
           // The pages of the phone each have something else first, where A and B are always the same. What a held
           // key opens has a key for each of its buttons.
-          if (command.first && ['phone', 'radio', 'markers', 'partner'].includes(from[0])) continue;
+          if (command.first && ['phone', 'camera', 'radio', 'markers', 'partner'].includes(from[0])) continue;
           const mark = command.first ? 'first' : button;
           if ((owner[mark] ??= layer) !== layer) continue;
           if (command.spare) tap[mark] ??= name;

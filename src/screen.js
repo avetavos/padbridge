@@ -467,9 +467,9 @@ function createScan(parts, matcher) {
         return false;
       }
       bool drawn(float light) {
-        bool pale = light < 130.0 && grey(-4, 0) > light;
         for (int row = 0; row < ${many}; row++) {
           vec3 one = shapes[row];
+          bool pale = light < 130.0 ? grey(-4, 0) > light : one.z > 1.5 && light > 200.0 && grey(-4, 0) > 0.41 * light - 0.01;
           float wrong = 0.0;
           bool like = true;
           for (int i = 0; i < int(one.x); i++) {
@@ -513,7 +513,7 @@ function createScan(parts, matcher) {
         if (here.x < 4) return true;
         vec3 c = floor(texelFetch(small, here, 0).rgb * 255.0 + 0.5);
         float light = c.g, before = grey(-1, 0), inside = grey(1, 0);
-        bool washed = light - before < 25.0 && light - grey(-2, 0) < 25.0;
+        bool washed = light - before < 25.0 && light - grey(-2, 0) < 25.0 && !(inside > 199.0 && light < 0.6 * inside + 0.01 && before < 0.92 * light + 0.01);
         if (light < 50.0 || (washed && !(light < 130.0 && before < 0.92 * light + 0.01 && grey(-4, 0) > 1.6 * light - 0.01))) return false;
         bool pink = c.g > 180.0 && c.r > c.b && c.b > c.g && c.r - c.g < 70.0;
         if (abs(c.r - c.g) + abs(c.b - c.g) > 40.0 && !pink) return false;
