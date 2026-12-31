@@ -93,6 +93,13 @@ function createMatcher() {
       '-.##...#.-.#..........', '.......#.-............', '......................', '........######........', '......##.----.##......', '.......##.--.##.......',
       '........##..##........', '......................', '......................',
     ],
+    // The same with the arrow over it: push the stick, to hit the ball at mini golf.
+    LS_UP: [
+      '.......................', '.........####..........', '.......##.--.##........', '......##..--..##.......', '.......#.----.#........', '........######.........',
+      '.......#.-.#...........', '-.###..#.-.##....###...', '-.###..#.-.##....###...', '-.###..#.-.##....###...', '-.###..#.-.##....###...', '-.###..#.-.##....###...',
+      '.......#.-.##..........', '.......#.-----.#.......', '.......#.......#.......', '........######.........', '........######.........', '........######.........',
+      '.........####..........', '.......................', '.......................',
+    ],
     // The same of the right stick: pull it back to start a car without its key.
     RS_DOWN: [
       '......................', '......................', '......................', '.........####.........', '......................', '........####..........',
@@ -270,7 +277,7 @@ function createMatcher() {
         // On bright land it is 0.98 at least, and in the m of a large "am" 0.87.
         // Of a grey stick on a road of the map it is 0.70 at least, and of things in the scene 0.51 at most.
         const inner = pale && (arrow || stick) && score > 0.6 ? filling(drawing, left + dx, top + dy, scale) : 0;
-        if (score < (inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
+        if (score < (inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
         // The lit arm is white: 7 more blue than red at most in the stream. The dot of a place on the map: 26.
         const blue = ({ x: px, y: py }) => { const k = 4 * (Math.round(top + dy + py * scale) * width + Math.round(left + dx + px * scale)); return rgba[k + 2] - rgba[k]; };
         if (arrow && lit.reduce((sum, point) => sum + blue(point), 0) > 16 * lit.length) continue;
@@ -346,7 +353,7 @@ function createMatcher() {
     // white. That is too little to go by anywhere but where the button just was.
     for (const { button, x, y, size, wide, along, pressed } of known) {
       // The stick pulled back has not been seen down, and so little is drawn of it that a B close by would do.
-      if (button === 'LS_DOWN' || button === 'RS_DOWN') continue;
+      if (/^(L|R)S_(UP|DOWN)$/.test(button)) continue;
       const drawing = shapes.find((shape) => shape.button === button), room = 0.55 * Math.max(size, wide) + 13;
       if (Math.min(x, y, width - 1 - x, height - 1 - y) < room || matches.some((m) => m.button === button || (!along && Math.hypot(m.x - x, m.y - y) < 12))) continue;
       if (!drawing) {                                         // a disc of 14 or so, told by its letter

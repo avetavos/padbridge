@@ -272,7 +272,7 @@ test('finds a stick with arrows above and below in a corner of the screen and in
   }
 });
 
-test('tells the left stick pushed down, an L with an arrow under it, from the whole stick', () => {
+test('tells the left stick pushed down or up, an L with an arrow under or over it, from the whole stick', () => {
   const W = 100, H = 60;
   /** A white disc of 20 at `cx`, 30 with a dark edge around it. `ink(u, v)`: where it is black, from its middle. */
   const picture = (ink, behind, known, cx = 50) => {
@@ -293,6 +293,13 @@ test('tells the left stick pushed down, an L with an arrow under it, from the wh
     assert.deepEqual(picture((u, v) => letter(u, v) || arrow(u, v), behind), [['LS_DOWN', true]], `on ${behind}`);
     for (const [what, ink] of [['no arrow', letter], ['an arrow up', (u, v) => letter(u, v) || arrow(u, -v)], ['nothing', () => false]]) {
       assert.ok(picture(ink, behind).every(([button]) => button !== 'LS_DOWN'), `${what}, on ${behind}`);
+    }
+    // To hit the ball at mini golf, as measured in the game.
+    const low = (u, v) => (u > -3 && u < -1.3 && Math.abs(v) < 4.1) || (u > -3 && u < 2.5 && v > 2.7 && v < 4.1);
+    const up = (u, v) => v < -5.5 && v > -8.4 && Math.abs(u + 0.6) < (v + 8.4) * 0.8;
+    assert.deepEqual(picture((u, v) => low(u, v) || up(u, v), behind), [['LS_UP', true]], `up, on ${behind}`);
+    for (const [what, ink] of [['no arrow', low], ['an arrow down', (u, v) => letter(u, v) || arrow(u, v)], ['two arrows', (u, v) => letter(u, v) || arrow(u, v) || arrow(u, -v)], ['nothing', () => false]]) {
+      assert.ok(picture(ink, behind).every(([button]) => button !== 'LS_UP'), `not up: ${what}, on ${behind}`);
     }
     // It has not been seen down. And where it just was, the little that is asked of a button that is down would
     // make it of the next button that comes up close by.
