@@ -36,11 +36,11 @@ for (const fps of [30, 60]) {
     });
   }
 }
-test('movement the game cannot follow is finished, but not for long', async () => {
+test('movement the game cannot follow is dropped, but for the last moment', async () => {
   const model = { deadzone: 0, maxTurn: 200, curve: 2 };
   const world = await makeWorld({ ...model, dpi: 800, cm360: 30, fps: 60 });
   const { camera } = turn(world, { fps: 60, ms: 100, speed: 2000, model });
-  assert.ok(camera > 70 && camera < 95, `turned ${camera}`);
+  assert.ok(camera > 25 && camera < 35, `turned ${camera}`);
 });
 
 // How the real game's camera follows the stick, as measured: degrees a second sideways, up and down being
@@ -1127,4 +1127,18 @@ test('while the stick key is held the triggers are pressed a little at a time, e
   assert.equal(rt(), 0);
   world.fire('mousedown', { button: 0 });
   assert.equal(rt(), 1, 'and a gun fires at once again');
+});
+
+test('after a fast sweep the camera stops, or turns back, with the hand', async () => {
+  for (const cmPerSecond of [20, 40, 80]) for (const back of [0, -1]) {
+    const world = await makeWorld({ fps: 30 });
+    let late = 0;
+    for (let t = 0; t < 800; t += 4) {
+      world.advance(4);
+      const way = t < 250 ? 1 : back;
+      if (way && t % 8 === 0) world.fire('pointerrawupdate', { movementX: Math.round(way * cmPerSecond * 0.008 * 800 / 2.54), movementY: 0, timeStamp: world.now });
+      if (world.pad().axes[2] > 0.02) late = t - 250;
+    }
+    assert.ok(late <= 100, `${cmPerSecond} cm/s, then ${back ? 'back' : 'still'}: went on for ${late} ms`);
+  }
 });
