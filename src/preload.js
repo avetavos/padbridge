@@ -1516,12 +1516,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       // A `spare` key does what others are for: to hold it opens what Q or Alt does, by the hand that is there. So it
       // comes last, and is on a label for what is left: to press it, unless that has a key as well, like G to detonate.
-      for (const [code, [layer, command]] of [...keys].sort(([, [, a]], [, [, b]]) => !!a.spare - !!b.spare)) {
+      // While aiming, the keys that are for something else then come first: G throws, on the button that is cover otherwise.
+      for (const [code, [layer, command]] of [...keys].sort(([, [, a]], [, [, b]]) => !!a.spare - !!b.spare || (from.includes('scope') && !!b.aim - !!a.aim))) {
         const name = pictureOf(code);
         // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
         // does it in a scene. Other offers are on buttons that have a key of their own.
         const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer
-          : from.includes('scope') && command.aim ? { hold: command.aim.tap } : command;          // another command while aiming
+          : from.includes('scope') && command.aim ? { hold: command.aim.tap ?? command.aim.steps[0][0] } : command;          // another command while aiming
         if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
