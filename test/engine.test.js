@@ -1170,7 +1170,7 @@ test('B takes painkillers through the wheel', async () => {
 
 test('outside the game the keys are those for the Xbox itself', async () => {
   const { world, game } = await play({ place: 'car' });
-  const front = (focused) => world.message({ focused, titleid: '1234' });
+  const front = (focused) => world.message({ focused, titleid: '7952987a' });
   front(false);
   assert.equal(world.api.watching(), null, 'no need to look at the picture');
   for (const [code, button] of [['ArrowUp', 'UP'], ['Enter', 'A'], ['Backspace', 'B'], ['Space', 'X'], ['KeyF', 'Y'], ['KeyQ', 'LB'], ['KeyE', 'RB'],
@@ -1196,7 +1196,7 @@ test('outside the game the keys are those for the Xbox itself', async () => {
 
 test('coming back to the game counts, also when the console takes it back in the same breath', async () => {
   const { world, game } = await play({ place: 'car' });
-  const front = (focused) => world.message({ focused, titleid: '1234' });
+  const front = (focused) => world.message({ focused, titleid: '7952987a' });
   front(false);
   game.wait(1000);
   front(true);
@@ -1205,6 +1205,47 @@ test('coming back to the game counts, also when the console takes it back in the
   assert.equal(game.keys(), 'vehicle');
   front(false);
   assert.equal(world.api.watching(), null, 'really gone this time');
+});
+
+test('a game other than GTA VI is played with the keys of the Xbox', async () => {
+  const { world, game } = await play({ place: 'car' });
+  const front = (titleid, focused = true) => world.message({ focused, titleid });
+  front('6029bec2');                                              // started from the guide
+  assert.equal(world.api.watching(), null, 'its picture is not read');
+  world.down('Enter');
+  game.wait(60);
+  assert.deepEqual(world.using(), ['A']);
+  world.up('Enter');
+  game.wait(60);
+  front('7952987A');                                              // GTA VI, whatever the case of the letters
+  game.wait(1500);
+  assert.equal(game.keys(), 'vehicle');
+  front('6029bec2', false);                                       // the guide over the other game
+  front('6029bec2');
+  game.wait(1500);
+  assert.equal(game.keys(), 'foot', 'W is the left stick, as on Home');
+  front(undefined);                                               // a console that does not say which game counts as before
+  game.wait(1500);
+  assert.equal(game.keys(), 'vehicle');
+});
+
+test('F1 says that the game in front is GTA VI after all', async () => {
+  const { world, game } = await play({ place: 'car' });
+  const front = (focused) => world.message({ focused, titleid: 'abcd1234' });   // an edition with a number of its own
+  front(true);
+  game.wait(300);
+  assert.equal(game.keys(), 'foot');
+  game.tap('F1');
+  game.wait(1500);
+  assert.equal(game.keys(), 'vehicle', 'the keys of the game, and the place stays');
+  front(false);
+  game.wait(300);
+  front(true);
+  game.wait(1500);
+  assert.equal(game.keys(), 'vehicle', 'still so after the guide');
+  game.tap('F1');
+  game.wait(1500);
+  assert.equal(game.keys(), 'foot', 'F1 is back to its own work');
 });
 
 test('steering rolls over quickly on wheels, and at once on foot', async () => {
