@@ -1033,6 +1033,67 @@ test('the wheel of the mouse goes on by one from the weapon in hand, past empty 
   game.wait(1500);
   assert.equal(game.weapon, 7);
 });
+test('from M until the map is there nothing else gets through, not even what was held before', async () => {
+  const { world, game } = await play();
+  world.down('KeyW');
+  game.wait(300);
+  assert.deepEqual(world.using(), ['LY']);
+  game.tap('KeyM');
+  const seen = new Set();
+  const until = game.now() + 850;                // the menu, and the map loading
+  while (game.now() < until) {
+    for (const key of ['ArrowDown', 'Enter', 'KeyM', 'Space']) { world.down(key); game.wait(10); world.using().forEach((id) => seen.add(id)); world.up(key); }
+    world.fire('mousedown', { button: 0 }); world.fire('mouseup', { button: 0 });
+    world.fire('wheel', { deltaY: 100 });
+    world.fire('pointerrawupdate', { movementX: 40, movementY: 40 });
+    world.escape();
+    game.wait(10);
+    world.using().forEach((id) => seen.add(id));
+  }
+  world.up('KeyW');
+  assert.deepEqual([...seen].sort(), ['A', 'MENU']);
+  game.wait(1000);
+  assert.deepEqual(game.done, ['pause', 'map']);
+  assert.equal(game.screen, 'map');
+  world.down('KeyW');
+  assert.deepEqual(world.using(), ['LY'], 'and then the keys are back');
+  world.up('KeyW');
+});
+test('when no map comes after M the keys come back by themselves', async () => {
+  const { world, game } = await play();
+  game.go = () => {};
+  world.down('KeyM'); world.wait(60); world.up('KeyM');
+  world.wait(4600);
+  world.down('KeyW');
+  assert.ok(world.using().includes('LY'));
+  world.up('KeyW');
+});
+test('what the weapon wheel or the radio would take for a choice waits until that is gone, but moving goes on', async () => {
+  const { world, game } = await play();
+  game.tap('Digit3');
+  game.wait(100);
+  world.fire('mousedown', { button: 0 });
+  world.down('KeyW');
+  assert.deepEqual(world.using().filter((id) => id !== 'RX' && id !== 'RY').sort(), ['LB', 'LY'], 'walks, and does not go through the guns');
+  while (game.on.includes('LB')) game.wait(10);
+  game.wait(60);
+  assert.ok(world.using().includes('RT'), 'then it shoots, as the button is still down');
+  world.fire('mouseup', { button: 0 });
+  world.up('KeyW');
+  assert.ok(!game.done.some((what) => what.endsWith('gun')), `${game.done}`);
+
+  const car = await play({ place: 'car' });
+  car.game.wait(1500);
+  car.world.fire('wheel', { deltaY: 100 });
+  car.game.wait(100);
+  car.world.down('KeyW'); car.world.down('KeyF');
+  assert.deepEqual(car.world.using().sort(), ['LEFT', 'RT'], 'drives on, and gets out only after it');
+  car.world.up('KeyF');
+  while (car.game.on.includes('LEFT')) car.game.wait(10);
+  car.game.wait(100);
+  assert.ok(car.world.using().includes('Y'));
+  car.world.up('KeyW');
+});
 test('B takes painkillers through the wheel', async () => {
   const { game } = await play();
   game.tap('KeyB');

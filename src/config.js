@@ -38,6 +38,7 @@ const APP_ACTIONS = [
  *   tap     buttons pressed for a moment, however long the key is down
  *   step    a notch of the mouse wheel is one short press of its own, as in a list
  *   steps   buttons pressed in sequence, [buttons, ms, scene]: move on early once that is on screen
+ *   alone   nothing else reaches the game until those steps are done
  *   aim     used instead while aiming
  *   undo    used instead while the cinematic camera is on
  *   offer   used instead while the game shows `seen`
@@ -74,7 +75,7 @@ const PARTNER = [
   cmd('SWITCH', 'สลับ Jason / Lucia', ['F5'], { steps: [[['RIGHT'], DPAD_HOLD], [['RIGHT', 'RB'], 120], [['RIGHT'], 80]] }),
 ];
 const system = (confirm) => [
-  cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100]] }),
+  cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100], [[], 2500, 'map']], alone: true }),
   cmd('PAUSE', 'เมนูของเกม (Esc เปิดได้เสมอ)', [], { hold: ['MENU'] }),
   cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
   // For whatever the game asks when PadBridge does not know that something is open. Where Space is A already, that will do.
