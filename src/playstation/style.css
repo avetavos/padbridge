@@ -3,20 +3,17 @@ video { width: 100%; height: 100%; object-fit: contain; }
 #note { position: fixed; inset: 40% 0 auto; margin: 0; padding: 0 32px; text-align: center; color: #cfd6d2; font: 16px/1.6 system-ui, sans-serif; }
 
 /* While a console is being reached: blue light drifts behind the words, as the console itself glows blue while it
-   starts, and a strip of light under the words keeps running. The window must never look stuck. */
+   starts. The window must never look stuck, and the owner wants no bar or spinner beside the light. */
 body.waiting { background: none; }   /* the light is behind the body, on the black of the page */
 body.waiting::before, body.waiting::after { content: ''; position: fixed; inset: -25%; z-index: -1; pointer-events: none; will-change: transform; }
 body.waiting::before { background: radial-gradient(closest-side, rgba(0, 112, 209, 0.6), rgba(0, 67, 156, 0.2) 55%, transparent 78%) 15% 85% / 72% 72% no-repeat; animation: drift 9s ease-in-out infinite alternate; }
 body.waiting::after { background: radial-gradient(closest-side, rgba(47, 140, 255, 0.36), rgba(0, 67, 156, 0.14) 55%, transparent 78%) 88% 12% / 60% 60% no-repeat; animation: drift 13s ease-in-out infinite alternate-reverse; }
 @keyframes drift { from { transform: translate3d(-7%, 5%, 0) scale(1); } to { transform: translate3d(9%, -7%, 0) scale(1.3); } }
 body.waiting #note { color: #eef3fa; font-size: 20px; font-weight: 300; }
-body.waiting #note::after { content: ''; display: block; width: 240px; height: 3px; margin: 22px auto 0; border-radius: 3px; background: linear-gradient(90deg, transparent, #2f8cff 35%, #fff 50%, #2f8cff 65%, transparent) 0 0 / 50% 100% no-repeat, rgba(255, 255, 255, 0.18); animation: run 1.5s linear infinite; }
-@keyframes run { from { background-position: -110% 0, 0 0; } to { background-position: 210% 0, 0 0; } }
-@keyframes breathe { from { opacity: 0.25; } to { opacity: 1; } }
-/* For those who asked for less motion: the light stays where it is, and the strip only brightens and dims. */
+@keyframes breathe { from { opacity: 0.45; } to { opacity: 1; } }
+/* For those who asked for less motion: the light stays where it is, and only brightens and dims. */
 @media (prefers-reduced-motion: reduce) {
-  body.waiting::before, body.waiting::after { animation: none; }
-  body.waiting #note::after { background: #2f8cff; animation: breathe 2.4s ease-in-out infinite alternate; }
+  body.waiting::before, body.waiting::after { animation: breathe 3s ease-in-out infinite alternate; }
 }
 
 /* Before the game there is no picture: a light page, in the spirit of PlayStation's own site. */

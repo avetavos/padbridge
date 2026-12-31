@@ -168,10 +168,11 @@ test('while a console is being reached the page says so by its name and somethin
   const said = [...bridge.matchAll(/^\s+(?:if \(.*\) )?say\((.*)\);$/gm)].map(([, inside]) => inside);
   assert.ok(said.length >= 5, String(said.length));
   for (const inside of said) assert.equal(/, true$/.test(inside), /F5/.test(inside), inside);
-  // Motion that never stops, and a calmer sign of life for those who asked for less motion.
+  // Motion that never stops, and for those who asked for less motion the light only brightens and dims where it is.
   assert.match(style, /body\.waiting::before[^}]*animation: \w+ [\d.]+s [^;}]*infinite/);
-  assert.match(style, /body\.waiting #note::after[^}]*animation: \w+ [\d.]+s [^;}]*infinite/);
-  assert.match(style, /@media \(prefers-reduced-motion: reduce\)/);
+  // The owner wants the light behind the words and nothing else: no bar, no spinner.
+  assert.doesNotMatch(style, /#note::(before|after)/);
+  assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*body\.waiting::before, body\.waiting::after \{ animation: breathe [\d.]+s [^;}]*infinite/);
 });
 
 test('every model of console has its picture, and the player says which one a console is', () => {
