@@ -317,7 +317,8 @@ function findSlot(grey) {
     if (Math.min(side(48, 0), side(-48, 0), side(0, 32), side(0, -32)) > 205) slot = n;
     let edges = 0;
     for (let y = cy - 25; y < cy + 13; y++) for (let x = cx - 39; x < cx + 39; x++) if (Math.abs(grey[y * W + x + 1] - grey[y * W + x]) > 20) edges += 1;
-    if (edges > 38 * 78 * 0.02) filled |= 1 << n;
+    // A knife has 1.6%, an empty place none.
+    if (edges > 38 * 78 * 0.01) filled |= 1 << n;
   });
   return { slot, filled };
 }
