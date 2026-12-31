@@ -17,6 +17,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const MIN_PRESS_MS = 50;
   // A wheel or menu that is open while a key is down needs this long to appear.
   const OPEN_MS = 200;
+  const TURN_MS = 100;            // the game throws away a B that comes as a direction is let go: 6 of 8 at 0 ms, 1 of 8 at 60, none at 100
   const LEAVE_MS = 2000;          // at most this long Escape holds the B of a shop; the ring takes 0.8 s to fill
   const WHEEL_MS = 260;
   const PLACES = ['foot', 'drive', 'fly'];
@@ -117,7 +118,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (command) return command;
     }
     // Like Escape: the arrows go through a menu whatever its keys are, and no label or setting tells of it.
-    if (open === 'menu' && code.startsWith('Arrow')) return [...tables.menu.values()].find(({ hold }) => hold?.[0] === code.slice(5).toUpperCase());
+    if (open === 'menu' && code?.startsWith('Arrow')) return [...tables.menu.values()].find(({ hold }) => hold?.[0] === code.slice(5).toUpperCase());
     return undefined;
   }
   const holding = (test) => [...held.values()].some(({ command }) => test(command));
@@ -407,12 +408,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const closing = (now) => !!open && open !== 'phone' && now - used.close < 400;
   const closes = (command) => command.hold?.find((button) => button === 'B' || button === 'MENU');
   function startClosing(now, button) {
+    const turning = [...held.values(), ...steps.filter(({ start }) => start)]
+      .some(({ command, button: step }) => [step, ...(command?.hold ?? [])].some((id) => /^(UP|DOWN|LEFT|RIGHT)$/.test(id)));
+    if (turning) used.turn = now;
     used.close = now;
     used.menu = button === 'MENU';
     used.pick = -Infinity;
     steps = [];
     for (const [code, { command }] of held) if (!closes(command)) { held.delete(code); waiting.push(code); }
     cached = null;
+    return turning ? TURN_MS : 0;
   }
   const prompts = (now) => (now - sight.hitsAt < 500 ? sight.hits.map(({ button }) => button) : []);
   /** Whether something is on screen now, for step sequences that wait for it. */
@@ -467,7 +472,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const both = on.has('LS') && on.has('RS');
     if (both && !sight.both) { sight.focus = !sight.focus; sight.focusAt = now; }
     sight.both = both;
-    if (cacheable) cached = on;
+    if (now - used.turn < TURN_MS) { on.delete('B'); on.delete('MENU'); }
+    else if (cacheable) cached = on;
     return on;
   }
 
@@ -1087,10 +1093,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const now = performance.now();
     // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
     const leaves = open && !outside && exit?.ring;
-    taps.push({ buttons: [open || outside || lifting(now) || working(now) ? 'B' : 'MENU'], until: now + (leaves ? LEAVE_MS : 100), leaves });
+    const wait = open ? startClosing(now, 'B') : 0;
+    taps.push({ buttons: [open || outside || lifting(now) || working(now) ? 'B' : 'MENU'], until: now + wait + (leaves ? LEAVE_MS : 100), leaves });
     used.key = now;
     setRing(false);
-    if (open) startClosing(now, 'B'); else used.phone = -Infinity;
+    if (!open) used.phone = -Infinity;
     cached = null;
     showPresses('Escape');
   });
@@ -1187,7 +1194,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!command) return;
     sight.touched ??= now;
     if (endsRing(command)) setRing(false);
-    if (open && closes(command)) startClosing(now, closes(command));
+    let wait = 0;
+    if (open && closes(command)) wait = startClosing(now, closes(command));
     else if (closing(now)) { waiting.push(code); return; }
     if (command.stick && !holdingStick()) {
       radial.x = radial.y = radial.rotation = mouse.dx = mouse.dy = 0;
@@ -1212,7 +1220,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (does.steps) { if (macros.length < 2) macros.push({ steps: does.steps, command }); }
     else if (does.slot !== undefined || does.turn) useWheel(does);
     else if (does.tap) taps.push({ command, buttons: does.tap, until: now + TAP_MS });
-    else if (!ms) setHeld(code, hold === command.hold ? command : { ...command, hold }, now);
+    else if (!ms) setHeld(code, hold === command.hold ? command : { ...command, hold }, now + wait);
     else if (hold) {
       // Notches of the wheel come faster than the game can tell presses apart: one step each in a
       // list, and a longer press for anything that runs while it is pressed. No more than three wait.

@@ -67,6 +67,9 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     const pressed = (id) => on.has(id) && !before.has(id);
     const tapped = (id) => !on.has(id) && before.has(id) && world.now - since[id] < 400;
     for (const id of on) if (!before.has(id)) since[id] = world.now;
+    // Moving through a list throws away a B that comes in the same moment. See TURN_MS.
+    if (['UP', 'DOWN', 'LEFT', 'RIGHT'].some((id) => on.has(id))) game.turnedAt = world.now;
+    const leaves = pressed('B') && !(world.now - game.turnedAt < 40);
     if (game.idle && (on.size || axes.some((v) => Math.abs(v) > 0.1))) game.scene = game.idle = false;
     if (game.screen === null) {
       if (on.has('RT') && game.place !== 'foot') game.engine = true;
@@ -101,7 +104,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
       const back = { pause: null, map: 'pause', list: 'map', page: 'pause', phone: null, shop: null }[game.screen];
       if (game.screen === 'counter') {                              // a shop that is only left by holding B
         if (on.has('B') && world.now - since.B > 800) { game.done.push('left'); go(null); }
-      } else if (pressed('B')) { game.done.push('back'); go(back, 230); }
+      } else if (leaves) { game.done.push('back'); go(back, 230); }
       else if (pressed('MENU') && game.screen !== 'phone') { game.done.push('close'); go(null); }
       else if (pressed('A') && game.screen === 'pause') { game.done.push('map'); go('map', 630); }
       else for (const id of ['A', 'X', 'UP', 'DOWN', 'LEFT', 'RIGHT']) if (pressed(id)) game.done.push(id);

@@ -388,7 +388,7 @@ test('menus get menu keys the moment they show, and the game its own when they a
   world.down('KeyW');                           // held while the menu closes: drives off
   game.wait(100);
   world.escape();
-  game.wait(300);
+  game.wait(400);
   assert.deepEqual(world.using(), ['RT']);
   world.up('KeyW');
   assert.equal(game.keys(), 'vehicle');
@@ -742,6 +742,31 @@ test('Escape twice in a row leaves the map and the pause menu', async () => {
   game.wait(800);
   assert.equal(game.screen, null);
   assert.equal(game.keys(), 'foot');
+});
+test('a key tapped right after Backspace still counts when the shop stays open', async () => {
+  const { world, game } = await play();
+  game.go('counter', 300);
+  game.until('menu');
+  game.tap('Backspace');                        // too short for the ring
+  game.tap('KeyW');
+  const used = new Set();
+  for (let i = 0; i < 30; i++) { game.wait(20); for (const button of world.using()) used.add(button); }
+  assert.deepEqual([...used], ['UP']);
+});
+test('a menu closes while the key that moves through it is still down', async () => {
+  for (const close of [({ world }) => world.escape(), ({ game }) => game.tap('Backspace')]) {
+    const { world, game } = await play();
+    world.escape();
+    game.wait(1000);
+    assert.equal(game.screen, 'pause');
+    world.down('KeyW');
+    game.wait(600);
+    close({ world, game });
+    game.wait(300);
+    world.up('KeyW');
+    game.wait(700);
+    assert.equal(game.screen, null);
+  }
 });
 test('a shop opens by itself, and pages can follow one another with a gap', async () => {
   const { game } = await play();
