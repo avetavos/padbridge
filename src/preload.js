@@ -2293,7 +2293,9 @@ async function calibrate() {
 // What the PlayStation page needs from the main process, which checks the sender again.
 if (isPS) {
   contextBridge.exposeInMainWorld('playstation', {
-    start: () => ipcRenderer.invoke('ps:start'),
+    consoles: () => ipcRenderer.invoke('ps:consoles'),
+    signIn: (fresh) => ipcRenderer.invoke('ps:signin', fresh === true),
+    start: (name) => ipcRenderer.invoke('ps:start', name),
     offer: (sdp) => ipcRenderer.invoke('ps:offer', sdp),
     input: (axes, buttons) => { ipcRenderer.send('ps:input', axes, buttons); },
     onStatus: (callback) => { ipcRenderer.on('ps:status', (_e, text) => callback(text)); },
@@ -2309,8 +2311,6 @@ if (isSettings) {
     importFile: () => ipcRenderer.invoke('settings:import'),
     exportFile: () => ipcRenderer.invoke('settings:export'),
     play: () => ipcRenderer.invoke('play:open'),
-    openChiaki: () => ipcRenderer.invoke('ps:open'),
-    consoles: () => ipcRenderer.invoke('ps:consoles'),
     showLog: () => ipcRenderer.invoke('log:show'),
     onChange: (callback) => { ipcRenderer.on('config:changed', (_e, config) => callback(config)); },
   });

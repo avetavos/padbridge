@@ -55,9 +55,51 @@ setInterval(() => {
   api.input(axes, buttons);
 }, 4);
 
-api.onStatus(say);
-api.start().then((problem) => {
-  if (problem) { say(problem); return; }
+const pick = document.querySelector('#pick'), list = document.querySelector('#consoles'), signin = document.querySelector('#signin');
+const element = (tag, text) => Object.assign(document.createElement(tag), { textContent: text });
+/** Where a console is and what a click on it will do, for the player. */
+const state = ({ remote, registered, awake }) => (!remote ? 'ปิด Remote Play อยู่ เปิดได้ที่ Settings > System > Remote Play ของเครื่อง'
+  : awake === null ? 'ไม่พบในเครือข่ายนี้ ต่อคอมพิวเตอร์กับเครื่องในเครือข่ายเดียวกันก่อน'
+  : `${awake ? 'เปิดอยู่' : 'พักอยู่ แอปจะปลุกให้'}${registered ? '' : ' และครั้งแรกจะลงทะเบียนให้เอง'}`);
+
+/** Plays on the console the player chose. */
+async function play(name) {
+  pick.hidden = true;
   say(WAITING);
-  connect();
-});
+  const problem = await api.start(name);
+  if (problem) say(problem); else connect();
+}
+
+/** The player signs in to PlayStation Network in a window of Sony's page. With `fresh`, as somebody else. */
+async function signIn(fresh) {
+  pick.hidden = signin.hidden = true;
+  say('ลงชื่อเข้าใช้ PlayStation Network ในหน้าต่างที่เปิดขึ้น');
+  if (await api.signIn(fresh)) { choose(); return; }
+  say('ยังไม่ได้ลงชื่อเข้าใช้ PlayStation Network');
+  signin.hidden = false;
+}
+
+/** The consoles of the account to choose from. Signing in comes first when nobody is signed in. */
+async function choose() {
+  pick.hidden = signin.hidden = true;
+  say('กำลังหาเครื่อง PlayStation ของบัญชีนี้');
+  const { consoles, signedOut, problem } = await api.consoles();
+  if (signedOut) { signIn(false); return; }
+  if (!consoles) { say(problem); signin.hidden = false; return; }
+  say(consoles.length ? '' : 'บัญชีนี้ยังไม่มี PS5 ลงชื่อเข้าใช้ที่เครื่อง PS5 ด้วยบัญชีเดียวกันก่อน');
+  list.replaceChildren(...consoles.map((one) => {
+    const button = element('button', '');
+    button.append(element('b', one.name), element('span', state(one)));
+    button.disabled = !one.remote || one.awake === null;
+    button.onclick = () => play(one.name);
+    return button;
+  }));
+  pick.hidden = false;
+  list.querySelector('button:enabled')?.focus();
+}
+
+document.querySelector('#again').onclick = choose;
+document.querySelector('#other').onclick = () => signIn(true);
+signin.onclick = () => signIn(false);
+api.onStatus(say);
+choose();

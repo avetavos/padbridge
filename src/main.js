@@ -25,6 +25,8 @@ const PLAY_PARTITION = 'persist:xbox';
 const PS_FILE = path.join(__dirname, 'playstation', 'index.html');
 const PS_URL = pathToFileURL(PS_FILE).href;
 const PS_PARTITION = 'playstation';   // in memory: that page keeps nothing
+// Sony's own page, where the player signs in to PlayStation Network. Kept, so the next time needs no password.
+const PSN_PARTITION = 'persist:psn';
 const SETTINGS_FILE = path.join(__dirname, 'settings', 'index.html');
 const SETTINGS_URL = pathToFileURL(SETTINGS_FILE).href;
 const DRAWING = fs.readFileSync(path.join(__dirname, 'controller.svg'), 'utf8');
@@ -212,6 +214,37 @@ function openPlay() {
   playWindow.loadURL(playUrl);
 }
 
+/**
+ * The player signs in to PlayStation Network on Sony's own page, in a window that has none of our scripts.
+ * Sony then sends the browser to an address with a code in it: chiaki-ng changes that code for the tokens
+ * it keeps. PadBridge keeps neither. True when the player is signed in.
+ */
+let psnWindow = null;
+async function signInToPSN(fresh) {
+  if (psnWindow) { psnWindow.focus(); return false; }
+  const page = await bridge.signInPage();
+  if (!playWindow || psnWindow || !page || ![page.url, page.back].every((url) => /^https:\/\//.test(url))) return false;
+  if (fresh) await session.fromPartition(PSN_PARTITION).clearStorageData();   // to sign in with another account
+  return new Promise((done) => {
+    let address = '';
+    psnWindow = new BrowserWindow({
+      parent: playWindow, width: 520, height: 760, title: 'ลงชื่อเข้าใช้ PlayStation Network',
+      webPreferences: { partition: PSN_PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    });
+    const back = (e) => {
+      if (!e.url.startsWith(page.back)) return;
+      e.preventDefault();
+      address = e.url;
+      psnWindow?.close();
+    };
+    psnWindow.webContents.on('will-redirect', back);
+    psnWindow.webContents.on('will-navigate', back);
+    psnWindow.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
+    psnWindow.on('closed', () => { psnWindow = null; done(address ? bridge.signedIn(address) : false); });
+    psnWindow.loadURL(page.url);
+  });
+}
+
 // ── IPC ──
 ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
 ipcMain.on('overlay:get', (e) => {
@@ -233,7 +266,9 @@ ipcMain.handle('game:ocr', (e, pixels) => {
 ipcMain.on('keys:get', (e) => { e.returnValue = OVER_GAME.file; });
 // ── PlayStation: only its own page in the play window may start the programs, ask for the picture or press buttons ──
 const fromPS = (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === PS_URL;
-ipcMain.handle('ps:start', (e) => (fromPS(e) ? bridge.start(config.ps) : null));
+ipcMain.handle('ps:consoles', (e) => (fromPS(e) ? bridge.consoles() : null));
+ipcMain.handle('ps:signin', (e, fresh) => (fromPS(e) ? signInToPSN(fresh === true) : false));
+ipcMain.handle('ps:start', (e, name) => (fromPS(e) ? bridge.start(String(name)) : null));
 ipcMain.handle('ps:offer', async (e, sdp) => {
   const answer = fromPS(e) ? await bridge.offer(fetch, sdp) : null;
   // There is a picture, so chiaki-ng has put its own window over ours.
@@ -294,8 +329,6 @@ handle('settings:import', async () => {
   return { config: setConfig(data) };
 });
 handle('play:open', () => openPlay());
-handle('ps:open', () => bridge.open());
-handle('ps:consoles', () => bridge.look(config.ps));
 handle('log:show', () => shell.showItemInFolder(fs.existsSync(logPath()) ? logPath() : app.getPath('userData')));
 
 /** Says so when there is a newer release. Not over the game: there the mouse is taken. */

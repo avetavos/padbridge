@@ -2,8 +2,10 @@
 # Builds what PadBridge needs to reach a PlayStation, outside this repository:
 #   chiaki-ng (AGPL-3.0), the open Remote Play client, with the two patches of playgta:
 #     controller input over loopback UDP, and the console's own H.264 and Opus out over RTSP
+#   and with scripts/chiaki/padbridge.cpp, our commands for signing in to PSN and choosing a console
 #   MediaMTX, which hands that stream to the play window as WebRTC
 # Both are fetched at pinned versions and built here; none of their code is kept in PadBridge.
+# scripts/chiaki/ is ours, and is the one part of this repository under the licence of chiaki-ng.
 # macOS with Homebrew only. Installs Qt 6 and the other packages chiaki-ng needs from Homebrew.
 set -euo pipefail
 
@@ -31,6 +33,16 @@ if [[ "$(git -C "$CHIAKI" rev-parse HEAD 2>/dev/null)" != "$CHIAKI_COMMIT" ]]; t
   git -C "$CHIAKI" checkout -q --force "$CHIAKI_COMMIT"
 fi
 sed -i '' 's/reinterpret_cast<const CAMetalLayer\*>(layer)/reinterpret_cast<decltype(surfaceInfo.pLayer)>(layer)/' "$CHIAKI/gui/src/qmlmainwindow.cpp"
+# Our own commands for chiaki-ng (scripts/chiaki/, under the licence of chiaki-ng): signing in to PSN, the
+# consoles of the account and registering one, with no window of chiaki-ng. The file goes in whole, and
+# main.cpp gets the two lines that reach it: the word "padbridge" as a command, and no window when asked.
+cp "$(cd "$(dirname "$0")" && pwd)/chiaki/padbridge.cpp" "$CHIAKI/gui/src/padbridge.cpp"
+grep -q padbridge.cpp "$CHIAKI/gui/CMakeLists.txt" || echo 'target_sources(chiaki PRIVATE src/padbridge.cpp)' >> "$CHIAKI/gui/CMakeLists.txt"
+grep -q PadBridgeCommand "$CHIAKI/gui/src/main.cpp" || perl -pi -e 's/^(\s*)if\(args\[0\] == "list"\)$/$1if(args[0] == "padbridge") { extern int PadBridgeCommand(QCoreApplication &, const QStringList &, Settings *); return PadBridgeCommand(app, args, &settings); }\n$&/' "$CHIAKI/gui/src/main.cpp"
+grep -q PADBRIDGE_NO_WINDOW "$CHIAKI/gui/src/main.cpp" || perl -pi -e 's/^(\s*)main_window\.show\(\);$/$1if(!qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) main_window.show();/' "$CHIAKI/gui/src/main.cpp"
+[[ "$(grep -c 'PadBridgeCommand\|PADBRIDGE_NO_WINDOW' "$CHIAKI/gui/src/main.cpp")" == 3 ]] || { echo "chiaki-ng has changed where PadBridge reaches into it" >&2; exit 1; }
 "$SRC/scripts/build-chiaki.sh"
+# No icon in the Dock and no menu bar for chiaki-ng: the player sees PadBridge only.
+for bundle in "$CHIAKI"/build/gui/*.app; do plutil -replace LSUIElement -bool true "$bundle/Contents/Info.plist"; done
 "$SRC/scripts/build-mediamtx.sh" "$MEDIAMTX"
 echo "==> Ready in $OUT"

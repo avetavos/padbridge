@@ -41,13 +41,10 @@ main[hidden] { display: none !important; }
 .actions { display: flex; gap: 12px; margin-top: 20px; }
 .actions :is(button, select) { padding: 10px 22px; font-size: 16px; border-radius: 8px; white-space: nowrap; }
 .actions select { padding: 10px 12px; }
-select, #ps input { font: inherit; color: inherit; background: var(--key); border: 1px solid var(--line); border-radius: 6px; }
+select { font: inherit; color: inherit; background: var(--key); border: 1px solid var(--line); border-radius: 6px; }
 /* Where the PlayStation is; shown when it is the console chosen */
 #ps { display: grid; gap: 8px; margin-top: 16px; padding: 14px 16px; background: var(--panel); border-radius: 8px; }
 #ps[hidden] { display: none; }
-#ps label { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-#ps input { width: 200px; padding: 5px 10px; user-select: text; }
-#ps button { justify-self: start; }
 #ps p { color: var(--muted); font-size: 13px; }
 #psState:empty { display: none; }
 #ps #psState { color: var(--warn); }

@@ -1,0 +1,10 @@
+scripts/chiaki/: the commands of PadBridge for chiaki-ng
+========================================================
+
+padbridge.cpp is built into chiaki-ng (https://github.com/streetpea/chiaki-ng) by
+scripts/ps-bridge.sh and uses the classes of chiaki-ng, so it is a derivative work of chiaki-ng.
+This directory, and nothing else in this repository, is licensed under the GNU Affero General
+Public License, version 3 only, with the OpenSSL linking exception that chiaki-ng uses
+(SPDX: LicenseRef-AGPL-3.0-only-OpenSSL). The text of the licence comes with chiaki-ng.
+
+The rest of PadBridge starts chiaki-ng as a separate program and has none of its code.

@@ -7,10 +7,11 @@ const path = require('node:path');
 const dgram = require('node:dgram');
 const crypto = require('node:crypto');
 const { spawn, execFile } = require('node:child_process');
-const { PS_NAME } = require('./config');
 
 const PORTS = { input: 9370, rtsp: 8554, whep: 8889, media: 8189 };
 const USER = 'padbridge';
+// A name of a console becomes an argument of chiaki-ng: never one that it would read as an option.
+const PS_NAME = /^[^-\p{Cc}][^\p{Cc}]{0,63}$/u;
 // Bit of ChiakiControllerButton for each button of the W3C standard gamepad, in its order: A is cross,
 // VIEW is the touchpad as a button. LT and RT go as pressure, not as bits.
 const BITS = [0, 1, 2, 3, 8, 9, null, null, 14, 12, 10, 11, 6, 7, 4, 5, 15];
@@ -73,8 +74,28 @@ function findBridge(dir = bridgeDir()) {
   } catch { return null; }
 }
 
-/** The consoles registered in chiaki-ng, from what its `list` command prints. */
-const hostNames = (text) => [...String(text).matchAll(/^Host: (.*?) ?$/gm)].map(([, name]) => name).filter((name) => PS_NAME.test(name));
+/** The answer of one of our commands in chiaki-ng (scripts/chiaki/padbridge.cpp): its one line of JSON, or {} when there is none. */
+function padAnswer(stdout) {
+  const [, json] = /^PADBRIDGE (.*)$/m.exec(String(stdout ?? '')) ?? [];
+  try {
+    const answer = JSON.parse(json);
+    return answer && typeof answer === 'object' && !Array.isArray(answer) ? answer : {};
+  } catch { return {}; }
+}
+
+/**
+ * The consoles to choose from: those of the PSN account, each with where it answered on this network.
+ * `awake` is null and `host` empty for one that did not answer. Names and ids come from outside and
+ * become arguments of chiaki-ng, so one that is not plainly a name or an id is left out.
+ */
+function consoleList(account, found) {
+  return (Array.isArray(account) ? account : [])
+    .filter((one) => typeof one?.name === 'string' && PS_NAME.test(one.name) && /^[0-9a-f]{64}$/.test(one.duid))
+    .map(({ name, duid, remote, registered }) => {
+      const seen = found.find((here) => here.name === name);
+      return { name, duid, remote: remote === true, registered: registered === true, awake: seen ? seen.awake : null, host: seen?.host ?? '' };
+    });
+}
 
 // A console answers a search on the local network: a PS5 on port 9302, a PS4 on 987.
 const SEARCH = [[9302, '00030010'], [987, '00020020']];
@@ -130,21 +151,27 @@ function findConsoles({ wanted = '', ms = 1500, to = everywhere() } = {}) {
 }
 
 /**
- * The console to play on and its address, from what is registered in chiaki-ng and what answered on the
- * network; `why` says in Thai what is in the way. With one console registered there is nothing to type in.
+ * The number that wakes the console called `name`, or '' when there is none: from the settings of chiaki-ng
+ * as `defaults export` prints them, where the key of a registration is text of hex digits filled up with zeros.
  */
-function pickConsole({ host, name }, names, found) {
-  if (!name && names.length !== 1) {
-    const near = found[0] ? `พบ ${found[0].name} ในเครือข่าย แต่` : '';
-    return { why: names.length ? 'ลงทะเบียน PlayStation ไว้หลายเครื่อง เลือกชื่อเครื่องที่หน้าแรกของ PadBridge'
-      : `${near}ยังไม่ได้ลงทะเบียน PlayStation กด "เปิด chiaki-ng" ที่หน้าแรกของ PadBridge แล้วลงทะเบียนเครื่องก่อน` };
+function wakeCredential(settings, name) {
+  const text = String(settings ?? '');
+  const plain = (xml) => xml.replace(/&(lt|gt|amp);/g, (_, code) => ({ lt: '<', gt: '>', amp: '&' })[code]);
+  for (const [, index, nickname] of text.matchAll(/<key>registered_hosts\.(\d+)\.server_nickname<\/key>\s*<string>([^<]*)<\/string>/g)) {
+    if (plain(nickname) !== name) continue;
+    const [, data = ''] = new RegExp(`<key>registered_hosts\\.${index}\\.rp_regist_key</key>\\s*<data>([^<]*)</data>`).exec(text) ?? [];
+    const hex = Buffer.from(data, 'base64').toString('latin1').replace(/\0.*$/s, '');
+    return /^[0-9a-f]{1,16}$/i.test(hex) ? BigInt(`0x${hex}`).toString() : '';
   }
-  name ||= names[0];
-  const seen = found.find((one) => one.name === name);
-  if (seen && !seen.awake) return { name, why: `${name} พักอยู่ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่องก่อน` };
-  // The address the console answered from wins: one typed in long ago may be out of date.
-  if (!seen && !host) return { name, why: `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจว่าเครื่องเปิดอยู่และต่อเครือข่ายเดียวกับคอมพิวเตอร์ หรือใส่ IP ของเครื่องที่หน้าแรกของ PadBridge` };
-  return { name, host: seen?.host ?? host, seen: !!seen, why: '' };
+  return '';
+}
+
+/** Tells a console that is asleep to wake up. Only a computer it is registered with has the `credential`. */
+function wake({ host, type }, credential, port = SEARCH[type === 'PS4' ? 1 : 0][0]) {
+  const socket = dgram.createSocket('udp4');
+  socket.on('error', () => {});                                 // no network: it stays asleep, and the player is told
+  socket.send(`WAKEUP * HTTP/1.1\nclient-type:vr\nauth-type:R\nmodel:w\napp-type:r\nuser-credential:${credential}\ndevice-discovery-protocol-version:${SEARCH[type === 'PS4' ? 1 : 0][1]}\n`,
+    port, host, () => socket.close());
 }
 
 /**
@@ -152,27 +179,36 @@ function pickConsole({ host, name }, names, found) {
  * shortcut: fixed ports, so only one PadBridge can play on a PlayStation at a time; pick free ports when that is needed.
  */
 function createBridge(dir, log, say) {
-  let server = null, client = null, gui = null, socket = null, secret = '', why = '', wanted = false, starting = null;
-  /** Names of the registered consoles; none when chiaki-ng is not there. QT_QPA_PLATFORM: it must not show in the Dock for this. */
-  const names = () => new Promise((done) => {
-    const found = findBridge();
-    if (!found) done([]);
-    else execFile(found.chiaki, ['list'], { env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' }, timeout: 10000 }, (_err, stdout) => done(hostNames(stdout)));
+  const MISSING = () => (process.platform === 'darwin' ? 'ยังไม่มีตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README' : 'ตอนนี้ต่อ PlayStation ได้บน Mac เท่านั้น');
+  let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null;
+  // The consoles of the account as last asked: the play window only names one of these.
+  let known = [], signIn = null;
+  // chiaki-ng keeps its settings where macOS keeps those of every program.
+  const SETTINGS = 'com.chiaki.Chiaki';
+  /** The number that wakes a console. Read when it is needed, and never kept or written down: it is a secret of the player. */
+  const credential = (name) => new Promise((done) => {
+    execFile('defaults', ['export', SETTINGS, '-'], (_err, stdout) => done(wakeCredential(stdout, name)));
   });
-  /** What is registered, and the console to play on as pickConsole() says. chiaki-ng is not asked when the player chose the name. */
-  async function pick(given, always) {
-    const registered = given.name && !always ? [] : await names();
-    const found = await findConsoles({ wanted: given.name || (registered.length === 1 ? registered[0] : '') });
-    return { registered, ...pickConsole(given, registered, found) };
-  }
+  /**
+   * One of our commands in chiaki-ng. What it prints besides its answer is not kept: it is not ours to write down.
+   * QT_QPA_PLATFORM: it must not show in the Dock for this.
+   */
+  const ask = (args, input = '') => new Promise((done) => {
+    const found = findBridge();
+    if (!found) { done({}); return; }
+    const child = execFile(found.chiaki, ['padbridge', ...args], { env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' }, timeout: 120000 },
+      (_err, stdout) => done(padAnswer(stdout)));
+    child.stdin.on('error', () => {});                          // it ended before it read: its answer says so
+    child.stdin.end(input);
+  });
   const run = (name, file, args, env) => {
     const child = spawn(file, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
     for (const out of [child.stdout, child.stderr]) {
       out.setEncoding('utf8').on('data', (text) => {
         for (const line of text.split('\n')) {
           if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error/i.test(line)) log(name, line);
-          if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแสดงไม่ได้ เปิด chiaki-ng จากหน้าแรกของ PadBridge แล้วตั้ง Video Codec ของ PS5 เป็น H264');
-          if (/No configuration found/.test(line)) why = 'ไม่พบเครื่องชื่อนี้ใน chiaki-ng ตรวจชื่อเครื่องที่หน้าแรกของ PadBridge';
+          if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแสดงไม่ได้ กด F5 เพื่อลองใหม่');
+          if (/No configuration found/.test(line)) why = 'เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์เครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
         }
       });
     }
@@ -185,14 +221,33 @@ function createBridge(dir, log, say) {
     socket?.close();
     server = client = socket = null;
   }
-  /** Starts what is not running. Says why not, or nothing when both are up. */
-  async function begin(given) {
+  /** Starts what is not running, for the console the player chose. Says why not, or nothing when both are up. */
+  async function begin(name) {
     const found = findBridge();
-    if (!found) return process.platform === 'darwin' ? 'ยังไม่มีตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README' : 'ตอนนี้ต่อ PlayStation ได้บน Mac เท่านั้น';
+    if (!found) return MISSING();
     if (server && client) return '';
+    const chosen = known.find((one) => one.name === name);
+    if (!chosen) return 'ไม่รู้จักเครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
     wanted = true;
-    const { host, name, why: problem } = await pick(given);
-    if (problem) return `${problem} แล้วกด F5`;
+    if (!chosen.registered) {
+      say(`กำลังลงทะเบียน ${name} กับคอมพิวเตอร์เครื่องนี้ ครั้งแรกใช้เวลาสักครู่`);
+      if ((await ask(['register', chosen.duid])).name !== name) return `ลงทะเบียน ${name} ไม่สำเร็จ ตรวจว่าเครื่องเปิดอยู่หรือพักอยู่ และต่ออินเทอร์เน็ต แล้วกด F5`;
+      chosen.registered = true;
+    }
+    // Where it is now: it may have gone to sleep or got another address since the list was made.
+    const here = async () => (await findConsoles({ wanted: name })).find((one) => one.name === name);
+    let seen = await here();
+    if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจว่าเครื่องต่อเครือข่ายเดียวกับคอมพิวเตอร์ แล้วกด F5`;
+    const key = seen.awake ? '' : await credential(name);
+    // Asked again every time: one packet can get lost, and a PS5 takes about 10 s to wake up.
+    for (let tries = 0; key && wanted && !seen.awake && tries < 20; tries++) {
+      if (!tries) say(`กำลังปลุก ${name}`);
+      wake(seen, key);
+      await new Promise((done) => { setTimeout(done, 2000); });
+      seen = await here() ?? seen;
+    }
+    if (!seen.awake) return `${name} พักอยู่และแอปปลุกไม่สำเร็จ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่อง แล้วกด F5`;
+    const { host } = seen;
     if (!wanted) return '';                                     // the window was closed meanwhile
     if (!server) {
       secret = crypto.randomBytes(24).toString('hex');
@@ -211,16 +266,19 @@ function createBridge(dir, log, say) {
     }
     if (!client) {
       why = '';
+      // The play window shows H.264 only, and chiaki-ng asks a PS5 for HEVC until its settings say otherwise.
+      for (const key of ['codec_local_ps5', 'codec_remote_ps5']) await new Promise((done) => { execFile('defaults', ['write', SETTINGS, `settings.${key}`, 'h264'], done); });
+      if (!wanted || client) return '';
       // SDL_AUDIODRIVER: the play window plays the sound, so chiaki-ng must not play it as well.
       const mine = client = run('chiaki', found.chiaki, ['--exit-app-on-stream-exit', 'stream', name, host], {
-        CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy',
+        CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy', PADBRIDGE_NO_WINDOW: '1',
         CHIAKI_STREAM_OUT_URL: `rtsp://${USER}:${secret}@127.0.0.1:${PORTS.rtsp}/console`,
       });
       mine.on('exit', (code) => {
         if (client !== mine) return;
         client = null;
         log('chiaki', `ended ${code}`);
-        say(why || 'chiaki-ng หยุดเชื่อมต่อกับ PlayStation แล้ว ตรวจว่าเครื่องเปิดอยู่และ IP ถูกต้อง แล้วกด F5 เพื่อต่อใหม่');
+        say(why || 'การเชื่อมต่อกับ PlayStation หยุดลง ตรวจว่าเครื่องเปิดอยู่ แล้วกด F5 เพื่อต่อใหม่');
       });
     }
     socket ??= dgram.createSocket('udp4');
@@ -229,25 +287,29 @@ function createBridge(dir, log, say) {
   return {
     stop,
     /** One at a time: the page asks again when it is loaded again. */
-    start(given) {
-      starting ??= begin(given).finally(() => { starting = null; });
+    start(name) {
+      starting ??= begin(name).finally(() => { starting = null; });
       return starting;
     },
-    /** For the first page: the registered names to pick from, and whether a game can start or what is in the way. */
-    async look(given) {
-      if (!findBridge()) return { names: [], state: '' };
-      const { registered, name, host, seen, why: problem } = await pick(given, true);
-      return { names: registered, state: problem || (seen ? `พบ ${name} เปิดอยู่ พร้อมเล่น` : `ไม่พบ ${name} ในเครือข่ายนี้ จะต่อไปที่ ${host} ตามที่ใส่ไว้`) };
+    /**
+     * For the play window: the consoles of the PSN account, or that the player has to sign in first.
+     * `problem` says in Thai why there is no list. Ids and addresses stay here.
+     */
+    async consoles() {
+      if (!findBridge()) return { problem: MISSING() };
+      const [answer, found] = await Promise.all([ask(['consoles']), findConsoles()]);
+      signIn = typeof answer.signin === 'string' && typeof answer.back === 'string' ? { url: answer.signin, back: answer.back } : signIn;
+      if (!Array.isArray(answer.consoles)) return answer.error ? { problem: 'ถาม PlayStation Network ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง หรือลงชื่อเข้าใช้ใหม่' } : { signedOut: true };
+      known = consoleList(answer.consoles, found);
+      return { consoles: known.map(({ name, remote, registered, awake }) => ({ name, remote, registered, awake })) };
     },
-    /** chiaki-ng's own window, to register a console or change its settings. */
-    open() {
-      const found = findBridge();
-      if (!found || gui) return !!found;
-      // It stays open when PadBridge is closed: the player may be in the middle of registering.
-      gui = spawn(found.chiaki, [], { detached: true, stdio: 'ignore' });
-      gui.on('error', () => { gui = null; }).on('exit', () => { gui = null; }).unref();
-      return true;
+    /** Where the player signs in to PSN and the address Sony sends the browser to afterwards, as chiaki-ng gives them. */
+    async signInPage() {
+      signIn ??= await ask(['consoles']).then(({ signin, back }) => (typeof signin === 'string' && typeof back === 'string' ? { url: signin, back } : null));
+      return signIn;
     },
+    /** Hands chiaki-ng the address Sony sent the browser to: it holds the code that chiaki-ng changes for the tokens it keeps. */
+    signedIn: async (address) => (await ask(['signin'], `${address}\n`)).ok === true,
     /** The state of the pad. chiaki-ng lets every button go when it hears nothing for half a second. */
     input(axes, buttons) { if (client) socket?.send(toChiaki(axes, buttons), PORTS.input, '127.0.0.1'); },
     /** WHEP: the play window's offer for the answer of MediaMTX; null while there is no picture to give. */
@@ -262,4 +324,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, hostNames, parseConsole, findConsoles, pickConsole, createBridge };
+module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, parseConsole, findConsoles, wakeCredential, wake, createBridge };

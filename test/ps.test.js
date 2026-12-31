@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, findBridge, hostNames, parseConsole, findConsoles, pickConsole, PORTS } = require('../src/ps');
+const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, parseConsole, findConsoles, wakeCredential, wake, PORTS } = require('../src/ps');
 const { sanitize, changes } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -37,21 +37,15 @@ test('whatever the page sends, chiaki-ng gets numbers in range', () => {
   assert.deepEqual(JSON.parse(toChiaki('ab', { 0: 1 })), sent());
 });
 
-test('the console to play on is kept, and the keys are the same for both', () => {
-  const ps = sanitize({ platform: 'ps', ps: { host: '192.168.1.20', name: 'PS5-123' } });
+test('the machine to play on is kept, and the keys are the same for both', () => {
+  const ps = sanitize({ platform: 'ps' });
   assert.equal(ps.platform, 'ps');
-  assert.deepEqual(ps.ps, { host: '192.168.1.20', name: 'PS5-123' });
   assert.deepEqual(ps.profiles, sanitize().profiles);
-  assert.deepEqual(changes(ps).ps, ps.ps);
   assert.equal(changes(ps).platform, 'ps');
   assert.equal(sanitize().platform, 'xbox');
   assert.equal(sanitize({ platform: 'switch' }).platform, 'xbox');
-});
-test('an address or a name that is not one is dropped: they become arguments of a program', () => {
-  for (const host of ['ps5.local', '192.168.1', '1.2.3.4; rm', '--help', '999.1.1.1', 5]) assert.equal(sanitize({ ps: { host } }).ps.host, '', String(host));
-  for (const name of ['--passcode=1', '-x', 'a\nb', 'x'.repeat(65), 7]) assert.equal(sanitize({ ps: { name } }).ps.name, '', String(name));
-  assert.equal(sanitize({ ps: { host: ' 10.0.0.7 ', name: ' ห้องนั่งเล่น PS5 ' } }).ps.host, '10.0.0.7');
-  assert.equal(sanitize({ ps: { name: ' ห้องนั่งเล่น PS5 ' } }).ps.name, 'ห้องนั่งเล่น PS5');
+  // The console is chosen in the play window each time: an address or a name from an older version is not kept.
+  assert.equal(sanitize({ platform: 'ps', ps: { host: '192.168.1.20', name: 'PS5-123' } }).ps, undefined);
 });
 
 test('the media server listens on this computer only, and nobody reads or sends without the password', () => {
@@ -65,15 +59,22 @@ test('the media server listens on this computer only, and nobody reads or sends 
   assert.match(text, /webrtcAllowOrigins: \[\]/);
 });
 
-test('the registered consoles are read from what chiaki-ng lists', () => {
-  assert.deepEqual(hostNames('Host: PS5-123 \nHost: ห้องนั่งเล่น PS5 \n'), ['PS5-123', 'ห้องนั่งเล่น PS5']);
-  assert.deepEqual(hostNames(''), []);
-  assert.deepEqual(hostNames('qt.qpa.plugin: something\nHost:  \n'), []);
-  assert.deepEqual(hostNames(undefined), []);
+test('the answer of a command of ours in chiaki-ng is its one line, whatever else is printed', () => {
+  assert.deepEqual(padAnswer('qt.qpa.plugin: something\nPADBRIDGE {"consoles":[]}\n[I] more\n'), { consoles: [] });
+  for (const none of ['', undefined, 'PADBRIDGE not json\n', 'PADBRIDGE []\n', 'PADBRIDGE null\n', 'x PADBRIDGE {"a":1}\n']) assert.deepEqual(padAnswer(none), {}, String(none));
 });
 
-test('a name that would be read as an option of chiaki-ng is not offered', () => {
-  assert.deepEqual(hostNames('Host: --passcode=1 \nHost: PS5-123 \n'), ['PS5-123']);
+test('the consoles to choose from are those of the account, each with where it is now', () => {
+  const duid = 'ab'.repeat(32);
+  // From PSN, and so from outside: a name becomes an argument of chiaki-ng, and so does the id.
+  const account = [{ name: 'PS5-123', duid, remote: true, registered: true, more: 1 }, { name: 'PS5-456', duid, remote: false, registered: false },
+    { name: '--passcode=1', duid, remote: true, registered: true }, { name: 'PS5-789', duid: 'xyz', remote: true, registered: true }, null, 'junk'];
+  const found = [{ host: '192.168.1.20', name: 'PS5-123', type: 'PS5', awake: false }, { host: '192.168.1.30', name: 'PS4-1', type: 'PS4', awake: true }];
+  assert.deepEqual(consoleList(account, found), [
+    { name: 'PS5-123', duid, remote: true, registered: true, awake: false, host: '192.168.1.20' },
+    { name: 'PS5-456', duid, remote: false, registered: false, awake: null, host: '' },
+  ]);
+  assert.deepEqual(consoleList(undefined, found), []);
 });
 
 // What a console answers to a search on the local network.
@@ -105,18 +106,42 @@ test('the consoles on the network are found without an address', async (t) => {
   assert.deepEqual(await findConsoles({ to, ms: 150 }), [], 'nobody there');
 });
 
-test('the console to play on is the registered one, at the address the network gives', () => {
-  const awake = { host: '192.168.1.20', name: 'PS5-123', type: 'PS5', awake: true };
-  assert.deepEqual(pickConsole({ host: '', name: '' }, ['PS5-123'], [awake]), { name: 'PS5-123', host: '192.168.1.20', seen: true, why: '' });
-  assert.equal(pickConsole({ host: '10.0.0.7', name: '' }, ['PS5-123'], [awake]).host, '192.168.1.20', 'an address typed in long ago may be out of date');
-  // On another network nothing answers: then the address that was typed in counts.
-  assert.deepEqual(pickConsole({ host: '10.0.0.7', name: 'PS5-123' }, [], []), { name: 'PS5-123', host: '10.0.0.7', seen: false, why: '' });
-  assert.match(pickConsole({ host: '', name: '' }, ['PS5-123'], []).why, /ไม่พบ PS5-123/);
-  assert.match(pickConsole({ host: '', name: '' }, ['PS5-123'], [{ ...awake, awake: false }]).why, /พักอยู่/);
-  assert.match(pickConsole({ host: '', name: '' }, [], [awake]).why, /พบ PS5-123 .*ยังไม่ได้ลงทะเบียน/);
-  assert.match(pickConsole({ host: '', name: '' }, [], []).why, /ยังไม่ได้ลงทะเบียน/);
-  assert.match(pickConsole({ host: '', name: '' }, ['PS5-123', 'PS5-456'], [awake]).why, /หลายเครื่อง/);
-  assert.equal(pickConsole({ host: '', name: 'PS5-123' }, ['PS5-123', 'PS5-456'], [awake]).why, '');
+test('the key that wakes a console is read from what chiaki-ng keeps, for that console only', () => {
+  // The settings of chiaki-ng as macOS exports them: the key is text of hex digits, filled up with zeros.
+  const data = (hex) => Buffer.from(hex.padEnd(16, '\0'), 'latin1').toString('base64');
+  const settings = `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>
+	<key>registered_hosts.1.rp_regist_key</key>\n\t<data>\n\t${data('1a2b3c4d')}\n\t</data>
+	<key>registered_hosts.1.server_nickname</key>\n\t<string>Tom &amp; Ann's PS5</string>
+	<key>registered_hosts.2.rp_regist_key</key>\n\t<data>${data('00ff00ff')}</data>
+	<key>registered_hosts.2.server_nickname</key>\n\t<string>PS5-123</string>
+	<key>registered_hosts.3.rp_regist_key</key>\n\t<data>${data('not hex')}</data>
+	<key>registered_hosts.3.server_nickname</key>\n\t<string>PS5-456</string>\n</dict>\n</plist>\n`;
+  assert.equal(wakeCredential(settings, "Tom & Ann's PS5"), String(0x1a2b3c4d));
+  assert.equal(wakeCredential(settings, 'PS5-123'), String(0x00ff00ff));
+  assert.equal(wakeCredential(settings, 'PS5-456'), '', 'a key that is not one');
+  assert.equal(wakeCredential(settings, 'PS5-789'), '', 'not registered');
+  assert.equal(wakeCredential('', 'PS5-123'), '');
+  assert.equal(wakeCredential(undefined, 'PS5-123'), '');
+});
+
+test('a console that is asleep is told to wake up, with the key of its registration', async (t) => {
+  const fake = dgram.createSocket('udp4');
+  t.after(() => fake.close());
+  await new Promise((done) => { fake.bind(0, '127.0.0.1', done); });
+  const heard = new Promise((done) => { fake.once('message', (text) => done(String(text))); });
+  wake({ host: '127.0.0.1', type: 'PS5' }, '439041101', fake.address().port);
+  assert.equal(await heard, 'WAKEUP * HTTP/1.1\nclient-type:vr\nauth-type:R\nmodel:w\napp-type:r\nuser-credential:439041101\ndevice-discovery-protocol-version:00030010\n');
+});
+
+test('chiaki-ng is asked only for commands that our file in it has, and the build script puts that file in', () => {
+  const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+  const asked = [...new Set([...read('src/ps.js').matchAll(/ask\(\['(\w+)'/g)].map(([, command]) => command))].sort();
+  assert.deepEqual(asked, ['consoles', 'register', 'signin']);
+  for (const command of asked) assert.ok(read('scripts/chiaki/padbridge.cpp').includes(`command == "${command}"`), command);
+  assert.match(read('scripts/ps-bridge.sh'), /chiaki\/padbridge\.cpp" "\$CHIAKI\/gui\/src\/padbridge\.cpp"/);
+  // The window of chiaki-ng stays away while the play window shows the game.
+  assert.match(read('src/ps.js'), /PADBRIDGE_NO_WINDOW/);
+  assert.match(read('scripts/ps-bridge.sh'), /PADBRIDGE_NO_WINDOW/);
 });
 
 test('the bridge is found where the build script leaves it, and not when a part is missing', () => {
