@@ -1506,12 +1506,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const labelsOf = (from) => {
       const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {}, chord = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
-      for (const [code, [layer, command]] of keys) {
+      // A `spare` key does what others are for: to hold it opens what Q or Alt does, by the hand that is there. So it
+      // comes last, and is on a label for what is left: to press it, unless that has a key as well, like G to detonate.
+      for (const [code, [layer, command]] of [...keys].sort(([, [, a]], [, [, b]]) => !!a.spare - !!b.spare)) {
         const name = pictureOf(code);
         // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
         // does it in a scene. Other offers are on buttons that have a key of their own.
         const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer
-          : from.includes('scope') && command.aim?.tap ? { hold: command.aim.tap } : command;     // another command while aiming
+          : from.includes('scope') && command.aim ? { hold: command.aim.tap } : command;          // another command while aiming
         if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
@@ -1524,9 +1526,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           // key opens has a key for each of its buttons.
           if (command.first && ['phone', 'radio', 'markers', 'partner'].includes(from[0])) continue;
           const mark = command.first ? 'first' : button;
-          if ((owner[mark] ??= layer) !== layer || into[mark]) continue;
+          if ((owner[mark] ??= layer) !== layer) continue;
+          if (command.spare) tap[mark] ??= name;
+          if (into[mark]) continue;
           into[mark] = name;
-          if (into === hold && !command.least) both.add(mark);
+          if (into === hold && !command.least && !command.spare) both.add(mark);
         }
       }
       // The game does not always tell which of the two it wants. Without `least` the key to hold does both.
@@ -1557,7 +1561,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
-    if (labels.LEFT && labels.RIGHT) labels.LR = labels.LEFT + labels.RIGHT;
+    if (labels.LEFT && labels.RIGHT) labels.LR = (labels.tap.LEFT ?? labels.LEFT) + (labels.tap.RIGHT ?? labels.RIGHT);
     // The messages scroll with the arrows as well as with the right stick.
     if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
     // In a menu it is only the wheel; see press().

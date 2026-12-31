@@ -523,9 +523,11 @@ test('the labels tell the keys for aiming while aiming, and on the page of contr
   p.capture();
   p.look();
   assert.equal(p.prompts.labels.LEFT, '←', 'the radio');
+  assert.deepEqual([p.prompts.labels.tap.RIGHT, p.prompts.labels.RIGHT], ['G', 'Alt'], 'DETONATE and PARTNER MENU, by the hand that is there');
   p.input('mousedown', { button: 2 });
   p.look();
   assert.deepEqual([p.prompts.labels.LEFT, p.prompts.labels.UP, p.prompts.labels.DOWN], ['X', 'ล้อ↑', 'ล้อ↓']);
+  assert.deepEqual([p.prompts.labels.tap.RIGHT, p.prompts.labels.RIGHT], ['→', 'Alt'], 'G throws then');
   p.input('mouseup', { button: 2 });
   p.look({ ui: 'menu', map: false });
   const { aim, foot } = p.prompts.labels.game;
@@ -596,7 +598,7 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.deepEqual([foot.A, foot.DOWN, foot.R, foot.L], ['Space', 'Z', 'เมาส์', 'WASD'], 'for the pages that tell how to play');
   assert.deepEqual([drive.RT, drive.LT, drive.RB, drive.L, fly.X, fly.L], ['W', 'S', 'M1', 'AD', 'A', '↑←↓→']);
   assert.deepEqual([foot.LS_DOWN, drive.LS_DOWN, fly.LS_DOWN], ['S', 'Ctrl', '↓'], 'one way of the stick has a key of its own, also one with a long name');
-  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, foot.RIGHT, foot.tap.RIGHT], ['X', 'H', '←', undefined, '→', undefined], 'holding and pressing are two commands, or one key does both');
+  assert.deepEqual([drive.B, drive.tap.B, drive.LEFT, drive.tap.LEFT, drive.RIGHT, drive.tap.RIGHT, foot.RIGHT, foot.tap.RIGHT, foot.LEFT], ['X', 'H', 'Q', '←', 'Alt', '→', 'Alt', 'G', '←'], 'holding and pressing are two commands, or one key does both');
   p.down('F3');
   p.down('F1');
   assert.deepEqual([p.prompts.labels.B, p.prompts.labels.tap.B], ['X', 'H']);
