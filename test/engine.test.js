@@ -932,10 +932,10 @@ test('number keys pick a weapon in one press, whatever was in hand', async () =>
 test('what looks like a slot in a bright door before the wheel can be there does not end the choice', async () => {
   const { game } = await play();
   game.glare = 6;
+  const from = game.now();
   game.tap('Digit3');
-  let held = 0;
-  for (let i = 0; i < 100; i++) { game.wait(10); held += game.on.includes('LB'); }
-  assert.ok(held >= 38, `LB was down for ${held * 10} ms: a tap takes out the last weapon instead`);
+  while (game.on.includes('LB')) game.wait(10);
+  assert.ok(game.now() - from >= 400, `LB was down for ${game.now() - from} ms: a tap takes out the last weapon instead`);
   assert.equal(game.done.at(-1), 'weapon 6');
 });
 test('the wheel of the mouse goes on by one from the weapon in hand, past empty places', async () => {
