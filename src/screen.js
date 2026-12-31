@@ -324,7 +324,7 @@ function findSlot(grey) {
 
 /**
  * The ring of a lock, for the right stick: a marker with lettering that moves inside a shaded arc. A crosshair
- * or a button alone is not one. `data` is the middle of the picture as RGBA, 96 x 96, at the size of a 900p picture.
+ * or a button alone is not one. Gives the middle of the marker and whether it only goes down, or null. `data` is the middle of the picture as RGBA, 96 x 96, at the size of a 900p picture.
  */
 function findRing(data) {
   const around = Array.from({ length: 16 }, (_, i) => [Math.cos(i * Math.PI / 8), Math.sin(i * Math.PI / 8)]);
@@ -335,9 +335,10 @@ function findRing(data) {
     // Muted purple, before it fills with pink near the right angle and with white elsewhere. With a dark outline.
     return green >= 55 && data[i] >= green + (green > 225 ? -6 : 6) && data[i + 2] >= green - 6 && green - Math.min(...[36, 37, 38].map((radius) => data[at(radius) + 1])) > 18;
   }).length >= 6;
-  if (!arc(51.5, 51.5) && !arc(47.5, 47.5)) return false;       // not quite in the middle, depending on the size
+  if (!arc(51.5, 51.5) && !arc(47.5, 47.5)) return null;       // not quite in the middle, depending on the size
 
   // The marker: a bright disc with dark lettering and a dark border, anywhere the stick can push it.
+  let n = 0, left = 0, top = 0;
   for (let y = 29; y <= 71; y += 2) {
     for (let x = 29; x <= 71; x += 2) {
       if (data[pixel(x, y - 9)] < 175 || data[pixel(x, y + 9)] < 175) continue;
@@ -350,10 +351,20 @@ function findRing(data) {
         }
         if (data[pixel(x + 4 * dx, y + 4 * dy)] < 110) ink += 1;
       }
-      if (bright >= 13 && border >= 10 && ink >= 3) return true;
+      if (bright >= 13 && border >= 10 && ink >= 3) { n += 1; left += x; top += y; }
     }
   }
-  return false;
+  if (!n) return null;
+  // For the stick straight down only the lower half is lit. The other ring fills from the top: one side at a time.
+  const lit = (angle, far = 0) => {
+    let sum = 0;
+    for (const turn of [-0.07, 0, 0.07]) for (const radius of [30 + far, 32 + far, 34 + far]) sum += data[pixel(49 + radius * Math.cos(angle + turn), 49.5 + radius * Math.sin(angle + turn)) + 1];
+    return sum / 9;
+  };
+  // The edge of a roof behind it can do that too. But a lit half is 80 and 0.3 of what is behind it, at least.
+  const faint = (angle) => lit(angle) < 60 + 0.3 * lit(angle, 11);
+  const half = lit(0.25) - lit(-0.25) > 14 && lit(Math.PI - 0.25) - lit(Math.PI + 0.25) > 14 && (faint(-0.25) || faint(Math.PI + 0.25));
+  return { x: left / n, y: top / n, half };
 }
 
 // ── Looking ──
@@ -667,6 +678,21 @@ function createScan(parts, matcher) {
     // Some move with what they belong to, and their labels have to keep up. So they come before everything else.
     const found = (only ?? marks.map((mark) => ({ ...mark, ...at[mark.id] }))).map(again).filter(({ missed }) => missed < 3);
     if (only) return { marks: found.filter(({ missed }) => !missed) };
+    // The stick in the ring of a lock blinks in pinks in which its letter cannot be read. The ring tells where it is.
+    let lock = null;
+    if (ring) {
+      const side = 115.2, wide = (side * height * 1920) / 1080 / width;                 // square, whatever the shape of the picture
+      lock = findRing(picture.read(96, 96, [{ from: [(1920 - wide) / 2, (1080 - side) / 2, wide, side], to: [0, 0, 96, 96] }]));
+    }
+    if (lock) {
+      const is = ({ button, x, y }) => /^R(S_DOWN)?$/.test(button) && Math.hypot(x - 640, y - 360) < 30;
+      const old = found.find(is);
+      if (!old || old.missed) {
+        if (old) found.splice(found.indexOf(old), 1);
+        // 96 across are 76.8 in a 720p picture.
+        found.push({ button: 'R', x: 640 + (lock.x - 48) * 0.8, y: 360 + (lock.y - 48) * 0.8, size: 17, wide: 17, id: old?.id ?? (ids += 1), times: 2, missed: 0 });
+      }
+    }
     // The page with the controls has View here, and over the controller what they are for: the width tells.
     let about;
     if (found.some(({ button, x, y }) => button === 'VIEW' && Math.hypot(x - 664, y - 176) < 4)) {
@@ -768,13 +794,11 @@ function createScan(parts, matcher) {
       }
       // A car without its key: the stick to pull back, in the middle of the screen.
       if (seen.marks.some(({ button, x, y }) => button === 'RS_DOWN' && Math.hypot(x - 642, y - 362) < 30)) seen.pull = true;
+      if (lock?.half) seen.pull = true;            // its arrow can be missed
       seen.loose = marks.length > 0;
       seen.about = about;
     }
-    if (ring) {
-      const side = 115.2, wide = (side * height * 1920) / 1080 / width;                 // square, whatever the shape of the picture
-      seen.breakIn = findRing(picture.read(96, 96, [{ from: [(1920 - wide) / 2, (1080 - side) / 2, wide, side], to: [0, 0, 96, 96] }]));
-    }
+    if (ring) seen.breakIn = !!lock;
     if (ocr) {
       const list = [];
       for (const [name, { left, top, x, y, w, h }] of Object.entries(ocr.regions)) {

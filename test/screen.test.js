@@ -219,13 +219,16 @@ test('the weapon wheel: which place is chosen, and which have something in them'
 });
 
 /** The middle of a picture with the ring of a lock: a shaded track, and a marker with lettering on it. */
-function lock({ track = true, marker = true, ink = true, offset = 0, filled = 0 } = {}) {
+function lock({ track = true, marker = true, ink = true, offset = 0, filled = 0, half = false, roof = false } = {}) {
   const data = new Uint8ClampedArray(96 * 96 * 4);
   for (let y = 0; y < 96; y++) {
     for (let x = 0; x < 96; x++) {
       const radius = Math.hypot(x - 48, y - 48), dx = x - 48 - offset, dy = y - 48;
       let color = [28, 28, 28, 255];
       if (track && radius >= 27 && radius <= 34) color = Math.atan2(y - 48, x - 48) / Math.PI < 2 * filled - 1 ? [252, 251, 253, 255] : [138, 94, 150, 255];
+      if (track && half && y < 48 && radius >= 27 && radius <= 34) color = [70, 48, 60, 255];
+      if (roof && y >= 48 && radius > 34) color = [180, 170, 150, 255];
+      if (roof && track && y >= 48 && radius >= 27 && radius <= 34) color = [165, 122, 170, 255];
       if (marker && Math.hypot(dx, dy) <= 11) color = ink && Math.abs(dx) <= 2 && Math.abs(dy) <= 6 ? [20, 20, 20, 255] : [240, 219, 230, 255];
       data.set(color, (y * 96 + x) * 4);
     }
@@ -233,9 +236,12 @@ function lock({ track = true, marker = true, ink = true, offset = 0, filled = 0 
   return data;
 }
 test('the ring of a lock has a track, a bright marker and dark lettering', () => {
-  for (const offset of [0, 17, -17]) assert.equal(findRing(lock({ offset })), true, `pushed ${offset}`);
-  for (const filled of [0.3, 0.75, 1]) assert.equal(findRing(lock({ offset: 17, filled })), true, `white for ${filled}, as at the wrong angle`);
-  for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), false, `no ${missing}`);
+  for (const offset of [0, 17, -17]) assert.ok(Math.hypot(findRing(lock({ offset })).x - 48 - offset, findRing(lock({ offset })).y - 48) < 2, `pushed ${offset}`);
+  for (const filled of [0.3, 0.75, 1]) assert.ok(findRing(lock({ offset: 17, filled })), `white for ${filled}, as at the wrong angle`);
+  for (const offset of [0, 17]) assert.equal(findRing(lock({ offset, half: true })).half, true, 'only down, as on an old car');
+  for (const filled of [0, 0.3, 0.75, 1]) assert.equal(findRing(lock({ filled })).half, false, `all around, ${filled} of it white`);
+  assert.equal(findRing(lock({ roof: true })).half, false, 'with something bright behind the lower half');
+  for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), null, `no ${missing}`);
 });
 
 test('the black bars of the cinematic camera', () => {
@@ -473,6 +479,31 @@ test('a stalled worker gets one fresh start before that', async (t) => {
   assert.equal(s.seen.length, 1);
 });
 
+test('the stick in the ring of a lock has its label, also when its letter cannot be read', () => {
+  const saved = globalThis.OffscreenCanvas;
+  let offset = 0, track = true;
+  globalThis.OffscreenCanvas = class {
+    constructor(width, height) { Object.assign(this, { width, height }); }
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {}, canvas: this, drawImage() {}, getImageData: (x, y, w, h) => ({ data: w === 96 ? lock({ offset, track }) : new Uint8ClampedArray(w * h * 4) }) };
+    }
+  };
+  try {
+    const scan = createScan(PARTS, () => () => []);
+    const look = () => scan({}, { width: 1920, height: 1080, prompts: true, ring: true }, () => {}).marks;
+    let id;
+    for (offset of [0, 17, -17]) {
+      const [mark, ...more] = look();
+      assert.deepEqual([mark.button, more.length], ['R', 0]);
+      assert.ok(Math.hypot(mark.x - 640 - offset * 0.8, mark.y - 360) < 2, `${offset}: ${mark.x}, ${mark.y}`);
+      assert.equal(id ??= mark.id, mark.id, 'the same one, so that its label moves');
+    }
+    track = false;
+    for (let i = 0; i < 3; i++) look();
+    assert.deepEqual(look(), []);
+  } finally { globalThis.OffscreenCanvas = saved; }
+});
 test('the ring of a lock is looked for in the middle, only when asked', async (t) => {
   const s = watcher(t);
   await s.picture(500);

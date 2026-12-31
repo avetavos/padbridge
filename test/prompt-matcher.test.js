@@ -72,6 +72,18 @@ test('a button that is partly behind someone is drawn less bright there, and fou
     assert.deepEqual(detect('Y', size, 215, 28, 45, (u) => u > 2), [], 'a sign on the small map has a colour');
   }
 });
+test('a stick followed into a deeper pink is not one that cannot be used', () => {
+  const W = 96, known = [{ button: 'R', x: 48, y: 48, size: 18, wide: 18 }];
+  for (const [color, dim] of [[[253, 160, 207], false], [[253, 135, 184], false], [[105, 105, 105], true]]) {
+    const rgba = new Uint8ClampedArray(W * W * 4).fill(30);
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+      const u = x - 48, v = y - 48, inside = Math.min(1, Math.max(0, 9.5 - Math.hypot(u, v)));
+      const letter = Math.abs(u) < 4 && Math.abs(v) < 4 && strokes.R(u, v);
+      color.forEach((c, i) => { rgba[4 * (y * W + x) + i] = letter ? 10 : 25 + (c - 25) * inside; });
+    }
+    assert.deepEqual(matchPrompts(rgba, W, W, known).map((hit) => [hit.button, hit.dim]), [['R', dim]], `${color}`);
+  }
+});
 test('the stick in the ring of a lock is pink at the right angle, and is found all the same', () => {
   for (const size of [18, 19, 20]) {
     for (const pink of [0, 28, 58]) assert.deepEqual(detect('R', size, 253, pink && 22 - pink, 60, undefined, pink).map((hit) => hit.button), ['R'], `of ${size}, ${pink} less green`);
@@ -464,7 +476,7 @@ test('there is a picture for every key that a command has', () => {
     const name = names.pictures[code] ?? names.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
     assert.ok(pictures.has(name), `${code}: ${name}`);
   }
-  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'ล้อ↕', 'Esc', 'ShiftCtrl']) assert.ok(pictures.has(name), name);
+  for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'เมาส์↓', 'ล้อ↕', 'Esc', 'ShiftCtrl']) assert.ok(pictures.has(name), name);
 });
 
 test('the arrow that opens the list is found on bright land of the map, where its outline falls between two pixels', () => {
