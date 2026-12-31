@@ -494,6 +494,29 @@ test('holding Space skips a scene in a plane too, where it fires otherwise', (t)
   assert.deepEqual(space(), ['A', 'Space'], 'on foot Space was A all along');
 });
 
+test('flying with the mouse, the stick stays where the hand takes it, and is let go with the button', () => {
+  const p = page();
+  p.capture();
+  p.down('F2');
+  p.look();
+  const cm = (x, y) => p.input('mousemove', { movementX: Math.round(x * 800 / 2.54), movementY: Math.round(y * 800 / 2.54) });
+  const stick = (ms = 16) => Array.from(p.poll(ms)[0].axes.slice(0, 2), (value) => Number(value.toFixed(1)));
+  cm(0, -1.5);
+  assert.deepEqual(stick(), [0, 0], 'without the button the mouse looks around');
+  p.input('mousedown', { button: 0 });
+  cm(0, -1.5);
+  assert.deepEqual(stick(), [0, -0.5], 'half way at once');
+  assert.deepEqual(stick(3000), [0, -0.5], 'and it stays with the mouse at rest');
+  cm(0, -9);
+  assert.deepEqual(stick(), [0, -1]);
+  cm(1.5, 3);
+  assert.deepEqual(stick(), [0.5, 0], 'back from the edge at once, however far the hand went over it');
+  p.input('mouseup', { button: 0 });
+  assert.deepEqual(stick(), [0, 0]);
+  p.input('mousedown', { button: 0 });
+  assert.deepEqual(stick(), [0, 0], 'from the middle again');
+});
+
 test('PC labels follow the situation, rebinds and capture', (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const p = page();

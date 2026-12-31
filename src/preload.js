@@ -42,7 +42,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const PAN_RAMP = 280;           // it takes this long, ms, to get up to speed
   const PAN_PER_CM = 420;
   const PAN_TILT = 1.4;           // it is seen at an angle, so up and down look shorter
-  const YOKE_SPEED = 12;          // cm of mouse a second for full stick, flying with the mouse
+  const YOKE_CM = 3;              // cm of mouse from the middle to full stick, flying with the mouse
   const FRESH_MS = 700;           // what the picture showed counts no longer than this without a new one
 
   // ── State ──
@@ -149,7 +149,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     steering.moving = false;
     mouse.dx = mouse.dy = 0;
     radial.x = radial.y = radial.rotation = 0;
-    for (const path of [turning, panning, flying]) path.reset();
+    for (const path of [turning, panning]) path.reset();
+    yoke.x = yoke.y = 0;
     resetLook();
   }
   function releaseAll() {
@@ -660,7 +661,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
   const turning = follower();     // the camera, in degrees
   const panning = follower();     // the map, in pixels
-  const flying = follower();      // an aircraft, in centimetres of mouse
+  const yoke = { x: 0, y: 0 };    // the stick of an aircraft: it stays where the mouse takes it
 
   let lastRole = 'look';
   /** What the mouse does now. When that changes, movement for the old use is dropped. */
@@ -669,7 +670,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (role !== lastRole) {
       lastRole = role;
       mouse.dx = mouse.dy = radial.x = radial.y = 0;
-      for (const path of [turning, panning, flying]) path.reset();
+      for (const path of [turning, panning]) path.reset();
+      yoke.x = yoke.y = 0;
       resetLook();
     }
     return role;
@@ -678,7 +680,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const lookScale = (aim) => (place === 'foot' ? (aim ? profile.mouse.adsScale : 1) : profile.mouse[`${place}Scale`]);
   function movePath(role, dx, dy, at) {
     if (role === 'pan') panning.move(dx / mouse.countsPerCm * PAN_PER_CM, dy / mouse.countsPerCm * PAN_PER_CM * PAN_TILT, at);
-    else if (role === 'yoke') flying.move(dx / mouse.countsPerCm, dy / mouse.countsPerCm, at);
+    else if (role === 'yoke') {
+      const x = yoke.x + dx / mouse.countsPerCm / YOKE_CM, y = yoke.y + dy / mouse.countsPerCm / YOKE_CM, size = Math.max(1, Math.hypot(x, y));
+      Object.assign(yoke, { x: x / size, y: y / size });
+    }
     else if (role === 'look' && !addsUp()) {
       const m = profile.mouse;
       const perCount = mouse.degreesPerCount * lookScale(aimingNow);
@@ -828,13 +833,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
    */
   function moveStick(now, on, role) {
     const target = keyStick(on, 'LS');
-    if ((role === 'pan' || role === 'yoke') && !target[0] && !target[1]) {
-      const pan = role === 'pan';
-      const [x, y] = pan ? panning.stick(now, PAN_SPEED, PAN_SPEED, 1000 / profile.mouse.fps, { carry: 400, ramp: PAN_RAMP })
-        : flying.stick(now, YOKE_SPEED, YOKE_SPEED, 80, { carry: 120 });
+    if (role === 'yoke' && !target[0] && !target[1]) return [yoke.x, yoke.y];
+    if (role === 'pan' && !target[0] && !target[1]) {
+      const [x, y] = panning.stick(now, PAN_SPEED, PAN_SPEED, 1000 / profile.mouse.fps, { carry: 400, ramp: PAN_RAMP });
       const size = Math.hypot(x, y);
       if (size < 0.005) return [0, 0];
-      const out = pan ? PAN_DEADZONE + (1 - PAN_DEADZONE) * Math.min(1, size) : Math.min(1, size);
+      const out = PAN_DEADZONE + (1 - PAN_DEADZONE) * Math.min(1, size);
       return [(x / size) * out, (y / size) * out];
     }
     const elapsed = Math.min(now - steering.at, 50);
