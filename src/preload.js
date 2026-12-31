@@ -829,47 +829,19 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return [Math.sign(x) * Math.cos(radians) * out, Math.sign(y) * Math.sin(radians) * out];
   }
 
-  // The other way to do it, after VODKA's mouse for a controller's stick: how fast the mouse goes is how far
-  // the stick is pushed, past the slow start of the stick. Quick, but the camera does not go as far as the hand.
-  const FULL_SPEED = 926 * 2.54 / 800;           // cm a second for all of the stick, at 20 cm a turn
-  const plain = { x: 0, y: 0, at: 0, moved: -Infinity, gap: 8, out: [0, 0] };
   /** A mouse reports at a steady pace while it moves fast. When the next report stays away, the hand has stopped. */
+  let pace = 8;
   function notePace(at) {
     const gap = at - look.lastEvent;
-    if (gap > 0 && gap < 25) plain.gap += (gap - plain.gap) * 0.2;
+    if (gap > 0 && gap < 25) pace += (gap - pace) * 0.2;
   }
-  const atRest = (now) => now - look.lastEvent > plain.gap * 1.5 + 4;
-  const stopped = (now) => atRest(now) && !mouse.dx && !mouse.dy && Math.hypot(plain.x, plain.y) > 0.15;
-  function plainLook(now, aim) {
-    const m = profile.mouse, elapsed = now - plain.at;
-    if (stopped(now)) { plain.x = plain.y = 0; return plain.out = [0, 0]; }
-    if (elapsed < 8) return plain.out;
-    plain.at = now;
-    if (mouse.dx || mouse.dy) plain.moved = now;
-    if (now - plain.moved >= 40) plain.x = plain.y = 0;
-    else {
-      const seconds = Math.min(elapsed, 40) / 1000, weight = 1 - Math.exp(-seconds / 0.02);
-      const scale = (20 / m.cm360) * lookScale(aim) / (aim ? MOUSE_AIM : 1) / mouse.countsPerCm / FULL_SPEED / seconds;
-      plain.x += weight * (mouse.dx * scale - plain.x);
-      plain.y += weight * (mouse.dy * scale * m.vertical * (m.invertY ? -1 : 1) - plain.y);
-      // All of the stick is all there is: a faster hand must not be remembered while it slows down, but for
-      // the 8 ms that a report may be late.
-      const over = Math.hypot(plain.x, plain.y) / 1.5;
-      if (over > 1) { plain.x /= over; plain.y /= over; }
-    }
-    mouse.dx = mouse.dy = 0;
-    const size = Math.hypot(plain.x, plain.y), gain = size > 0.001 ? (0.24 + 0.76 * Math.min(1, size)) / size : 0;
-    plain.out = [plain.x * gain, plain.y * gain];
-    return plain.out;
-  }
-  const MOUSE_AIM = 0.8;          // the usual `adsScale`: VODKA has no setting of its own for aiming
+  const atRest = (now) => now - look.lastEvent > pace * 1.5 + 4;
   /** Movement is added up in `mouse` until the pad is read, instead of followed by `turning`. */
-  const addsUp = () => (profile.mouse.lowLatency || profile.mouse.vodka) && !measuring;
+  const addsUp = () => profile.mouse.lowLatency && !measuring;
 
   /** Make the camera turn by the same angle per centimetre of mouse as on a PC. */
   function mouseStick(now, aim) {
     const m = profile.mouse;
-    if (m.vodka && !measuring) { aimingNow = aim; return plainLook(now, aim); }
     const frame = 1000 / m.fps;
     const topX = aim ? m.adsTurn : m.maxTurn;
     const topY = topX * m.verticalTurn * (aim ? AIM_VERTICAL : 1);
@@ -882,7 +854,6 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     return stickFor(x, y, aim);
   }
   function resetLook() {
-    Object.assign(plain, { x: 0, y: 0, moved: -Infinity, out: [0, 0] });
     Object.assign(look, {
       trail: [], polled: performance.now(), firstMove: null, lastMove: 0, lastEvent: 0, pendingAt: null,
       outX: 0, outY: 0, aiming: false,
@@ -1252,13 +1223,6 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       promptMode = promptMode === 'auto' ? 'legend' : promptMode === 'legend' ? null : 'auto';
       syncPrompts();
       flash(promptMode === 'auto' ? 'แสดงปุ่ม PC ทับไอคอน' : promptMode ? 'แสดงแถบเทียบปุ่ม' : 'ซ่อนป้ายปุ่ม PC');
-    }
-    if (action === 'LOOK_MODE') {
-      profile.mouse.vodka = !profile.mouse.vodka;
-      mouse.dx = mouse.dy = 0;
-      turning.reset();
-      resetLook();
-      flash(profile.mouse.vodka ? 'เมาส์แบบ VODKA' : 'เมาส์แบบ PadBridge');
     }
     if (action === 'STEER_MODE') {
       profile.mouse.steerAtOnce = !profile.mouse.steerAtOnce;
