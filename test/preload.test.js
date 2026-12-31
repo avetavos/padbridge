@@ -727,6 +727,10 @@ test('while playing the corner tells the keys in use for a moment only: the mone
   p.down('F1');
   assert.deepEqual([box.textContent, box.hidden], ['รถและเรือ', false], 'other keys');
   assert.equal(after(3100), true);
+  p.look({ ui: 'list' });
+  assert.deepEqual([box.textContent, box.hidden], ['เมนู', true], 'a menu shows what it is, and has text of its own there');
+  for (let i = 0; i < 3; i++) { p.poll(400); p.look(); }
+  assert.deepEqual([box.textContent, box.hidden], ['รถและเรือ', true], 'the same keys as before the menu');
   p.down('F6');
   assert.equal(after(5000), false, 'with details it stays');
 });

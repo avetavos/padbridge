@@ -1842,7 +1842,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
     // It is under the ammunition, the stars and the money. While playing it goes away again, unless the connection is poor.
-    if (mode !== told) { told = mode; clearTimeout(tellTimer); tellTimer = mode && setTimeout(() => { tellTimer = 0; renderStats(); }, 3000); }
+    // The page of a menu can have a button there, and shows what it is.
+    if (mode !== told && (!active || !open || told === null)) { told = mode; clearTimeout(tellTimer); tellTimer = mode && setTimeout(() => { tellTimer = 0; renderStats(); }, 3000); }
     const poor = statsText && statsColor !== GOOD;
     statsBox.hidden = !statsBox.textContent || (showStats === 1 ? active && !tellTimer && !poor : !showStats);
     const parent = document.fullscreenElement || document.body;
