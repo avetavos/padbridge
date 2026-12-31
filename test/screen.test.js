@@ -305,7 +305,7 @@ function watcher(t, blocked = false, recognition, report) {
   const work = [], seen = [], reads = [], frames = [];
   let closed = 0, now = 0;
   const video = { videoWidth: 1920, videoHeight: 1080, srcObject: { active: true, getVideoTracks: () => [{}] }, requestVideoFrameCallback: (fn) => { frames.push(fn); } };
-  const s = { video, work, seen, reads, sweeps: [], wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
+  const s = { video, work, seen, reads, sweeps: [], rows: [], wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
   const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], looksFor: () => s.also, gameState: () => s.state(), saw: (result) => { seen.push(result); s.saw?.(result); } };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
@@ -333,7 +333,7 @@ function watcher(t, blocked = false, recognition, report) {
     postMessage(data, transfer) {
       assert.equal(blocked, false, 'a blocked worker never gets a frame, which it could not give back');
       assert.equal(transfer[0], data.frame);
-      if (data.job.sweep) { s.sweeps.push(this); return; }
+      if (data.job.sweep) { s.sweeps.push(this); s.rows.push(data.job.sweep); return; }
       work.push(() => this.self.onmessage({ data }));
     }
     terminate() {}
@@ -369,14 +369,25 @@ test('every frame is looked at while something is changing, one at a time', asyn
   await s.frame();
   assert.equal(s.work.length, 1);
   await s.finish();
+  await s.tick(16);
+  await s.frame();
+  await s.tick(30);
+  await s.finish();
   s.wait = 90;
   for (const [ms, expected] of [[16, 0], [16, 0], [64, 1]]) {
     await s.tick(ms);
     await s.frame();
     assert.equal(s.work.length, expected);
   }
+  await s.tick(10);
   await s.finish();
-  assert.equal(s.closed, 3, 'frames are given back');
+  for (const [ms, expected] of [[16, 0], [16, 1]]) {
+    await s.tick(ms);
+    await s.frame();
+    assert.equal(s.work.length, expected, 'a computer that reads in 10 ms does not wait that long');
+  }
+  await s.finish();
+  assert.equal(s.closed, 5, 'frames are given back');
   s.wait = null;
   await s.tick(500);
   await s.frame();
@@ -384,7 +395,7 @@ test('every frame is looked at while something is changing, one at a time', asyn
 });
 test('a label goes where the latest picture has its button, also while a whole picture is being read', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
-  let now = 0, frame, shown;
+  let now = 0, frame, shown, wait = 0;
   const jobs = [], sweeps = [], video = { videoWidth: 1920, videoHeight: 1080, requestVideoFrameCallback: (fn) => { frame = fn; } };
   class Worker {
     constructor() { queueMicrotask(() => this.onmessage({ data: 'ready' })); }
@@ -397,7 +408,7 @@ test('a label goes where the latest picture has its button, also while a whole p
     padPrompts: { createMatcher() {}, createLabels: () => (_labels, _video, marks) => { shown = marks?.map(({ x }) => x); } },
   };
   runInNewContext(sources[1].replace("'use strict';", ''), world);
-  const pad = { watching: () => 0, choosing: () => false, pressing: () => [], looksFor: () => ({}), saw() {} };
+  const pad = { watching: () => wait, choosing: () => false, pressing: () => [], looksFor: () => ({}), saw() {} };
   world.watchScreen(pad, () => video)('auto', {});
   const picture = async (ms = 16) => { now += ms; frame(); await setImmediate(); };
   const mark = (x, more) => ({ marks: [{ id: 1, button: 'Y', x, y: 50, ...more }] });
@@ -443,6 +454,30 @@ test('a label goes where the latest picture has its button, also while a whole p
   await jobs.shift().answer(mark(150));
   await picture(600);
   assert.equal(jobs[0].found, undefined, 'one that does not answer any more is not waited for');
+
+  // With nothing going on there is time between two pictures, but not for a button that has just come.
+  wait = 90;
+  now += 20;
+  await jobs.shift().answer(mark(150));
+  await sweeps.shift()({ hits: [{ button: 'Y', x: 150, y: 50 }] });
+  assert.equal(jobs.length, 0, 'this one has its label');
+  await picture();
+  assert.equal(jobs.length, 0);
+  await sweeps.shift()({ hits: [{ button: 'A', x: 900, y: 300 }] });
+  assert.equal(jobs.length, 1);
+});
+test('a computer that is quick goes through all of the picture for new buttons at once', async (t) => {
+  const s = watcher(t);
+  const rows = async (ms) => {
+    await s.tick(ms);
+    s.sweeps.at(-1).onmessage({ data: { hits: [] } });
+    await setImmediate();
+    await s.frame();
+    return s.rows.at(-1);
+  };
+  s.label('auto', {});
+  await s.tick(500);
+  assert.deepEqual([s.rows[0], await rows(20), await rows(8), await rows(25), await rows(40)], [1, 1, 4, 4, 1]);
 });
 test('a stream that changed during the read, or a picture that is too old, does not count', async (t) => {
   const s = watcher(t);
