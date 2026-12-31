@@ -1512,17 +1512,17 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return;
     }
     const labelsOf = (from) => {
-      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), long = {}, chord = {};
+      const keys = new Map(), owner = {}, hold = {}, tap = {}, both = new Set(), thrown = new Set(), long = {}, chord = {};
       for (const layer of from) for (const [code, command] of tables[layer]) if (!keys.has(code)) keys.set(code, [layer, command]);
       // A `spare` key does what others are for: to hold it opens what Q or Alt does, by the hand that is there. So it
       // comes last, and is on a label for what is left: to press it, unless that has a key as well, like G to detonate.
-      // While aiming, the keys that are for something else then come first: G throws, on the button that is cover otherwise.
+      // While aiming, the keys that are for something else then come first: G throws, by holding the button that is cover.
       for (const [code, [layer, command]] of [...keys].sort(([, [, a]], [, [, b]]) => !!a.spare - !!b.spare || (from.includes('scope') && !!b.aim - !!a.aim))) {
         const name = pictureOf(code);
         // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
         // does it in a scene. Other offers are on buttons that have a key of their own.
         const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer
-          : from.includes('scope') && command.aim ? { hold: command.aim.tap ?? command.aim.steps[0][0] } : command;          // another command while aiming
+          : from.includes('scope') && command.aim ? { hold: command.aim.tap ?? command.aim.steps[0][0], long: !!command.aim.steps } : command;          // another command while aiming
         if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
@@ -1537,9 +1537,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
           const mark = command.first ? 'first' : button;
           if ((owner[mark] ??= layer) !== layer) continue;
           if (command.spare) tap[mark] ??= name;
-          if (into[mark]) continue;
+          // To press it is still what it is otherwise: cover.
+          if (into[mark]) { if (thrown.has(mark)) tap[mark] ??= name; continue; }
           into[mark] = name;
-          if (into === hold && !command.least && !command.spare) both.add(mark);
+          if (does.long) thrown.add(mark);
+          else if (into === hold && !command.least && !command.spare) both.add(mark);
         }
       }
       // The game does not always tell which of the two it wants. Without `least` the key to hold does both.

@@ -528,12 +528,12 @@ test('the labels tell the keys for aiming while aiming, and on the page of contr
   p.look();
   assert.deepEqual([p.prompts.labels.LEFT, p.prompts.labels.UP, p.prompts.labels.DOWN], ['X', 'ล้อ↑', 'ล้อ↓']);
   assert.deepEqual([p.prompts.labels.tap.RIGHT, p.prompts.labels.RIGHT], ['→', 'Alt'], 'G throws then');
-  assert.equal(p.prompts.labels.RB, 'G', 'QUICK THROW');
+  assert.deepEqual([p.prompts.labels.tap.RB, p.prompts.labels.RB], ['Q', 'G'], 'COVER, and QUICK THROW when held');
   p.input('mouseup', { button: 2 });
   p.look({ ui: 'menu', map: false });
   const { aim, foot } = p.prompts.labels.game;
   assert.deepEqual([aim.LEFT, aim.UP, aim.DOWN, aim.RT, aim.MENU], ['X', 'ล้อ↑', 'ล้อ↓', foot.RT, 'Esc']);
-  assert.deepEqual([aim.RB, foot.RB], ['G', 'Q']);
+  assert.deepEqual([aim.tap.RB, aim.RB, foot.tap.RB, foot.RB], ['Q', 'G', undefined, 'Q']);
   assert.equal(foot.LEFT, '←');
 });
 
