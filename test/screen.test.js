@@ -694,6 +694,17 @@ test('a button on something in the world is found and followed, and forgotten wh
       const { marks, hits } = look();
       assert.deepEqual([marks.map((mark) => [mark.button, mark.x]), hits], [[[button, x]], []], `${button} at ${x}, and only that`);
     }
+    // The weapon wheel has its buttons in the same places every time.
+    for (const [button, x, y] of [['Y', 142, 690], ['X', 59, 690], ['RB', 640, 46]]) {
+      target = null;
+      until(3);
+      target = { button, x, y };
+      const wheel = () => scan({}, { width: 1920, height: 1080, prompts: true, wheel: true, down: ['LB'] }, () => {}).marks.map((mark) => [mark.button, mark.x, mark.y]);
+      assert.deepEqual(wheel(), [[button, x, y]], `${button} of the wheel, in the first picture that has it`);
+      assert.deepEqual(wheel(), [[button, x, y]], 'and once');
+    }
+    target = null;
+    until(3);
     target = { button: 'RB', x: 632, y: 690, pale: true };
     assert.deepEqual(until(3).marks, [], 'not what the player holds');
     target.button = 'LT';

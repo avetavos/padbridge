@@ -598,7 +598,9 @@ function createScan(parts, matcher) {
         marks.push(mark);
         if (mark.times > 1) seen.marks.push(mark);            // something seen only once may be nothing
       }
-      for (const hit of help) {
+      // So are the two for the bottles and the one for the other page, while the weapon wheel is open.
+      const ofWheel = wantWheel ? [...search(36, 666, 132, 48), ...search(520, 22, 240, 48)] : [];
+      for (const hit of [...help, ...ofWheel]) {
         if (!fresh(hit, seen.marks)) continue;
         marks = [...marks.filter((mark) => apart(hit, mark) > 10), { ...hit, id: ids += 1, times: 2, missed: 0 }];
         seen.marks.push(hit);
