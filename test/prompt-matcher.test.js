@@ -21,8 +21,8 @@ const strokes = {
   '+': (x, y) => Math.abs(x) < 0.85 || Math.abs(y) < 0.85,
   ' ': () => false,
 };
-/** `blue`: how much more of it there is than of red and green. `ink`: how bright the letter is. */
-function detect(symbols, size, light, blue = 0, ink = 0) {
+/** `blue`: how much more of it there is than of red and green. `ink`: how bright the letter is. `behind(u, v)`: what is behind someone. */
+function detect(symbols, size, light, blue = 0, ink = 0, behind = () => false) {
   const width = 40, height = symbols.length * 40;
   const rgba = new Uint8ClampedArray(width * height * 4);
   for (let y = 0; y < height; y++) {
@@ -32,7 +32,7 @@ function detect(symbols, size, light, blue = 0, ink = 0) {
       for (const dx of [-0.25, 0.25]) for (const dy of [-0.25, 0.25]) {
         const u = (x + dx - 20) * 18 / size, v = (y % 40 + dy - 20) * 18 / size;
         const letter = Math.abs(u) < 4 && Math.abs(v) < 4 && stroke(u, v);
-        if (Math.hypot(u, v) < 9) bright += letter ? ink / light : 1;
+        if (Math.hypot(u, v) < 9) bright += (letter ? ink / light : 1) * (behind(u, v) ? 0.75 : 1);
       }
       const i = 4 * (y * width + x);
       rgba.fill(light * bright / 4, i, i + 3);
@@ -60,6 +60,14 @@ test('a letter is black: the wires of a fence that cross before a light wall are
   for (const size of [17, 18, 19]) for (const light of [170, 250]) {
     assert.deepEqual(detect('XABY', size, light, 0, light * 0.4).map((hit) => hit.button), ['X', 'A', 'B', 'Y'], `washed out by the stream, ${size} at ${light}`);
     assert.deepEqual(detect('XABY', size, light, 0, light * 0.68), [], `wires, ${size} at ${light}`);
+  }
+});
+test('a button that is partly behind someone is drawn less bright there, and found all the same', () => {
+  for (const size of [18, 19, 20]) for (let at = -8; at <= 8; at++) {
+    for (const [side, behind] of Object.entries({ right: (u) => u > at, left: (u) => u < at, below: (u, v) => v > at, slanted: (u, v) => u + v > at })) {
+      assert.deepEqual(detect('XAY', size, 250, 0, 45, behind).map((hit) => hit.button), ['X', 'A', 'Y'], `${side} of ${at}, ${size}`);
+    }
+    assert.deepEqual(detect('Y', size, 215, 28, 45, (u) => u > 2), [], 'a sign on the small map has a colour');
   }
 });
 test('a violet lamp with lines across it is not the menu button, which has no colour', () => {

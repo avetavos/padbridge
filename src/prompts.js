@@ -144,10 +144,10 @@ function createMatcher() {
     }
 
     const grid = new Float32Array(64);
-    function classify(x, y, size, only, aside = 0) {
+    function classify(x, y, size, only, aside = 0, cap = 255) {
       let sum = 0, squares = 0;
       for (let i = 0; i < grid.length; i++) {
-        const value = sample(x + aside + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18);
+        const value = Math.min(cap, sample(x + aside + (i % 8 - 3.5) * size / 18, y + ((i >> 3) - 3.5) * size / 18));
         grid[i] = value;
         sum += value;
         squares += value * value;
@@ -170,24 +170,26 @@ function createMatcher() {
       // Letters are black, 0.49 of the disc at most when the stream washes them out. Wires that cross in a fence are 0.67.
       if (!only && button !== 'MENU') { const by = [...grid].sort((a, b) => a - b); if (by[3] > by[60] * 0.58) return; }
       // So little is asked of the menu button that a lamp or a railing can do. Its disc has no colour: 10 at most, a violet lamp 25.
-      if (button === 'MENU' && ring.filter(([dx, dy]) => tint(4 * (Math.round(y + dy * size * 0.39) * width + Math.round(x + dx * size * 0.39))) > 17).length >= 8) return;
+      // Nor has one in two shades, unlike the sign of a restaurant on the small map.
+      if ((button === 'MENU' || cap < 255) && ring.filter(([dx, dy]) => tint(4 * (Math.round(y + dy * size * 0.39) * width + Math.round(x + dx * size * 0.39))) > 17).length >= 8) return;
       add({ button, x, y, size, wide: size, score });
     }
 
+    /** 0 when there is no disc. How bright to take it at most: what is behind someone is drawn 187 instead of 250, and then all of it is as if behind them. */
     function isDisc(x, y, size, known) {
       let lo = 255, hi = 0, light = 0;
       for (const [dx, dy] of ring) {
         const value = gray(Math.round(x + dx * size * 0.39), Math.round(y + dy * size * 0.39));
         lo = Math.min(lo, value);
         hi = Math.max(hi, value);
-        if (lo < 43 || hi - lo > hi * 0.42) return false;
+        if (lo < 43 || hi - lo > hi * 0.42) return 0;
         if (known) continue;
         let out = gray(Math.round(x + dx * size * 0.56), Math.round(y + dy * size * 0.56));
         // Brighter than the button: the land of the map behind a grey one. Its thin outline is just inside of there.
         if (out > value) out = gray(Math.round(x + dx * size * 0.5), Math.round(y + dy * size * 0.5));
-        if (value - out <= 20 && ++light > 4) return false;
+        if (value - out <= 20 && ++light > 4) return 0;
       }
-      return true;
+      return hi > 200 && hi - lo > 45 ? lo : 255;
     }
 
     /** How well a drawing fits from (left, top): the best of `best` and the places around it, `step` apart, in some sizes. */
@@ -326,13 +328,16 @@ function createMatcher() {
         // They are 17 to 21 wide. The player on the small map is an arrow on a disc too, not unlike an A, but of 11.
         for (let size = 15; size <= 23 && left + size < width; size++) {
           const right = left + size - 2;
-          if (Math.abs(grey[at + size - 2] - light) > 30 || light - grey[at + size] < 24) continue;
+          const other = grey[at + size - 2];
+          if (Math.abs(other - light) > (Math.min(other, light) > 150 ? 75 : 30) || light - grey[at + size] < 24) continue;
           const x = (left + right) / 2;
           const margin = Math.ceil(size * 0.56);
-          if (x < margin || x >= width - margin || y < margin || y >= height - margin || !isDisc(x, y, size)) continue;
+          if (x < margin || x >= width - margin || y < margin || y >= height - margin) continue;
+          const cap = isDisc(x, y, size);
+          if (!cap) continue;
           for (const dy of [0, 0.5, -0.5]) {
-            classify(x, y + dy, size);
-            classify(x, y + dy, size, 'L', -1);               // its letter can be left of the middle
+            classify(x, y + dy, size, undefined, 0, cap);
+            classify(x, y + dy, size, 'L', -1, cap);               // its letter can be left of the middle
           }
         }
       }
