@@ -529,7 +529,7 @@ function createScan(parts, matcher) {
       const data = picture.area(740, 128, 250, 19), lit = [];
       for (let i = 0; i < 250 * 19; i++) if (data[4 * i + 1] > 190) lit.push(i % 250);
       const wide = Math.max(...lit) - Math.min(...lit) + 1;
-      about = { 188: 'drive', 64: 'drive', 76: 'fly' }[[188, 64, 76].find((w) => Math.abs(wide - w) < 2)];    // land and water, bicycle, aircraft
+      about = { 188: 'drive', 64: 'drive', 76: 'fly', 55: 'aim' }[[188, 64, 76, 55].find((w) => Math.abs(wide - w) < 2)];    // land and water, bicycle, aircraft, aiming
     }
     if (found.length) follow({ marks: [...corner, ...found.filter(({ times }) => times > 1)], about });
 

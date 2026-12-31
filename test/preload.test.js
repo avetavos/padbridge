@@ -517,6 +517,21 @@ test('flying with the mouse, the stick stays where the hand takes it, and is let
   assert.deepEqual(stick(), [0, 0], 'from the middle again');
 });
 
+test('the labels tell the keys for aiming while aiming, and on the page of controls about it', () => {
+  const p = page();
+  p.capture();
+  p.look();
+  assert.equal(p.prompts.labels.LEFT, '←', 'the radio');
+  p.input('mousedown', { button: 2 });
+  p.look();
+  assert.deepEqual([p.prompts.labels.LEFT, p.prompts.labels.UP, p.prompts.labels.DOWN], ['X', 'ล้อ↑', 'ล้อ↓']);
+  p.input('mouseup', { button: 2 });
+  p.look({ ui: 'menu', map: false });
+  const { aim, foot } = p.prompts.labels.game;
+  assert.deepEqual([aim.LEFT, aim.UP, aim.DOWN, aim.RT, aim.MENU], ['X', 'ล้อ↑', 'ล้อ↓', foot.RT, 'Esc']);
+  assert.equal(foot.LEFT, '←');
+});
+
 test('any key or click answers the page when it asks whether somebody is still there', () => {
   const p = page();
   const buttons = [];

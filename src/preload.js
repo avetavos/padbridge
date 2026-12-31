@@ -1451,7 +1451,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         const name = pictureOf(code);
         // To skip a scene is to hold A, and the game only says so once A is down: its label is the key that
         // does it in a scene. Other offers are on buttons that have a key of their own.
-        const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer : command;
+        const does = command.offer?.seen === 'cinema' && sight.bars ? command.offer
+          : from.includes('scope') && command.aim?.tap ? { hold: command.aim.tap } : command;     // another command while aiming
         if (command.offer?.seen === 'pull') long.RS_DOWN ??= name;
         // Pressing a button briefly can be another command than holding it, with a key of its own.
         for (const [[button, ...more], into] of [[does.hold ?? [], hold], [does.tap ?? [], tap]]) {
@@ -1500,7 +1501,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
     // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
-    if (open === 'menu' && !inStudio()) labels.game = Object.fromEntries(['foot', 'drive', 'fly'].map((place) => [place, { MENU: pictureOf('Escape'), ...labelsOf([place]) }]));
+    if (open === 'menu' && !inStudio()) labels.game = Object.fromEntries(Object.entries({ foot: ['foot'], aim: ['scope', 'foot'], drive: ['drive'], fly: ['fly'] })
+      .map(([about, from]) => [about, { MENU: pictureOf('Escape'), ...labelsOf(from) }]));
     updatePrompts(promptMode, labels);
   }
 

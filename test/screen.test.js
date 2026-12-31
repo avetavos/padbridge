@@ -721,7 +721,7 @@ test('a button on something in the world is found and followed, and forgotten wh
     }
     // The page with the controls always has View here. The heading over the controller says what they are for.
     target = { x: 664, y: 176, button: 'VIEW' };
-    for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [80, undefined]]) {
+    for (const [wide, about] of [[188, 'drive'], [67, undefined], [64, 'drive'], [76, 'fly'], [55, 'aim'], [80, undefined]]) {
       heading = wide;
       assert.equal(until(6).about, about, `a heading of ${wide}`);
     }
