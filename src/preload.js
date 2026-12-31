@@ -206,7 +206,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, stickAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, studioAt: -Infinity, bareAt: 0, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, stickAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, lockAt: -Infinity, studioAt: -Infinity, bareAt: 0, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -243,6 +243,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     words = seen.text ?? null;
     sight.bars = seen.bars ?? sight.bars;                         // null: too dark to tell
     if (seen.hits) { sight.hits = seen.hits; sight.hitsAt = now; }
+    if (seen.hits?.some(({ button, x, y }) => button === 'R' && Math.hypot(x - 642, y - 362) < 30)) sight.lockAt = now;
     if (seen.zoom) sight.zoomAt = now;
     if (seen.scroll) sight.scrollAt = now;
     if (seen.water) sight.waterAt = now;
@@ -290,7 +291,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       sight.mapAt = Math.max(sight.mapAt, now - 1500);
       if (now - sight.blank > 500) sure = sight.focus = false;                  // loading, or waking up somewhere else
     }
-    watchRing(seen.breakIn && !seen.card, now);
+    watchRing(seen.breakIn && (!seen.card || atLock(now)), now);
     if (showStats === 2) renderStats();
   }
 
@@ -389,7 +390,11 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const SCENES = { menu: 'MENU', map: 'MENU', scan: 'VEHICLE_SCAN', locked: 'VEHICLE_SCAN', wasted: 'WASTED', busted: 'BUSTED' };
   const wordsAt = (now) => (words && profile.mouse.hudOCR && now - words.sampled <= 850 ? words : null);
 
-  const looksForRing = () => active && !outside && !open && place === 'foot' && !measuring && !calibration && profile.mouse.autoBreakIn;
+  const looksForRing = () => active && !outside && !open && (place === 'foot' || atLock()) && !measuring && !calibration && profile.mouse.autoBreakIn;
+  /** A stick to pull back, for a bar in the door or the wires. Once it is down its arrow is gone, and the ring tells. */
+  const pulls = (now = performance.now()) => now - sight.pullAt < 500 || (ring.on && sight.pullAt > ring.from - 500);
+  /** In a car the ring is looked for when its stick is seen: some start with a cloned key, turned any way. */
+  const atLock = (now = performance.now()) => ring.on || pulls(now) || now - sight.lockAt < 500;
   /** The ring of a lock only changes what the mouse does. It presses nothing, and keys that are down stay down. */
   function setRing(on) {
     if (ring.on === on) return;
@@ -1490,7 +1495,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Keys to write over the pad's buttons that the game shows. */
   let labelled = '';
   /** What the labels follow: the layers of keys, and a scene, in which a key can be for something else. */
-  const labelsFor = () => layers().join() + (overList() ? ' list' : '') + (sight.bars ? ' scene' : '') + (onScreen('pull', performance.now()) ? ' pull' : '');
+  const labelsFor = () => layers().join() + (overList() ? ' list' : '') + (sight.bars ? ' scene' : '') + (pulls() ? ` pull ${ring.refused}` : '');
   function syncPrompts() {
     if (isTester) return;
     labelled = labelsFor();
@@ -1545,7 +1550,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const labels = labelsOf(layers());
     if (overList()) labels.B = [...tables.map].filter(([, { id }]) => id === 'CLOSE').map(([code]) => pictureOf(code))[0] ?? labels.B;
     // The help box beside it says to use the stick, which is this key as well.
-    if (labels.RS_DOWN && onScreen('pull', performance.now())) labels.R = labels.RS_DOWN;
+    if (labels.RS_DOWN && pulls()) {
+      if (profile.mouse.autoBreakIn && !ring.refused) labels.RS_DOWN = 'เมาส์↓';
+      labels.R = labels.RS_DOWN;
+    }
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
@@ -1911,7 +1919,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
-    const mode = !active ? '' : ring.on ? 'หมุนเมาส์หามุม' : assets.commands[outside ? 'xbox' : open ?? place].name;
+    const mode = !active ? '' : ring.on ? (pulls() ? 'ลากเมาส์ลงค้างไว้' : 'หมุนเมาส์หามุม') : assets.commands[outside ? 'xbox' : open ?? place].name;
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';

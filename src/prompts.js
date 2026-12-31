@@ -317,7 +317,7 @@ function createMatcher() {
     function greyed({ x, y, size, wide }) {
       // Only the middle of it, where what is behind does not show.
       for (let v = Math.round(y - size * 0.3); v <= y + size * 0.3; v++) {
-        for (let u = Math.round(x - wide * 0.3); u <= x + wide * 0.3; u++) if (gray(u, v) > 176) return false;
+        for (let u = Math.round(x - wide * 0.3); u <= x + wide * 0.3; u++) if (Math.max(gray(u, v), rgba[4 * (v * width + u)]) > 176) return false;     // or pink, in a lock
       }
       return true;
     }

@@ -126,7 +126,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
       route: map && !ui && game.route && now - hidden > 200,
-      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire, studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : game.glare != null && before.has('LB') ? { slot: game.glare, filled } : {}),
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire && !game.pulled, breakIn: !!(game.hotwire || game.lock), studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.lock ? [{ button: 'R', x: 642, y: 362 }] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : game.glare != null && before.has('LB') ? { slot: game.glare, filled } : {}),
     };
   }
 
@@ -155,7 +155,9 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
         const pause = world.api.watching();
         if (pictures.length && pictures[0][0] <= now - DELAY && pause !== null && now - looked >= pause) {
           looked = now;
-          world.api.saw({ ...pictures[0][1] });
+          const seen = { ...pictures[0][1] };
+          if (!world.api.looksFor().ring) delete seen.breakIn;         // it is not looked at then
+          world.api.saw(seen);
         }
       }
       each(now);

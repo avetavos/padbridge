@@ -644,8 +644,28 @@ test('in the Photo Studio W A S D and the mouse move the camera, also with its m
   game.wait(1500);
   assert.deepEqual(moves(), [true, true], 'nothing on the screen tells');
 });
+test('a lock is worked with the mouse alone, and the label says so: any way for a cloned key, down for a bar or the wires', async () => {
+  const drag = (world, x, y) => { for (let i = 0; i < 10; i++) { world.fire('pointerrawupdate', { movementX: x, movementY: y, timeStamp: world.now }); world.wait(8); } };
+  for (const [what, key, scene, name] of [['key', null, 'lock', 'เมาส์'], ['key, in the car', 'F1', 'lock', 'เมาส์'], ['bar', null, 'hotwire', 'เมาส์↓'], ['wires', 'F1', 'hotwire', 'เมาส์↓']]) {
+    const { world, game } = await play();
+    if (key) game.tap(key);
+    game[scene] = true;
+    game.wait(1000);
+    assert.equal(world.labels.R, name, what);
+    if (scene === 'hotwire') assert.equal(world.labels.RS_DOWN, name, what);
+    drag(world, 0, 30);
+    game.pulled = true;                       // without its arrow it looks like the other one
+    game.wait(2000);
+    assert.ok(game.axes[3] > 0.9, `${what}: it stays down with the mouse at rest`);
+    assert.equal(world.labels.R, name, `${what}: while it is down`);
+    game[scene] = false;
+    game.wait(1000);
+    assert.equal(Math.round(game.axes[3]), 0, `${what}: let go`);
+    assert.equal(world.labels.R, 'เมาส์', `${what}: after it`);
+  }
+});
 test('a stolen car starts with one key: S pulls the stick back while the game shows it, and brakes after', async () => {
-  const { world, game } = await play();
+  const { world, game } = await play({}, { autoBreakIn: false });
   game.tap('F1');
   assert.equal(world.labels.LY, 'ShiftCtrl', 'the arm of a tow truck');
   const mouse = world.labels.R;
@@ -657,7 +677,7 @@ test('a stolen car starts with one key: S pulls the stick back while the game sh
   assert.ok(game.axes[3] > 0.9, 'all the way down');
   assert.ok(!world.using().includes('LT'), 'and no brake');
   game.hotwire = false;
-  game.wait(1000);
+  game.wait(1200);
   assert.deepEqual([Math.round(game.axes[3]), world.using()], [0, []], 'the key still held neither tilts the camera nor backs off');
   world.up('KeyS');
   game.wait(1000);
@@ -668,7 +688,7 @@ test('a stolen car starts with one key: S pulls the stick back while the game sh
   world.up('KeyS');
 });
 test('a locked car opens with one key: S pulls the stick back while the game shows it, and walks back after', async () => {
-  const { world, game } = await play();
+  const { world, game } = await play({}, { autoBreakIn: false });
   const mouse = world.labels.R;
   game.hotwire = true;
   game.wait(1000);
@@ -678,7 +698,7 @@ test('a locked car opens with one key: S pulls the stick back while the game sho
   assert.ok(game.axes[3] > 0.9, 'all the way down');
   assert.equal(Math.round(game.axes[1]), 0, 'and no step back');
   game.hotwire = false;
-  game.wait(1000);
+  game.wait(1200);
   assert.deepEqual(game.axes.map(Math.round), [0, 0, 0, 0], 'held on, it neither tilts the camera nor walks');
   world.up('KeyS');
   game.wait(1000);
