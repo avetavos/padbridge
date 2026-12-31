@@ -376,7 +376,8 @@ const PARTS = [
  * are the pad's buttons that are pressed. It calls
  * `follow` with the pad's buttons that were on screen before, `marks`, as soon as it knows where they are
  * now. `about` is the kind of vehicle when the game shows its controls. Only when asked for: `ring` looks for
- * the ring of a lock, `everywhere` for new buttons in the whole picture instead of a quarter, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
+ * the ring of a lock, `everywhere` for new buttons in the whole picture instead of a quarter, `found` for those that
+ * another reader saw, which was given `sweep`: that one only goes through the picture, a quarter at a time, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
  * `shadow` a small copy of the whole picture as `shadowPixels`.
  */
 function createScan(parts, matcher) {
@@ -419,39 +420,175 @@ function createScan(parts, matcher) {
       },
     };
   }
+  /**
+   * A second time over the small picture: where no button can begin, alpha becomes 1 of 255. The same questions as in
+   * `matchPrompts()`, all points of all drawings, with a little room for rounding. Gives null until the driver is ready.
+   */
+  function byRules(gl, build, { points, fits, long, discs, shapes }) {
+    const many = shapes.length / 3, soon = gl.getExtension('KHR_parallel_shader_compile');
+    const rules = build(`#version 300 es
+      precision highp float; precision highp int;
+      uniform sampler2D small, points, discs, fits; uniform vec3 shapes[${many}]; out vec4 color;
+      ivec2 here;
+      float grey(int x, int y) { return floor(texelFetch(small, here + ivec2(x, y), 0).g * 255.0 + 0.5); }
+      bool edge(int y, float inside, bool washed) {
+        return abs(grey(1, y) - inside) < inside * 0.3 + 0.01
+          && min(grey(-1, y), grey(-2, y)) < inside * (washed ? 0.92 : inside < 130.0 && grey(-4, y) > inside ? 0.72 : 0.65) + 0.01;
+      }
+      float between(vec2 at) {
+        ivec2 i = ivec2(floor(at));
+        vec2 u = at - vec2(i);
+        return mix(mix(grey(i.x, i.y), grey(i.x + 1, i.y), u.x), mix(grey(i.x, i.y + 1), grey(i.x + 1, i.y + 1), u.x), u.y);
+      }
+      // The first look of closer().
+      bool near(int row, float n, float scale, float cap, float least) {
+        for (int k = 0; k < 9; k++) {
+          vec2 off = vec2(k % 3 - 1, k / 3 - 1);
+          float sum = 0.0, squares = 0.0, dots = 0.0;
+          for (int i = 0; i < int(n); i++) {
+            vec4 p = texelFetch(fits, ivec2(i, row), 0);
+            float v = min(cap, between(off + p.xy * scale)) - 128.0;
+            sum += v; squares += v * v; dots += v * p.z;
+          }
+          if (dots > least * sqrt(max(1.0, squares - sum * sum / n))) return true;
+        }
+        return false;
+      }
+      bool drawn(float light) {
+        bool pale = light < 130.0 && grey(-4, 0) > light;
+        for (int row = 0; row < ${many}; row++) {
+          vec3 one = shapes[row];
+          float wrong = 0.0;
+          bool like = true;
+          for (int i = 0; i < int(one.x); i++) {
+            vec4 p = texelFetch(points, ivec2(i, row), 0);
+            if (pale && one.z > 0.0 && p.z == 0.0) continue;
+            float low = p.z * light - 0.01, high = (pale && p.z == 0.0 ? 0.85 : p.w) * light + 0.01;
+            int x = int(p.x), y = int(p.y);
+            float v = grey(x, y); if (v >= low && v <= high) continue;
+            v = grey(x - 1, y); if (v >= low && v <= high) continue;
+            v = grey(x + 1, y); if (v >= low && v <= high) continue;
+            v = grey(x, y - 1); if (v >= low && v <= high) continue;
+            v = grey(x, y + 1); if (v >= low && v <= high) continue;
+            wrong += 1.0;
+            if (wrong > 2.01 + float(i) * one.y) { like = false; break; }
+          }
+          if (like && near(row, one.x, pale ? 1.0 : 1.06, pale && one.z == 0.0 ? light * 1.1 : 255.0, pale ? 0.48 : 0.58)) return true;
+        }
+        return false;
+      }
+      bool disc(float light) {
+        for (int size = 15; size <= 23; size++) {
+          float other = grey(size - 2, 0);
+          if (abs(other - light) > (min(other, light) > 150.0 ? 75.0 : 30.0) || light - grey(size, 0) < 24.0) continue;
+          float lo = 255.0, hi = 0.0, lights = 0.0;
+          bool like = true;
+          for (int i = 0; i < 16; i++) {
+            vec4 p = texelFetch(discs, ivec2(2 * i, size - 15), 0);
+            float value = grey(int(p.x), int(p.y));
+            lo = min(lo, value); hi = max(hi, value);
+            if (lo < 43.0 || hi - lo > hi * 0.42 + 0.01) { like = false; break; }
+            float beside = grey(int(p.z), int(p.w));
+            if (beside > value) { vec4 q = texelFetch(discs, ivec2(2 * i + 1, size - 15), 0); beside = grey(int(q.x), int(q.y)); }
+            if (value - beside <= 20.0) lights += 1.0;
+            if (lights > 4.0) { like = false; break; }
+          }
+          if (like) return true;
+        }
+        return false;
+      }
+      bool maybe() {
+        if (here.x < 4) return true;
+        vec3 c = floor(texelFetch(small, here, 0).rgb * 255.0 + 0.5);
+        float light = c.g, before = grey(-1, 0), inside = grey(1, 0);
+        bool washed = light - before < 25.0 && light - grey(-2, 0) < 25.0;
+        if (light < 50.0 || (washed && !(light < 130.0 && before < 0.92 * light + 0.01 && grey(-4, 0) > 1.6 * light - 0.01))) return false;
+        bool pink = c.g > 180.0 && c.r > c.b && c.b > c.g && c.r - c.g < 70.0;
+        if (abs(c.r - c.g) + abs(c.b - c.g) > 40.0 && !pink) return false;
+        if (disc(light)) return true;
+        return inside > light * 0.9 - 0.01 && edge(0, inside, washed) && edge(-1, inside, washed) && edge(1, inside, washed) && drawn(inside);
+      }
+      void main() { here = ivec2(gl_FragCoord.xy); color = vec4(texelFetch(small, here, 0).rgb, maybe() ? 1.0 : 1.0 / 255.0); }`);
+    const texture = (unit, ...picture) => {
+      const made = gl.createTexture();
+      gl.activeTexture(gl.TEXTURE0 + unit);
+      gl.bindTexture(gl.TEXTURE_2D, made);
+      gl.texImage2D(gl.TEXTURE_2D, 0, ...picture);
+      for (const name of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, name, gl.NEAREST);
+      return made;
+    };
+    const small = texture(1, gl.RGBA8, 1280, 1232, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    texture(2, gl.RGBA32F, long, many, 0, gl.RGBA, gl.FLOAT, points);
+    texture(3, gl.RGBA32F, 32, 9, 0, gl.RGBA, gl.FLOAT, discs);
+    texture(4, gl.RGBA32F, long, many, 0, gl.RGBA, gl.FLOAT, fits);
+    gl.activeTexture(gl.TEXTURE0);
+    const buffer = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, small, 0);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    let ready = false;
+    return () => {
+      if (!ready) {
+        // Asking for more than whether it is done would wait for it, which can be seconds the first time.
+        if (soon && !gl.getProgramParameter(rules, soon.COMPLETION_STATUS_KHR)) return null;
+        if (!gl.getProgramParameter(rules, gl.LINK_STATUS)) return null;
+        gl.useProgram(rules);
+        ['small', 'points', 'discs', 'fits'].forEach((name, i) => gl.uniform1i(gl.getUniformLocation(rules, name), i + 1));
+        gl.uniform3fv(gl.getUniformLocation(rules, 'shapes'), shapes);
+        gl.uniform4f(gl.getUniformLocation(rules, 'part'), 0, 0, 1, 1);
+        ready = true;
+        return null;
+      }
+      gl.bindFramebuffer(gl.FRAMEBUFFER, buffer);
+      return (width, height) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.useProgram(rules);
+        gl.viewport(0, 0, width, height);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+      };
+    };
+  }
   /** The graphics card makes the picture small before it is fetched, all at once: that takes a third of the time. */
-  function byCard() {
+  function byCard(sieve) {
     const gl = typeof OffscreenCanvas === 'function' && new OffscreenCanvas(1280, 1232).getContext('webgl2', { antialias: false, depth: false });
     if (!gl) return null;
-    const program = gl.createProgram();
-    for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
-      uniform vec4 part; out vec2 at;
-      void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = part.xy + p * part.zw; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }`],
+    const build = (fragment) => {
+      const made = gl.createProgram();
+      for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
+        uniform vec4 part; out vec2 at;
+        void main() { vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1); at = part.xy + p * part.zw; gl_Position = vec4(p * 2.0 - 1.0, 0, 1); }`], [gl.FRAGMENT_SHADER, fragment]]) {
+        const shader = gl.createShader(type);
+        gl.shaderSource(shader, source);
+        gl.compileShader(shader);
+        gl.attachShader(made, shader);
+      }
+      gl.linkProgram(made);
+      return made;
+    };
     // The average of what goes into a pixel, or just what is in the middle of it. Less than half as small takes one
     // sample, as a canvas does: the average of more is too soft for the letters of RB in a 720p stream.
-    [gl.FRAGMENT_SHADER, `#version 300 es
+    const program = build(`#version 300 es
       precision highp float;
       uniform sampler2D picture; uniform vec2 pixel; uniform ivec2 steps; in vec2 at; out vec4 color;
       void main() {
         if (steps.x == 0) { color = texelFetch(picture, ivec2(at * vec2(textureSize(picture, 0))), 0); return; }
         for (int j = 0; j < steps.y; j++) for (int i = 0; i < steps.x; i++) color += texture(picture, at + ((vec2(i, j) + 0.5) / vec2(steps) - 0.5) * pixel);
         color /= float(steps.x * steps.y);
-      }`]]) {
-      const shader = gl.createShader(type);
-      gl.shaderSource(shader, source);
-      gl.compileShader(shader);
-      gl.attachShader(program, shader);
-    }
-    gl.linkProgram(program);
+      }`);
     if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
     gl.useProgram(program);
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
     const [part, pixel, steps] = ['part', 'pixel', 'steps'].map((name) => gl.getUniformLocation(program, name));
+    // Only where it was measured to be faster: an Intel chip takes longer over the questions than JavaScript does.
+    const name = gl.getExtension('WEBGL_debug_renderer_info');
+    const sift = sieve && name && /NVIDIA|Apple/.test(gl.getParameter(name.UNMASKED_RENDERER_WEBGL)) && byRules(gl, build, sieve);
     const sheet = new Uint8Array(1280 * 1232 * 4);
     const everything = [{ from: [0, 0, 1920, 1080], to: [0, 0, 1280, 720] }, ...parts.map(({ to: [x, y, w, h], ...more }) => ({ ...more, to: [x, y + 720, w, h] }))];
     let u, v;
-    const read = (width, height, list, out = new Uint8Array(width * height * 4)) => {
+    const read = (width, height, list, out = new Uint8Array(width * height * 4), rules = false) => {
+      const finish = rules && sift && sift();
+      gl.useProgram(program);
       gl.clear(gl.COLOR_BUFFER_BIT);
       for (const { from: [x, y, w, h], to, exact } of list) {
         gl.viewport(...to);
@@ -460,6 +597,7 @@ function createScan(parts, matcher) {
         gl.uniform2i(steps, exact ? 0 : Math.max(1, Math.floor((w * u) / to[2] + 0.01)), Math.max(1, Math.floor((h * v) / to[3] + 0.01)));
         gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
+      if (finish) finish(width, height);
       gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, out);
       return out;
     };
@@ -471,22 +609,22 @@ function createScan(parts, matcher) {
     return {
       read, area, parts: () => area(0, 720, 640, 512),
       // With `only`, [x, y, w, h] in a 720p picture, just that part: waiting for all of it takes most of the time.
-      take(video, width, height, only) {
+      take(video, width, height, only, rules = false) {
         u = width / 1920; v = height / 1080;
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
         if (!only) read(1280, 1232, everything, sheet);
         else {
           const [x, y, w, h] = only;
-          const part = read(w, h, [{ from: [x * 1.5, y * 1.5, w * 1.5, h * 1.5], to: [0, 0, w, h] }]);
+          const part = read(w, h, [{ from: [x * 1.5, y * 1.5, w * 1.5, h * 1.5], to: [0, 0, w, h] }], undefined, rules);
           for (let row = 0; row < h; row++) sheet.set(part.subarray(4 * row * w, 4 * (row + 1) * w), 4 * ((y + row) * 1280 + x));
         }
         return !gl.isContextLost() && !gl.getError();           // the driver can restart, and take it all with it
       },
     };
   }
-  let picture = byCard() ?? byCanvas();
-  const grey = new Uint8Array(640 * 512);
   const matchPrompts = matcher();
+  let picture = byCard(matchPrompts.sieve) ?? byCanvas();
+  const grey = new Uint8Array(640 * 512);
   let wheel, corner = [], marks = [], band = 0, lately = [], ids = 0;
   /** Where a part `2 * reach` wide begins, with `at` in the middle if there is room. */
   const around = (at, size, reach) => 2 * Math.round(Math.min(size - 2 * reach, Math.max(0, at - reach)) / 2);
@@ -500,30 +638,34 @@ function createScan(parts, matcher) {
   const toGrey = (data, out) => { for (let i = 0; i < out.length; i++) out[i] = 0.3 * data[i * 4] + 0.59 * data[i * 4 + 1] + 0.11 * data[i * 4 + 2]; };
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
-  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow, only, at = {} }, follow) => {
+  return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow, only, sweep, found: elsewhere, at = {} }, follow) => {
     let part;
+    const next = () => { band = (band + 180) % 720; return [0, band, 1280, Math.min(212, 720 - band)]; };
+    if (sweep) part = next();
     if (only) {
       const xs = only.map(({ x }) => around(x, 1280, 72)), ys = only.map(({ y }) => around(y, 720, 72));
       const [x, y] = [Math.min(...xs), Math.min(...ys)];
       part = [x, y, Math.max(...xs) + 144 - x, Math.max(...ys) + 144 - y];
     }
-    if (!picture.take(video, width, height, part)) (picture = byCanvas()).take(video, width, height);
+    if (!picture.take(video, width, height, part, sweep)) (picture = byCanvas()).take(video, width, height);
 
     /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
     const search = (x, y, w, h, known = []) => {
       return matchPrompts(picture.area(x, y, w, h), w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y, pressed: mark.down || down.includes(mark.button) })))
         .map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
     };
-    // Some move with what they belong to, and their labels have to keep up. So they come before everything
-    // else: close to where they were, then further around.
-    const found = (only ?? marks.map((mark) => ({ ...mark, ...at[mark.id] }))).map((mark) => {
+    if (sweep) return { hits: search(...part) };
+    /** Where one is now: close to where it was, then further around. */
+    const again = (mark) => {
       for (const reach of [24, 72]) {
         const [hit] = search(around(mark.x, 1280, reach), around(mark.y, 720, reach), 2 * reach, 2 * reach, [mark])
           .filter(({ button }) => button === mark.button).sort((a, b) => apart(a, mark) - apart(b, mark));
         if (hit) return { ...steady(hit, mark), id: mark.id, times: mark.times + 1, missed: 0 };
       }
       return { ...mark, missed: mark.missed + 1 };            // one picture can be too blurred to read
-    }).filter(({ missed }) => missed < 3);
+    };
+    // Some move with what they belong to, and their labels have to keep up. So they come before everything else.
+    const found = (only ?? marks.map((mark) => ({ ...mark, ...at[mark.id] }))).map(again).filter(({ missed }) => missed < 3);
     if (only) return { marks: found.filter(({ missed }) => !missed) };
     // The page with the controls has View here, and over the controller what they are for: the width tells.
     let about;
@@ -609,11 +751,20 @@ function createScan(parts, matcher) {
       }
       // New ones can be anywhere but on the small map: look in one part of the picture after another, or in all if there is time.
       const onMap = ({ x, y }) => seen.map && Math.abs(1.5 * x - seen.at.x - seen.at.w / 2) < seen.at.w / 2 && Math.abs(1.5 * y - 600 - seen.at.y - seen.at.h / 2) < seen.at.h / 2;
-      for (let left = everywhere ? 4 : 1; left--;) {
-        band = (band + 180) % 720;
-        for (const hit of search(0, band, 1280, Math.min(212, 720 - band))) {
-          if (fresh(hit, seen.marks) && fresh(hit, marks) && !onMap(hit)) marks.push({ ...hit, id: ids += 1, times: 1, missed: 0 });
-        }
+      const unknown = (hit) => fresh(hit, seen.marks) && fresh(hit, marks) && !onMap(hit);
+      for (let left = elsewhere ? 0 : everywhere ? 4 : 1; left--;) {
+        for (const hit of search(...next())) if (unknown(hit)) marks.push({ ...hit, id: ids += 1, times: 1, missed: 0 });
+      }
+      // The other reader saw these a moment ago. Here as well makes twice.
+      for (const hit of elsewhere ?? []) {
+        const mark = unknown(hit) && again({ ...hit, id: ids += 1, times: 1, missed: 0 });
+        if (!mark || mark.missed || !unknown(mark)) continue;
+        // It can be one that moved too fast to be followed: 25 px in each of the three pictures it may be missed in, at 720p.
+        const other = (old) => !(old.missed && old.button === mark.button && apart(old, mark) < 150);
+        marks = marks.filter(other);
+        seen.marks = seen.marks.filter(other);
+        marks.push(mark);
+        seen.marks.push(mark);
       }
       // A car without its key: the stick to pull back, in the middle of the screen.
       if (seen.marks.some(({ button, x, y }) => button === 'RS_DOWN' && Math.hypot(x - 642, y - 362) < 30)) seen.pull = true;
@@ -671,7 +822,7 @@ function createReader(matcher) {
   }
   let worker, fallback, retried = false;
   return async (video, job, follow) => {
-    if (fallback) return job.only ? undefined : fallback(video, job, follow);        // here, that would hold up the whole picture
+    if (fallback) return job.only || job.sweep ? undefined : fallback(video, job, follow);        // here, that would hold up the whole picture
     let timer, frame, timedOut = false;
     try {
       const starting = !worker;
@@ -745,13 +896,14 @@ function createShadowSampler(pad, report) {
  */
 function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
   const { createMatcher, createLabels } = globalThis.padPrompts;
-  const read = createReader(createMatcher), chase = typeof Worker === 'function' && createReader(createMatcher);
+  const read = createReader(createMatcher), [chase, sweep] = [1, 2].map(() => typeof Worker === 'function' && createReader(createMatcher));
   const label = createLabels(keys);
   let known = { x: 33, y: 284, w: 300, h: 167 };                // where the small map is by default
   let mode = null, labels = null;
   let video = null, busy = false, last = -Infinity, loose = false;
   // The marks on the screen. Where those that belong to something in the world were last, by their id, and when.
   let marks = [], about, places = {}, chasing = false;
+  let sweeping = false, swept = -Infinity, found = [];          // buttons that may be new, for the next whole picture
   const shadow = reportShadow && createShadowSampler(pad, reportShadow);
   let source = {}, stream = 0;                                 // counts up when the picture comes from elsewhere
   let words = null, reading = false, nextRead = 0;
@@ -793,6 +945,17 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     } catch { /* the whole picture has them as well */ } finally { chasing = false; }
   }
 
+  /** Going through the picture for new buttons takes as long as all the rest. So that is done next to it, without an end. */
+  async function lookAround() {
+    if (!sweep || sweeping || mode !== 'auto' || document.hidden || pad.watching() === null) return;
+    sweeping = true;
+    const from = video, { videoWidth: width, videoHeight: height } = from;
+    try {
+      const seen = await sweep(from, { width, height, sweep: true }, () => {});
+      if (seen && from === video && from.videoWidth === width) { swept = performance.now(); found.push(...seen.hits); }
+    } catch { /* then the whole picture is gone through as well */ } finally { sweeping = false; }
+  }
+
   async function look() {
     let wait = pad.watching();
     if (wait && loose) wait = 0;            // a label has to keep up with what it is on
@@ -810,7 +973,7 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
       const also = pad.looksFor();
       const ocr = also.words && !reading && now >= nextRead ? recognition?.layout : undefined;
       const sample = srcObject?.active && srcObject.getVideoTracks().length ? shadow?.prepare(now, same) : undefined;
-      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: wait > 0, ring: also.ring, ocr, shadow: !!sample, at: places }, follow);
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: wait > 0, found: now - swept < 500 ? found.splice(0) : undefined, ring: also.ring, ocr, shadow: !!sample, at: places }, follow);
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
       follow(seen);
@@ -833,6 +996,7 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
     of.requestVideoFrameCallback(() => { if (of === video) frame(); });
     look();
     keepUp();
+    lookAround();
   }
   setInterval(() => {
     const next = playingVideo() ?? null;

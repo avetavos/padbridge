@@ -110,10 +110,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
     return [opener?.command.opens, open, lifting(now) ? 'workout' : (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
   }
+  /** A list that lies over the map. */
+  const overList = () => open === 'menu' && sight.overMap;
   function commandFor(code) {
-    // With a list over the map, the key that closes the map still does.
-    for (const layer of open === 'menu' && sight.overMap ? [...layers(), 'map'] : layers()) {
+    for (const layer of overList() ? [...layers(), 'map'] : layers()) {
       const command = tables[layer].get(code);
+      // With a list over the map, the key that closes the map closes the list, and the map when pressed again. The
+      // map takes 0.6 s to be seen after that, and B would then lead from it to the pause menu.
+      if (command?.id === 'CLOSE' && layer === 'map' && overList() && performance.now() - used.close > 1000) return { ...command, hold: ['B'] };
+      // The buttons that change the weapon or the station would move through the phone.
+      if (command && open === 'phone' && layer === place && code.startsWith('Wheel')) return undefined;
       // Weights go up with the keys of 'workout' alone: the buttons of the mouse stay out of it.
       if (command && layer === 'foot' && lifting() && command.hold?.some((button) => button === 'LT' || button === 'RT')) return undefined;
       if (command) return command;
@@ -1066,9 +1072,19 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     updateCapture();
   }
+  /** Without a mouse to give back there is no event either. */
+  function stopCapture() {
+    wantLock = false;
+    document.exitPointerLock();
+    updateCapture();
+  }
   let pageButton = null;
   function updateCapture() {
-    if (!document.pointerLockElement) wantLock = false;
+    if (!document.pointerLockElement && wantLock) {
+      // The browser gives the mouse back on Escape when the system did not hand us the key. Only F8 is to stop.
+      if (active && !isTester && document.hasFocus()) { escape(true); reportCapture('again'); return; }
+      wantLock = false;
+    }
     if (active === wantLock) return;
     active = wantLock;
     rawMouse = false;
@@ -1093,10 +1109,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   window.addEventListener('blur', () => { region = null; releaseAll(); });
   // Escape means "pause" or "back" in the game. The main process catches the key for us,
   // because the browser would otherwise use it to release the mouse.
-  onEscape(() => {
-    if (!active) return;
-    if (calibration || measuring) { stopCalibration(); return; }
+  // `late`: it came by way of the browser, which can tell of one press twice.
+  let escaped = -Infinity;
+  function escape(late) {
     const now = performance.now();
+    if (!active || (late && now - escaped < 150)) return;
+    escaped = now;
+    if (calibration || measuring) { stopCalibration(); return; }
     // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
     const leaves = open && !outside && exit?.ring;
     const wait = open ? startClosing(now, 'B') : 0;
@@ -1106,7 +1125,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!open) used.phone = -Infinity;
     cached = null;
     showPresses('Escape');
-  });
+  }
+  onEscape(() => escape());
 
   // ── Input ──
   // Capture phase on window: we see events before the page and hide them from it.
@@ -1279,13 +1299,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (action === 'TOGGLE' && (active || !isTyping(e.target))) {
       swallow(e);
       if (e.repeat) return;
-      if (active) { report(e.code); document.exitPointerLock(); } else startCapture();
+      if (active) { report(e.code); stopCapture(); } else startCapture();
       return;
     }
     // The button for the key map names its key, and is only there while the mouse is free.
     if (action === 'OVERLAY' && !active && !isTester && !isTyping(e.target)) { swallow(e); if (!e.repeat) toggleOverlay(); return; }
-    // Release explicitly: Electron does not always do it for Escape as Chrome does.
-    if (active && e.code === 'Escape') { swallow(e); document.exitPointerLock(); return; }
+    if (active && e.code === 'Escape') { swallow(e); if (isTester) stopCapture(); else if (!e.repeat) escape(true); return; }
     const caps = e.code === 'CapsLock' ? CAPS_TAP_MS : 0;
     // The tester lights up keys even before capture starts, without blocking the page.
     if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) press(e.code, caps);
@@ -1353,7 +1372,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (stillHere()) return;
     const action = shortcuts.get(code);
     if (calibration || measuring) return;
-    if (action === 'TOGGLE') { document.exitPointerLock(); return; }
+    if (action === 'TOGGLE') { stopCapture(); return; }
     if (action) runAppAction(action);
     else {
       down.set(code, performance.now());
@@ -1438,7 +1457,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Keys to write over the pad's buttons that the game shows. */
   let labelled = '';
   /** What the labels follow: the layers of keys, and a scene, in which a key can be for something else. */
-  const labelsFor = () => layers().join() + (sight.bars ? ' scene' : '') + (onScreen('pull', performance.now()) ? ' pull' : '');
+  const labelsFor = () => layers().join() + (overList() ? ' list' : '') + (sight.bars ? ' scene' : '') + (onScreen('pull', performance.now()) ? ' pull' : '');
   function syncPrompts() {
     if (isTester) return;
     labelled = labelsFor();
@@ -1491,13 +1510,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return labels;
     };
     const labels = labelsOf(layers());
+    if (overList()) labels.B = [...tables.map].filter(([, { id }]) => id === 'CLOSE').map(([code]) => pictureOf(code))[0] ?? labels.B;
     // The help box beside it says to use the stick, which is this key as well.
     if (labels.RS_DOWN && onScreen('pull', performance.now())) labels.R = labels.RS_DOWN;
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.
     const { UP, DOWN } = open && open !== 'phone' ? labels : labelsOf(['scope']);
     if (UP && DOWN) labels.UD = UP === 'ล้อ↑' && DOWN === 'ล้อ↓' ? 'ล้อ↕' : UP + DOWN;
     if (labels.LEFT && labels.RIGHT) labels.LR = labels.LEFT + labels.RIGHT;
-    // The messages scroll with the arrows and the wheel as well as with the right stick.
+    // The messages scroll with the arrows as well as with the right stick.
     if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
     // In a menu it is only the wheel; see press().
     if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
@@ -1711,7 +1731,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         // Not when the player went back to the list of consoles.
         if (!document.querySelector('video') && !/\/remoteplay\/./.test(location.pathname)) return;
         lost = true;
-        if (wantLock) document.exitPointerLock();                 // F5 is a key of the game until then
+        if (wantLock) stopCapture();                 // F5 is a key of the game until then
         renderHud();
       }, LOST_MS);
     }
@@ -2171,7 +2191,7 @@ if (isSettings || isXbox) {
       (callback) => { ipcRenderer.on('profile:changed', (_e, profile) => callback(profile)); },
       isSettings,
       (result) => { ipcRenderer.send('calibration:save', result); },
-      (on) => { ipcRenderer.send('input:captured', !!on); },
+      (on) => { ipcRenderer.send('input:captured', on === 'again' ? on : !!on); },
       (callback) => { ipcRenderer.on('escape:pressed', () => callback()); },
       assets,
       () => { calibrate(); },

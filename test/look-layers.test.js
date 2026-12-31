@@ -55,12 +55,12 @@ for (const lowLatency of [false, true]) {
     const w = await makeWorld({ ...settings, lowLatency });
     for (const code of ['F1', 'F2']) {
       w.tap(code);
-      w.down('KeyT');
+      w.down('KeyJ');
       move(w, 7);
       assert.equal(w.pad().axes[2], 0);
       move(w, 2);
       assert.equal(w.pad().axes[2], 1);
-      w.up('KeyT');
+      w.up('KeyJ');
       w.tap('F3');
       move(w, 39);
       assert.deepEqual(w.using(), []);

@@ -396,6 +396,32 @@ test('menus get menu keys the moment they show, and the game its own when they a
   game.wait(800);
   assert.equal(game.screen, 'pause');
 });
+test('Escape is the menu of the game however it arrives, and only F8 stops', async () => {
+  const lost = ({ document, fire }) => { document.pointerLockElement = null; fire('pointerlockchange'); };
+  const key = ({ fire }) => fire('keydown', { code: 'Escape' });
+  for (const [how, arrives] of [['the browser took the mouse away', lost], ['as a key', key], ['both', (w) => { lost(w); key(w); }], ['the other way round', (w) => { key(w); lost(w); }]]) {
+    const { world, game } = await play();
+    arrives(world);
+    game.wait(1000);
+    assert.equal(game.screen, 'pause', how);
+    assert.deepEqual(game.done, ['pause'], `${how}: once`);
+    game.tap('KeyS');
+    game.wait(300);
+    assert.equal(game.done.at(-1), 'DOWN', `${how}: the keys still work`);
+    assert.equal(world.reported.at(-1), world.document.pointerLockElement ? true : 'again', `${how}: the mouse comes back`);
+  }
+  const { world, game } = await play();
+  game.tap('F8');
+  world.down('KeyW');
+  assert.equal(world.pad()?.buttons.some(({ pressed }) => pressed) ?? false, false, 'F8 stops');
+});
+test('losing the mouse with the window in the background is no Escape', async () => {
+  const { world, game } = await play();
+  world.document.focused = false;
+  world.document.exitPointerLock();
+  game.wait(1000);
+  assert.equal(game.screen, null);
+});
 test('M closes the map right into the game and Escape goes back to the menu, but a stray click does nothing', async () => {
   const { world, game } = await play();
   game.tap('KeyM');
@@ -409,12 +435,19 @@ test('M closes the map right into the game and Escape goes back to the menu, but
   game.wait(500);
   assert.equal(game.screen, 'pause');
   world.escape();
-  for (const list of [false, true]) {
+  for (const gap of [0, 300, 700, 1500]) {
     game.wait(1000);
     game.tap('KeyM');
     game.wait(2500);
-    if (list) { game.go('list', 200); game.wait(600); }
-    assert.equal(game.screen, list ? 'list' : 'map');
+    if (gap) {
+      game.go('list', 200);
+      game.wait(600);
+      assert.equal(game.screen, 'list');
+      assert.equal(world.labels.B, 'M', 'on the CLOSE MENU of the game');
+      game.tap('KeyM');
+      game.wait(gap);
+    }
+    assert.equal(game.screen, 'map', `the list first, ${gap} ms`);
     game.tap('KeyM');
     game.wait(300);
     assert.equal(game.screen, null);
@@ -642,6 +675,22 @@ test('a locked car opens with one key: S pulls the stick back while the game sho
   game.wait(100);
   assert.ok(game.axes[1] > 0.9, 'walks back');
   world.up('KeyS');
+});
+test('the phone goes by the arrows alone: the wheel does nothing there, not even change the weapon or the station', async () => {
+  for (const key of [null, 'F1', 'F2']) {
+    const { world, game } = await play();
+    if (key) world.tap(key);
+    game.tap('KeyT');
+    game.wait(2000);
+    assert.equal(game.screen, 'phone');
+    game.done.length = 0;
+    for (const deltaY of [100, -100]) { world.fire('wheel', { deltaY }); game.wait(1500); }
+    assert.deepEqual(game.done, [], key ?? 'on foot');
+    game.tap('ArrowDown');
+    game.tap('ArrowUp');
+    game.wait(300);
+    assert.deepEqual(game.done, ['DOWN', 'UP']);
+  }
 });
 test('the wheel stops soon after the last notch, and turns back at once', async () => {
   const { world, game } = await play();
@@ -891,7 +940,7 @@ test('M opens the map, however long the pause menu takes, and W moves it', async
 });
 test('the phone leaves the player walking', async () => {
   const { world, game } = await play();
-  game.tap('Mouse1');
+  game.tap('KeyT');
   game.wait(1800);
   assert.equal(game.screen, 'phone');
   assert.deepEqual([world.labels.first, world.labels.A, world.labels.B], [undefined, '↵', '⌫'], 'on every page the same key, whatever is first there');
@@ -904,14 +953,14 @@ test('the phone leaves the player walking', async () => {
   assert.equal(game.done.at(-1), 'UP', 'the arrows now work the phone');
   world.escape();
   game.wait(400);
-  game.tap('Mouse1');
+  game.tap('KeyT');
   game.wait(200);
   assert.deepEqual(game.done.slice(-2), ['back', 'phone']);
 });
 test('what opens right after the phone was put away is not the phone', async () => {
   for (const [what, open] of [['Escape', (g) => g.world.escape()], ['a shop', (g) => { g.game.tap('KeyF'); g.game.go('shop', 300); }]]) {
     const g = await play(), { world, game } = g;
-    game.tap('Mouse1');
+    game.tap('KeyT');
     game.wait(1800);
     world.escape();
     game.wait(1200);
@@ -1050,23 +1099,23 @@ test('steering can go to full lock at once instead, and ] changes that while dri
 });
 test('holding T keeps the right stick where the mouse pushed it', async () => {
   const world = await makeWorld();
-  world.down('KeyT');
+  world.down('KeyJ');
   world.pad();
   world.fire('pointerrawupdate', { movementX: 0, movementY: 400 });
   world.wait(500);
   assert.deepEqual(world.pad().axes.slice(2).map(Math.round), [0, 1]);
-  world.up('KeyT');
+  world.up('KeyJ');
   world.wait(200);
   assert.equal(Math.hypot(...world.pad().axes.slice(2)), 0);
 });
 test('the arrows turn a held stick on foot too', async () => {
   const world = await makeWorld();
-  world.down('KeyT');
+  world.down('KeyJ');
   for (const [key, side] of [['ArrowRight', 1], ['ArrowLeft', -1]]) {
     for (let i = 0; i < 2; i++) { world.down(key); world.wait(400); world.up(key); }       // from the top, then back past it
     assert.ok(world.pad().axes[2] * side > (side > 0 ? 0.8 : -0.1), `${key} ${world.pad().axes}`);
   }
-  world.up('KeyT');
+  world.up('KeyJ');
   world.down('ArrowRight');
   assert.deepEqual(world.using(), ['RIGHT'], 'and are the D-pad again');
 });
@@ -1109,7 +1158,7 @@ test('while the stick key is held the triggers are pressed a little at a time, e
   world.wait(100);
   assert.equal(rt(), 0);
 
-  world.down('KeyT');
+  world.down('KeyJ');
   world.fire('mousedown', { button: 0 });
   world.wait(500);
   const half = rt();
@@ -1120,7 +1169,7 @@ test('while the stick key is held the triggers are pressed a little at a time, e
   assert.ok(less > 0.2 && less < half, `eases off, not to nothing: ${less}`);
   world.fire('mousedown', { button: 0 });
   world.wait(100);
-  world.up('KeyT');
+  world.up('KeyJ');
   assert.ok(rt() < 0.5, 'letting go of the stick key does not press the trigger to the end');
   world.fire('mouseup', { button: 0 });
   world.wait(100);
