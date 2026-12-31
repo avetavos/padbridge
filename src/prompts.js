@@ -123,7 +123,7 @@ function createMatcher() {
       button, n, across: reach('x'), along: reach('y'), xs: Int16Array.from(points, (p) => p.x), ys: Int16Array.from(points, (p) => p.y),
       least: Float32Array.from(points, ({ want }) => 0.72 * want / base), most: Float32Array.from(points, ({ want }) => (want ? 1.35 * want : 0.45 * Math.max(base, 0.6)) / base),
       up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
-      arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
+      arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), lit: points.filter(({ want }) => want === 1), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
     };
   });
 
@@ -225,7 +225,7 @@ function createMatcher() {
      */
     function shape(left, top, light) {
       for (const drawing of shapes) {
-        const { button, n, across, along, xs, ys, least, most, up, arrow, x, y, size, wide } = drawing;
+        const { button, n, across, along, xs, ys, least, most, up, arrow, lit, x, y, size, wide } = drawing;
         if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
         const at = top * width + left;
         // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
@@ -264,8 +264,9 @@ function createMatcher() {
         // the outline then comes to 0.995, and things that are not an arrow to 0.973.
         const inner = pale && arrow && score > 0.6 ? filling(drawing, left + dx, top + dy, scale) : 0;
         if (score < (inner > 0.985 ? 0.6 : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
-        // The four arrows are grey all over, 15 on average at most in the stream. A white dot between the houses of the map: 33.
-        if (arrow && [0, 5, -5, 5 * width, -5 * width].reduce((sum, by) => sum + tint(middle + 4 * by), 0) > 5 * 25) continue;
+        // The lit arm is white: 7 more blue than red at most in the stream. The dot of a place on the map: 26.
+        const blue = ({ x: px, y: py }) => { const k = 4 * (Math.round(top + dy + py * scale) * width + Math.round(left + dx + px * scale)); return rgba[k + 2] - rgba[k]; };
+        if (arrow && lit.reduce((sum, point) => sum + blue(point), 0) > 16 * lit.length) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }

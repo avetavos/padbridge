@@ -211,19 +211,21 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
-test('a white dot between the houses of the map is not an arrow: only buttons are grey', () => {
+test('a white dot between the houses of the map is not an arrow: buttons have no colour', () => {
   const W = 100, H = 60;
-  const picture = (house, path) => {
+  const picture = (dot, house, path) => {
     const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
     const put = (x, y, colour) => rgba.set(colour, 4 * (y * W + x));
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const u = Math.abs(x - 50), v = Math.abs(y - 30), inside = (r) => (u <= 2 + r && v <= 8 + r) || (v <= 2 + r && u <= 8 + r);
-      put(x, y, inside(0) ? (x < 48 ? [205, 215, 232] : u <= 2 && v <= 2 ? path : house) : inside(1) ? [5, 8, 12] : [40, 40, 40]);
+      put(x, y, inside(0) ? (x < 48 ? dot : u <= 2 && v <= 2 ? path : house) : inside(1) ? [5, 8, 12] : [40, 40, 40]);
     }
     return matchPrompts(rgba, W, H).map(({ button }) => button);
   };
-  assert.deepEqual(picture([78, 92, 133], [85, 92, 111]), []);
-  assert.deepEqual(picture([98, 100, 108], [98, 100, 114]), ['LEFT'], 'as the stream colours a real one');
+  const white = [205, 214, 231];
+  assert.deepEqual(picture(white, [78, 92, 133], [85, 92, 111]), []);
+  assert.deepEqual(picture(white, [109, 112, 131], [109, 112, 128]), [], 'on a street');
+  assert.deepEqual(picture([247, 250, 254], [98, 100, 108], [98, 100, 114]), ['LEFT'], 'as the stream colours a real one');
 });
 
 test('the bars before a window are not an arrow, which has sharper edges when it is that dark', () => {
