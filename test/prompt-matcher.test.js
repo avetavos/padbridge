@@ -238,6 +238,25 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
+test('the leg of a 4 in the money is not an arrow, whatever is behind it', () => {
+  // As the game writes it, in white with a dark outline. On a wall as grey as the arms that are not lit, the leg is like the one that is.
+  const four = (x, y) => y >= 0 && y < 14 && x >= 0 && x < 10 && !(x >= 4 && x < 5 && y < 6) && (y < 8.5 || x >= 5);
+  const W = 100, H = 60, found = [];
+  for (let behind = 40; behind <= 140; behind += 5) for (const part of [0, 0.25, 0.5, 0.75]) {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    const at = (u, v) => {
+      const on = (a, b) => four(a - 40, b - 20) || four(a - 51, b - 20);
+      return on(u, v) ? 250 : [-1, 0, 1].some((a) => [-1, 0, 1].some((b) => on(u + a, v + b))) ? 20 : behind;
+    };
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const light = [0.25, 0.75].flatMap((u) => [0.25, 0.75].map((v) => at(x + u + part, y + v + part))).reduce((a, b) => a + b) / 4;
+      rgba.fill(light, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    for (const { button } of matchPrompts(rgba, W, H)) found.push(`${button} on ${behind}, ${part}`);
+  }
+  assert.deepEqual(found, []);
+});
+
 test('a white dot between the houses of the map is not an arrow: buttons have no colour', () => {
   const W = 100, H = 60;
   const picture = (dot, house, path) => {

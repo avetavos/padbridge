@@ -277,9 +277,10 @@ function createMatcher() {
         // An arrow on something brighter, with its outline missing on some sides, fits to 0.65 at least. What is inside of
         // the outline then comes to 0.995, and things that are not an arrow to 0.973.
         // On bright land it is 0.98 at least, and in the m of a large "am" 0.87.
+        // The leg of a 4 in the money, on a wall as grey as the other arms, comes to 0.78 with 0.952 inside.
         // Of a grey stick on a road of the map it is 0.70 at least, and of things in the scene 0.51 at most.
         const inner = pale && (arrow || stick) && score > 0.6 ? filling(drawing, left + dx, top + dy, scale) : 0;
-        if (score < (inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.982 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? 0.74 : 0.77)) || tint(middle) > 40) continue;
+        if (score < (inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.982 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (arrow && inner < 0.965 ? 0.8 : 0.74) : 0.77)) || tint(middle) > 40) continue;
         // The lit arm is white: 7 more blue than red at most in the stream. The dot of a place on the map: 26.
         const blue = ({ x: px, y: py }) => { const k = 4 * (Math.round(top + dy + py * scale) * width + Math.round(left + dx + px * scale)); return rgba[k + 2] - rgba[k]; };
         if (arrow && lit.reduce((sum, point) => sum + blue(point), 0) > 16 * lit.length) continue;
