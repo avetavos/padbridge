@@ -6,7 +6,8 @@ const api = window.playstation;
 const video = document.querySelector('video');
 const note = document.querySelector('#note');
 const WAITING = 'กำลังรอภาพจาก PlayStation';
-const say = (text) => { note.textContent = text; };
+/** Words for the player. While something is on its way the background moves (style.css), so that the window never looks stuck. */
+const say = (text, waiting = false) => { note.textContent = text; document.body.classList.toggle('waiting', waiting); };
 
 let peer = null, again;
 function retry() {
@@ -23,7 +24,7 @@ async function connect() {
   mine.onconnectionstatechange = () => {
     if (mine !== peer) return;
     if (mine.connectionState === 'connected') say('');
-    if (['failed', 'disconnected', 'closed'].includes(mine.connectionState)) { say(WAITING); retry(); }
+    if (['failed', 'disconnected', 'closed'].includes(mine.connectionState)) { say(WAITING, true); retry(); }
   };
   await mine.setLocalDescription(await mine.createOffer());
   // The offer must carry the addresses: wait for them, but not for long.
@@ -57,13 +58,13 @@ setInterval(() => {
 
 const pick = document.querySelector('#pick'), list = document.querySelector('#consoles'), signin = document.querySelector('#signin');
 // The pictures there are, and the name of each on its card. Nothing says which model a console is: the player does.
-const MODELS = { disc: 'มีช่องใส่แผ่น', digital: 'Digital Edition', pro: 'Pro' };
+const MODELS = { disc: 'รุ่นใส่แผ่น', digital: 'รุ่นดิจิทัล', pro: 'PS5 Pro' };
 const element = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
 /** Plays on the console the player chose. */
 async function play(name) {
   pick.hidden = true;
   document.body.classList.remove('choosing');   // dark from here on, for the picture
-  say(WAITING);
+  say(`กำลังเชื่อมต่อ ${name} อาจใช้เวลาสักครู่`, true);
   const problem = await api.start(name);
   if (problem) say(problem); else connect();
 }
@@ -71,7 +72,7 @@ async function play(name) {
 /** The player signs in to PlayStation Network in a window of Sony's page. With `fresh`, as somebody else. */
 async function signIn(fresh) {
   pick.hidden = signin.hidden = true;
-  say('ลงชื่อเข้าใช้ PlayStation Network ในหน้าต่างที่เปิดขึ้น');
+  say('ลงชื่อเข้าใช้ PlayStation Network ในหน้าต่างที่เปิดขึ้นมา');
   if (await api.signIn(fresh)) { choose(); return; }
   say('ยังไม่ได้ลงชื่อเข้าใช้ PlayStation Network');
   signin.hidden = false;
@@ -80,11 +81,11 @@ async function signIn(fresh) {
 /** The consoles of the account to choose from. Signing in comes first when nobody is signed in. */
 async function choose() {
   pick.hidden = signin.hidden = true;
-  say('กำลังหาเครื่อง PlayStation ของบัญชีนี้');
+  say('กำลังค้นหาเครื่อง PlayStation ของบัญชีนี้');
   const { consoles, signedOut, problem } = await api.consoles();
   if (signedOut) { signIn(false); return; }
   if (!consoles) { say(problem); signin.hidden = false; return; }
-  say(consoles.length ? '' : 'บัญชีนี้ยังไม่มี PS5 ลงชื่อเข้าใช้ที่เครื่อง PS5 ด้วยบัญชีเดียวกันก่อน');
+  say(consoles.length ? '' : 'ไม่พบเครื่อง PS5 ในบัญชีนี้ ลงชื่อเข้าใช้บนเครื่อง PS5 ด้วยบัญชีเดียวกันก่อน แล้วค้นหาอีกครั้ง');
   list.replaceChildren(...consoles.map((one) => {
     // What is known of the console and what a click will do, in words the app made (consoleCard() in src/ps.js).
     const card = element('div', ''), button = element('button', '', 'play'), picture = element('img', ''), chip = element('button', '', 'model');
@@ -114,5 +115,6 @@ async function choose() {
 document.querySelector('#again').onclick = choose;
 document.querySelector('#other').onclick = () => signIn(true);
 signin.onclick = () => signIn(false);
-api.onStatus(say);
+// A step on the way keeps the wait; what the app says when it has given up ends it.
+api.onStatus((text, over) => say(text, !over));
 choose();

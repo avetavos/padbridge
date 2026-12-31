@@ -105,16 +105,16 @@ const streamArgs = ({ name, duid }, host) => (host ? ['--exit-app-on-stream-exit
 
 /** Why a console elsewhere could not be played on, for the player; the keys are the errors of our stream command. */
 const AWAY = {
-  start: 'ติดต่อเครื่องผ่าน PlayStation Network ไม่ได้ ตรวจว่าเครื่องเปิดหรือพักอยู่และต่ออินเทอร์เน็ต แล้วกด F5',
-  unreachable: 'อินเทอร์เน็ตของคอมพิวเตอร์กับของเครื่องต่อถึงกันโดยตรงไม่ได้ ลองเครือข่ายอื่นหรือเปิด UPnP ที่เราเตอร์ แล้วกด F5',
-  connect: 'ต่อเครื่องผ่านอินเทอร์เน็ตไม่สำเร็จ กด F5 เพื่อลองใหม่',
-  psn: 'ถาม PlayStation Network ไม่สำเร็จ ตรวจอินเทอร์เน็ต หรือกด F5 แล้วลงชื่อเข้าใช้ใหม่',
+  start: 'เครื่องไม่ตอบกลับผ่าน PlayStation Network ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วกด F5 เพื่อลองใหม่',
+  unreachable: 'เครือข่ายของคอมพิวเตอร์กับของเครื่อง PlayStation เชื่อมต่อกันโดยตรงไม่ได้ ลองเปลี่ยนเครือข่ายหรือเปิด UPnP ที่เราเตอร์ แล้วกด F5 เพื่อลองใหม่',
+  connect: 'เชื่อมต่อผ่านอินเทอร์เน็ตไม่สำเร็จ กด F5 เพื่อลองใหม่',
+  psn: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ต หรือกด F5 แล้วลงชื่อเข้าใช้ใหม่',
 };
 
 /** What a failed try through PSN says of the console, for its card. Any other failure says only that it failed. */
 const LOST = {
-  start: ['ออฟไลน์หรือปิดเครื่อง', 'ลองต่อเมื่อครู่แล้วเครื่องไม่ตอบ ตรวจว่าเครื่องเปิดหรือพักอยู่ และต่ออินเทอร์เน็ต'],
-  unreachable: ['ต่อไม่ถึง', 'เครื่องตอบแล้ว แต่เครือข่ายของสองฝั่งต่อถึงกันโดยตรงไม่ได้'],
+  start: ['ปิดเครื่องหรือออฟไลน์', 'เชื่อมต่อเมื่อสักครู่แล้วเครื่องไม่ตอบกลับ ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่'],
+  unreachable: ['เชื่อมต่อไม่ได้', 'เครื่องตอบกลับแล้ว แต่เครือข่ายของทั้งสองฝั่งเชื่อมต่อกันโดยตรงไม่ได้'],
 };
 
 /**
@@ -123,12 +123,12 @@ const LOST = {
  * cut off or somewhere else: PSN does not say which. Only a try through PSN tells, and `failed` is what the last one came to.
  */
 function consoleCard({ remote, registered, awake }, failed) {
-  const first = registered ? '' : 'ครั้งแรกจะลงทะเบียนให้เอง';
-  if (!remote) return { tone: 'closed', status: 'ปิด Remote Play', hint: 'เปิดได้ที่ Settings > System > Remote Play ของเครื่อง', action: '' };
-  if (awake) return { tone: 'on', status: 'เปิดอยู่', hint: first, action: 'เล่นบนเครื่องนี้' };
-  if (awake === false) return { tone: 'rest', status: 'โหมดพัก', hint: `แอปจะปลุกให้${first && ` และ${first}`}`, action: 'ปลุกแล้วเล่น' };
-  if (!failed) return { tone: 'away', status: 'ไม่ตอบในเครือข่ายนี้', hint: 'อาจปิดอยู่หรืออยู่ที่อื่น แอปจะลองต่อผ่านอินเทอร์เน็ต', action: 'เล่นผ่านอินเทอร์เน็ต' };
-  const [status, hint] = LOST[failed] ?? ['ต่อไม่สำเร็จ', 'ลองต่อผ่านอินเทอร์เน็ตเมื่อครู่แล้วไม่สำเร็จ'];
+  const first = registered ? '' : 'ครั้งแรกแอปจะลงทะเบียนเครื่องให้เอง';
+  if (!remote) return { tone: 'closed', status: 'ยังไม่เปิด Remote Play', hint: 'เปิดได้ที่ Settings > System > Remote Play บนเครื่อง PS5', action: '' };
+  if (awake) return { tone: 'on', status: 'เปิดอยู่', hint: first, action: 'เริ่มเล่น' };
+  if (awake === false) return { tone: 'rest', status: 'โหมดพัก', hint: registered ? 'แอปจะปลุกเครื่องให้เอง' : 'แอปจะปลุกเครื่องให้เอง และลงทะเบียนให้ในครั้งแรก', action: 'ปลุกเครื่องแล้วเล่น' };
+  if (!failed) return { tone: 'away', status: 'ไม่พบในเครือข่ายนี้', hint: 'เครื่องอาจปิดอยู่หรืออยู่ที่อื่น แอปจะลองเชื่อมต่อผ่านอินเทอร์เน็ต', action: 'เล่นผ่านอินเทอร์เน็ต' };
+  const [status, hint] = LOST[failed] ?? ['เชื่อมต่อไม่สำเร็จ', 'เชื่อมต่อผ่านอินเทอร์เน็ตเมื่อสักครู่ไม่สำเร็จ'];
   return { tone: 'lost', status, hint, action: 'ลองอีกครั้ง' };
 }
 
@@ -214,7 +214,7 @@ function wake({ host, type }, credential, port = SEARCH[type === 'PS4' ? 1 : 0][
  * shortcut: fixed ports, so only one PadBridge can play on a PlayStation at a time; pick free ports when that is needed.
  */
 function createBridge(dir, log, say) {
-  const MISSING = () => (process.platform === 'darwin' ? 'ยังไม่มีตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README' : 'ตอนนี้ต่อ PlayStation ได้บน Mac เท่านั้น');
+  const MISSING = () => (process.platform === 'darwin' ? 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README' : 'ตอนนี้เล่น PlayStation ได้บน Mac เท่านั้น');
   let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null;
   // The consoles of the account as last asked: the play window only names one of these.
   let known = [], signIn = null;
@@ -245,8 +245,8 @@ function createBridge(dir, log, say) {
       out.setEncoding('utf8').on('data', (text) => {
         for (const line of text.split('\n')) {
           if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error/i.test(line)) log(name, line);
-          if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแสดงไม่ได้ กด F5 เพื่อลองใหม่');
-          if (/No configuration found/.test(line)) why = 'เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์เครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
+          if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแอปยังแสดงไม่ได้ กด F5 เพื่อลองใหม่', true);
+          if (/No configuration found/.test(line)) why = 'PlayStation เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์ กด F5 แล้วเลือกเครื่องอีกครั้ง';
           const { error } = padAnswer(line);
           if (AWAY[error]) { why = AWAY[error]; if (reaching) lost.set(reaching, error); }
         }
@@ -267,32 +267,31 @@ function createBridge(dir, log, say) {
     if (!found) return MISSING();
     if (server && client) return '';
     const chosen = known.find((one) => one.name === name);
-    if (!chosen) return 'ไม่รู้จักเครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
+    if (!chosen) return 'ไม่พบเครื่องนี้ในรายการ กด F5 แล้วเลือกเครื่องอีกครั้ง';
     wanted = true;
     reaching = chosen.awake === null ? chosen.duid : '';
     lost.delete(chosen.duid);
     let host = '';
     // Not on this network: chiaki-ng finds the way through PSN, wakes the console and registers for the session itself.
-    if (chosen.awake === null) say(`กำลังต่อ ${name} ผ่านอินเทอร์เน็ต ใช้เวลาได้ถึงหนึ่งนาที`);
-    else {
+    if (chosen.awake !== null) {
       if (!chosen.registered) {
-        say(`กำลังลงทะเบียน ${name} กับคอมพิวเตอร์เครื่องนี้ ครั้งแรกใช้เวลาสักครู่`);
-        if ((await ask(['register', chosen.duid])).name !== name) return `ลงทะเบียน ${name} ไม่สำเร็จ ตรวจว่าเครื่องเปิดอยู่หรือพักอยู่ และต่ออินเทอร์เน็ต แล้วกด F5`;
+        say(`กำลังลงทะเบียน ${name} กับคอมพิวเตอร์เครื่องนี้ ครั้งแรกอาจใช้เวลาสักครู่`);
+        if ((await ask(['register', chosen.duid])).name !== name) return `ลงทะเบียน ${name} ไม่สำเร็จ ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วกด F5 เพื่อลองใหม่`;
         chosen.registered = true;
       }
       // Where it is now: it may have gone to sleep or got another address since the list was made.
       const here = async () => (await findConsoles({ wanted: name })).find((one) => one.name === name);
       let seen = await here();
-      if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจว่าเครื่องต่อเครือข่ายเดียวกับคอมพิวเตอร์ แล้วกด F5`;
+      if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจสอบว่าเครื่องอยู่ในเครือข่ายเดียวกับคอมพิวเตอร์ แล้วกด F5 เพื่อลองใหม่`;
       const key = seen.awake ? '' : await credential(name);
       // Asked again every time: one packet can get lost, and a PS5 takes about 10 s to wake up.
       for (let tries = 0; key && wanted && !seen.awake && tries < 20; tries++) {
-        if (!tries) say(`กำลังปลุก ${name}`);
+        if (!tries) say(`กำลังปลุก ${name} จากโหมดพัก`);
         wake(seen, key);
         await new Promise((done) => { setTimeout(done, 2000); });
         seen = await here() ?? seen;
       }
-      if (!seen.awake) return `${name} พักอยู่และแอปปลุกไม่สำเร็จ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่อง แล้วกด F5`;
+      if (!seen.awake) return `ปลุก ${name} จากโหมดพักไม่สำเร็จ กดปุ่ม PS ที่จอยเพื่อเปิดเครื่อง แล้วกด F5 เพื่อลองใหม่`;
       ({ host } = seen);
     }
     if (!wanted) return '';                                     // the window was closed meanwhile
@@ -308,7 +307,7 @@ function createBridge(dir, log, say) {
         if (server !== mine) return;
         server = null;
         log('mediamtx', `ended ${code}`);
-        say('ตัวส่งภาพ (MediaMTX) หยุดทำงาน อาจมีโปรแกรมอื่นใช้พอร์ตเดียวกันอยู่ ดูไฟล์บันทึกปัญหา แล้วกด F5 เพื่อลองใหม่');
+        say('ระบบส่งภาพ (MediaMTX) หยุดทำงาน อาจมีโปรแกรมอื่นใช้พอร์ตเดียวกันอยู่ ดูไฟล์บันทึกปัญหา แล้วกด F5 เพื่อลองใหม่', true);
       });
     }
     if (!client) {
@@ -325,7 +324,7 @@ function createBridge(dir, log, say) {
         if (client !== mine) return;
         client = null;
         log('chiaki', `ended ${code}`);
-        say(why || 'การเชื่อมต่อกับ PlayStation หยุดลง ตรวจว่าเครื่องเปิดอยู่ แล้วกด F5 เพื่อต่อใหม่');
+        say(why || 'การเชื่อมต่อกับ PlayStation หลุด ตรวจสอบว่าเครื่องยังเปิดอยู่ แล้วกด F5 เพื่อเชื่อมต่อใหม่', true);
       });
     }
     socket ??= dgram.createSocket('udp4');
@@ -346,7 +345,7 @@ function createBridge(dir, log, say) {
       if (!findBridge()) return { problem: MISSING() };
       const [answer, found] = await Promise.all([ask(['consoles']), findConsoles()]);
       signIn = typeof answer.signin === 'string' && typeof answer.back === 'string' ? { url: answer.signin, back: answer.back } : signIn;
-      if (!Array.isArray(answer.consoles)) return answer.error ? { problem: 'ถาม PlayStation Network ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง หรือลงชื่อเข้าใช้ใหม่' } : { signedOut: true };
+      if (!Array.isArray(answer.consoles)) return answer.error ? { problem: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง หรือลงชื่อเข้าใช้ใหม่' } : { signedOut: true };
       known = consoleList(answer.consoles, found);
       return { consoles: known.map((one) => ({ name: one.name, ...consoleCard(one, lost.get(one.duid)) })) };
     },

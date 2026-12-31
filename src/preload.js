@@ -2299,7 +2299,7 @@ if (isPS) {
     setModel: (name, model) => ipcRenderer.invoke('ps:model', name, model),
     offer: (sdp) => ipcRenderer.invoke('ps:offer', sdp),
     input: (axes, buttons) => { ipcRenderer.send('ps:input', axes, buttons); },
-    onStatus: (callback) => { ipcRenderer.on('ps:status', (_e, text) => callback(text)); },
+    onStatus: (callback) => { ipcRenderer.on('ps:status', (_e, text, over) => callback(text, over)); },
   });
 }
 

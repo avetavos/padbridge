@@ -137,24 +137,41 @@ const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8')
 
 test('each console says what is known of it: on, in rest mode, not answering here, or what the last try came to', () => {
   const card = (one, failed) => consoleCard({ remote: true, registered: true, awake: null, ...one }, failed);
-  assert.deepEqual(card({ awake: true }), { tone: 'on', status: 'เปิดอยู่', hint: '', action: 'เล่นบนเครื่องนี้' });
-  assert.deepEqual(card({ awake: false }), { tone: 'rest', status: 'โหมดพัก', hint: 'แอปจะปลุกให้', action: 'ปลุกแล้วเล่น' });
+  assert.deepEqual(card({ awake: true }), { tone: 'on', status: 'เปิดอยู่', hint: '', action: 'เริ่มเล่น' });
+  assert.deepEqual(card({ awake: false }), { tone: 'rest', status: 'โหมดพัก', hint: 'แอปจะปลุกเครื่องให้เอง', action: 'ปลุกเครื่องแล้วเล่น' });
   assert.match(card({ awake: false, registered: false }).hint, /ปลุก.*ลงทะเบียน/);
   assert.match(card({ awake: true, registered: false }).hint, /ลงทะเบียน/);
   // Nothing tells whether a console that does not answer here is off or somewhere else, so the card claims neither.
-  assert.deepEqual([card({}).tone, card({}).status, card({}).action], ['away', 'ไม่ตอบในเครือข่ายนี้', 'เล่นผ่านอินเทอร์เน็ต']);
+  assert.deepEqual([card({}).tone, card({}).status, card({}).action], ['away', 'ไม่พบในเครือข่ายนี้', 'เล่นผ่านอินเทอร์เน็ต']);
   assert.match(card({}).hint, /ปิดอยู่.*ที่อื่น|ที่อื่น.*ปิดอยู่/);
   // A try through PSN is the only thing that tells more, and the card keeps what it came to.
-  assert.deepEqual([card({}, 'start').tone, card({}, 'start').status], ['lost', 'ออฟไลน์หรือปิดเครื่อง']);
-  assert.equal(card({}, 'unreachable').status, 'ต่อไม่ถึง');
-  assert.equal(card({}, 'connect').status, 'ต่อไม่สำเร็จ');
+  assert.deepEqual([card({}, 'start').tone, card({}, 'start').status], ['lost', 'ปิดเครื่องหรือออฟไลน์']);
+  assert.equal(card({}, 'unreachable').status, 'เชื่อมต่อไม่ได้');
+  assert.equal(card({}, 'connect').status, 'เชื่อมต่อไม่สำเร็จ');
   for (const failed of ['start', 'unreachable', 'connect', 'psn']) assert.equal(card({}, failed).action, 'ลองอีกครั้ง', failed);
   // What the console itself says now counts for more than a try that failed.
   assert.equal(card({ awake: true }, 'start').status, 'เปิดอยู่');
   // Remote Play is off on the console: nothing to click, whatever else is known.
-  for (const one of [{ remote: false }, { remote: false, awake: true }]) assert.deepEqual([card(one, 'start').status, card(one).action, card(one).tone], ['ปิด Remote Play', '', 'closed']);
+  for (const one of [{ remote: false }, { remote: false, awake: true }]) assert.deepEqual([card(one, 'start').status, card(one).action, card(one).tone], ['ยังไม่เปิด Remote Play', '', 'closed']);
   // The page shows these as they are.
   for (const part of ['one.status, one.tone', 'one.hint', 'one.action']) assert.ok(read('src/playstation/page.js').includes(part), part);
+});
+
+test('while a console is being reached the page says so by its name and something moves, until a picture or a failure', () => {
+  const page = read('src/playstation/page.js'), style = read('src/playstation/style.css'), bridge = read('src/ps.js');
+  assert.ok(page.includes('say(`กำลังเชื่อมต่อ ${name} อาจใช้เวลาสักครู่`, true)'));
+  // The words and the moving background go together: every say() either keeps the wait or ends it.
+  assert.match(page, /classList\.toggle\('waiting', waiting\)/);
+  assert.match(page, /api\.onStatus\(\(text, over\) => say\(text, !over\)\)/);
+  assert.match(read('src/preload.js'), /ipcRenderer\.on\('ps:status', \(_e, text, over\) => callback\(text, over\)\)/);
+  // What the bridge says when it has given up ends the wait; a step on the way does not.
+  const said = [...bridge.matchAll(/^\s+(?:if \(.*\) )?say\((.*)\);$/gm)].map(([, inside]) => inside);
+  assert.ok(said.length >= 5, String(said.length));
+  for (const inside of said) assert.equal(/, true$/.test(inside), /F5/.test(inside), inside);
+  // Motion that never stops, and a calmer sign of life for those who asked for less motion.
+  assert.match(style, /body\.waiting::before[^}]*animation: \w+ [\d.]+s [^;}]*infinite/);
+  assert.match(style, /body\.waiting #note::after[^}]*animation: \w+ [\d.]+s [^;}]*infinite/);
+  assert.match(style, /@media \(prefers-reduced-motion: reduce\)/);
 });
 
 test('every model of console has its picture, and the player says which one a console is', () => {

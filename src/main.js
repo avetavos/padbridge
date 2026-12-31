@@ -418,7 +418,7 @@ if (!app.requestSingleInstanceLock()) {
       // The session of the PlayStation loads nothing but our own page.
       session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });
     }
-    bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text) => playWindow?.webContents.send('ps:status', text));
+    bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => playWindow?.webContents.send('ps:status', text, over === true));
     for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION), session.fromPartition(PS_PARTITION)]) {
       s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
     }
