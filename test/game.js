@@ -97,6 +97,8 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
         // The triggers go through the guns of the slot under the pointer.
         for (const [id, way] of [['RT', 'next'], ['LT', 'previous']]) if (pressed(id)) game.done.push(`${way} gun`);
       } else if (was) {
+        // The wheel fades for a moment, with the place of the weapon that was in hand still lit.
+        game.fading = { slot: game.weapon, until: world.now + 150 };
         game.weapon = game.pointed;
         game.done.push(`weapon ${game.weapon}`);
       }
@@ -126,7 +128,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
       route: map && !ui && game.route && now - hidden > 200,
-      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire && !game.pulled, breakIn: !!(game.hotwire || game.lock), studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.lock ? [{ button: 'R', x: 642, y: 362 }] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(game.wheel && !behind ? { slot: game.pointed, filled } : game.glare != null && before.has('LB') ? { slot: game.glare, filled } : {}),
+      bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire && !game.pulled, breakIn: !!(game.hotwire || game.lock), studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.lock ? [{ button: 'R', x: 642, y: 362 }] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(!game.wheel && now < game.fading?.until ? { slot: game.fading.slot, filled } : {}), ...(game.wheel && !behind ? { slot: game.pointed, filled } : game.glare != null && before.has('LB') ? { slot: game.glare, filled } : {}),
     };
   }
 
