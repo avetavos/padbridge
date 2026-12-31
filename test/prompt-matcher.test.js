@@ -208,6 +208,21 @@ test('finds the arrow that is meant, and the triggers', () => {
   }
 });
 
+test('a white dot between the houses of the map is not an arrow: only buttons are grey', () => {
+  const W = 100, H = 60;
+  const picture = (house, path) => {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    const put = (x, y, colour) => rgba.set(colour, 4 * (y * W + x));
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const u = Math.abs(x - 50), v = Math.abs(y - 30), inside = (r) => (u <= 2 + r && v <= 8 + r) || (v <= 2 + r && u <= 8 + r);
+      put(x, y, inside(0) ? (x < 48 ? [205, 215, 232] : u <= 2 && v <= 2 ? path : house) : inside(1) ? [5, 8, 12] : [40, 40, 40]);
+    }
+    return matchPrompts(rgba, W, H).map(({ button }) => button);
+  };
+  assert.deepEqual(picture([78, 92, 133], [85, 92, 111]), []);
+  assert.deepEqual(picture([98, 100, 108], [98, 100, 114]), ['LEFT'], 'as the stream colours a real one');
+});
+
 test('the bars before a window are not an arrow, which has sharper edges when it is that dark', () => {
   // A post, three bars and a rail across them, with the light of day above and below the rail.
   for (const rail of [5, 8, 12]) for (const [dark, day] of [[60, 150], [68, 150], [68, 200]]) {

@@ -250,6 +250,8 @@ function createMatcher() {
         // Left and right together are 0.94, and two of the dots that count the pages of a panel 0.79.
         const stick = button === 'LS' || button === 'RS';
         if (score < ({ RY: 0.93, LY: 0.93, LS_DOWN: 0.94, RS_DOWN: 0.965 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (stick ? 0.69 : 0.74) : 0.77)) || tint(middle) > 40) continue;
+        // The four arrows are grey all over, 15 on average at most in the stream. A white dot between the houses of the map: 33.
+        if (/^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button) && [0, 5, -5, 5 * width, -5 * width].reduce((sum, by) => sum + tint(middle + 4 * by), 0) > 5 * 25) continue;
         // These are looked at far more closely than a letter on a disc, so they win from one.
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
       }
