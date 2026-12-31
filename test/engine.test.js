@@ -415,6 +415,18 @@ test('Escape is the menu of the game however it arrives, and only F8 stops', asy
   world.down('KeyW');
   assert.equal(world.pad()?.buttons.some(({ pressed }) => pressed) ?? false, false, 'F8 stops');
 });
+test('while playing on the full screen the browser leaves Escape alone, which would end that', async () => {
+  const { world, game } = await play();
+  const { keyboard } = world.navigator;
+  world.document.fullscreenElement = world.document.body;
+  world.fire('fullscreenchange');
+  assert.deepEqual(keyboard.keys, ['Escape']);
+  game.tap('F8');
+  assert.equal(keyboard.keys, null, 'not playing it leaves the full screen as anywhere');
+  game.tap('F8');
+  game.wait(100);
+  assert.deepEqual(keyboard.keys, ['Escape']);
+});
 test('losing the mouse with the window in the background is no Escape', async () => {
   const { world, game } = await play();
   world.document.focused = false;

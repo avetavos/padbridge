@@ -1072,6 +1072,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     updateCapture();
   }
+  /**
+   * The system hands us Escape as it goes down, but the browser still sees it come up, and leaves the full screen:
+   * the Xbox page then puts a warning over the menu of the game. With this it does so only when Escape is held.
+   */
+  function keepEscape() {
+    if (active) navigator.keyboard?.lock?.(['Escape'])?.catch(() => {});        // refused outside the full screen
+    else navigator.keyboard?.unlock?.();
+  }
   /** Without a mouse to give back there is no event either. */
   function stopCapture() {
     wantLock = false;
@@ -1103,6 +1111,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     if (pageButton) pageButton.style.visibility = active ? 'hidden' : '';
     reportCapture(active);
+    keepEscape();
     renderHud();
   }
   document.addEventListener('pointerlockchange', updateCapture);
@@ -1905,7 +1914,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     renderHud();
   });
 
-  document.addEventListener('fullscreenchange', () => { renderHud(); renderStats(); });
+  document.addEventListener('fullscreenchange', () => { if (active) keepEscape(); renderHud(); renderStats(); });
   window.addEventListener('load', () => {
     renderHud();
     announce();

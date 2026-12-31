@@ -34,7 +34,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   };
   document.body.requestPointerLock = async () => { document.pointerLockElement = document.body; fire('pointerlockchange'); };
   class Navigator { getGamepads() { return [null, null, null, null]; } }
-  const navigator = Object.assign(new Navigator(), { userAgent: '' });
+  const navigator = Object.assign(new Navigator(), { userAgent: '', keyboard: { keys: null, async lock(keys) { this.keys = document.fullscreenElement && keys; }, unlock() { this.keys = null; } } });
   class HTMLElement {}
   class Gamepad {}
   class Event { constructor(type) { this.type = type; } }
@@ -58,7 +58,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   new window.RTCPeerConnection().createDataChannel('message');
 
   const world = {
-    api, fire, document, reported,
+    api, fire, document, navigator, reported,
     escape: () => escape(),
     /** The console says which title is in front. */
     message: (title) => hear({ data: JSON.stringify({ target: '/streaming/properties/titleinfo', content: JSON.stringify(title) }) }),
