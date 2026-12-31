@@ -171,7 +171,7 @@ function openPlay() {
   const ps = config.platform === 'ps';
   playUrl = ps ? PS_URL : PLAY_URL;
   playWindow = new BrowserWindow({
-    width: 1280, height: 760, title: ps ? 'PlayStation Remote Play' : 'Remote Play', backgroundColor: '#000000',
+    width: 1280, height: 760, title: ps ? 'PlayStation Remote Play' : 'Remote Play', backgroundColor: ps ? '#ffffff' : '#000000',   // the page of consoles is light
     // The sound of the PlayStation starts with the picture, before the player has clicked.
     webPreferences: webPreferences(ps ? { partition: PS_PARTITION, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }
       : { partition: PLAY_PARTITION, backgroundThrottling: false }),
@@ -230,7 +230,7 @@ async function signInToPSN(fresh) {
     let address = '';
     // Our own words on top (signin.html), and Sony's page under them in a view of its own.
     psnWindow = new BrowserWindow({
-      parent: playWindow, width: 520, height: 760, title: 'ลงชื่อเข้าใช้ PlayStation Network', backgroundColor: '#000000',
+      parent: playWindow, width: 520, height: 760, title: 'ลงชื่อเข้าใช้ PlayStation Network', backgroundColor: '#ffffff',
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     psnWindow.loadFile(path.join(__dirname, 'playstation', 'signin.html'));
@@ -255,7 +255,8 @@ async function signInToPSN(fresh) {
     sony.webContents.setWindowOpenHandler(({ url }) => { openOutside(url); return { action: 'deny' }; });
     // A view's page does not go away with its window.
     psnWindow.on('closed', () => { if (!sony.webContents.isDestroyed()) sony.webContents.close(); psnWindow = null; done(address ? bridge.signedIn(address) : false); });
-    sony.webContents.loadURL(page.url);
+    // Sony's page has this way in for its programs on a computer: the QR code comes first, the fields on request.
+    sony.webContents.loadURL(`${page.url}&elements_visibility=showPSSignInPC`);
     sony.webContents.focus();
   });
 }

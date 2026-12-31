@@ -1,16 +1,39 @@
 html, body { height: 100%; margin: 0; background: #000; overflow: hidden; }
 video { width: 100%; height: 100%; object-fit: contain; }
 #note { position: fixed; inset: 40% 0 auto; margin: 0; padding: 0 32px; text-align: center; color: #cfd6d2; font: 16px/1.6 system-ui, sans-serif; }
-button { font: inherit; color: #e8eeea; background: #1c2421; border: 1px solid #3a4742; border-radius: 8px; padding: 8px 16px; cursor: pointer; }
-button:hover:enabled, button:focus-visible { border-color: #6fd3a0; outline: none; }
-button:disabled { opacity: 0.5; cursor: default; }
-#pick { position: fixed; inset: 0; display: grid; align-content: center; justify-items: center; gap: 16px; color: #cfd6d2; font: 16px/1.6 system-ui, sans-serif; }
+
+/* Before the game there is no picture: a light page, in the spirit of PlayStation's own site. */
+body.choosing { background: #fff; overflow: auto; }
+body.choosing video { display: none; }
+body.choosing #note { color: #1f1f1f; }
+button { font: 600 15px/1.4 system-ui, sans-serif; color: #1f1f1f; background: none; border: 1px solid #1f1f1f; border-radius: 999px; padding: 9px 22px; cursor: pointer; }
+button:hover:enabled, button:focus-visible { border-color: #0070d1; color: #0070d1; outline: none; }
+#signin { position: fixed; inset: 52% 0 auto; margin: 0 auto; width: max-content; color: #fff; background: #0070d1; border-color: #0070d1; }
 #pick[hidden], #signin[hidden] { display: none; }
-#pick h1 { margin: 0; font-size: 22px; font-weight: 600; }
-#consoles { display: grid; gap: 10px; width: min(520px, 90vw); }
-#consoles button { display: grid; gap: 2px; padding: 14px 18px; text-align: left; }
-#consoles b { font-size: 18px; }
-#consoles span { color: #9aa7a1; font-size: 14px; }
-#signin { position: fixed; inset: 52% 0 auto; margin: 0 auto; width: max-content; }
-#hint { margin: 0; padding: 10px 16px; color: #cfd6d2; font: 13px/1.5 system-ui, sans-serif; }
-#hint b { color: #e8eeea; }
+
+/* The bottom of the window belongs to the app's own hints, so the list ends above them. */
+#pick { box-sizing: border-box; max-width: 1040px; margin: 0 auto; padding: 64px 48px 120px; color: #1f1f1f; font: 15px/1.6 system-ui, sans-serif; }
+#pick h1 { margin: 0 0 28px; font-size: 36px; font-weight: 300; line-height: 1.25; }
+#pick p { margin: 28px 0 0; }
+#consoles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
+#consoles button { display: grid; justify-items: start; align-content: start; padding: 0 0 24px; overflow: hidden; text-align: left; font-weight: 400; background: #fff; border-color: #dfe3ea; border-radius: 16px; }
+#consoles button:hover:enabled, #consoles button:focus-visible { color: #1f1f1f; border-color: #0070d1; box-shadow: 0 0 0 3px rgba(0, 112, 209, 0.2); }
+#consoles button:disabled { cursor: default; }
+#consoles svg { box-sizing: border-box; width: 100%; height: 210px; margin-bottom: 18px; padding: 22px 0; background: linear-gradient(165deg, #e6eef9, #f6f8fb); }
+#consoles button:disabled svg { opacity: 0.4; filter: grayscale(1); }
+#consoles b { padding: 0 24px; font-size: 22px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+/* The state of the console: a dot of its colour, then the words. */
+#consoles small { margin-top: 4px; padding: 0 24px; color: #5c6470; font-size: 14px; }
+#consoles small::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #9aa3ad; }
+#consoles small.on::before { background: #1f9d55; }
+#consoles small.rest::before { background: #e09f1f; }
+#consoles em { margin: 18px 24px 0; padding: 9px 24px; border-radius: 999px; color: #fff; background: #0070d1; font-style: normal; font-weight: 600; }
+/* One console, the usual case: the picture beside the words, across the whole width. */
+#consoles button:only-child { grid-column: 1 / -1; grid-template: 1fr auto auto auto 1fr / minmax(220px, 36%) 1fr; padding: 0; }
+#consoles button:only-child svg { grid-area: 1 / 1 / -1 / 2; height: 300px; margin: 0; }
+#consoles button:only-child b { grid-area: 2 / 2; font-size: 30px; }
+#consoles button:only-child small { grid-area: 3 / 2; font-size: 15px; }
+#consoles button:only-child em { grid-area: 4 / 2; }
+
+/* signin.html: our own words above Sony's page. */
+#hint { margin: 0; padding: 10px 16px; color: #1f1f1f; font: 13px/1.5 system-ui, sans-serif; }

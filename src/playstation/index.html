@@ -6,13 +6,24 @@
   <title>PlayStation Remote Play</title>
   <link rel="stylesheet" href="style.css">
 </head>
-<body>
+<body class="choosing">
   <video autoplay playsinline></video>
   <main id="pick" hidden>
     <h1>เลือกเครื่อง PlayStation</h1>
     <div id="consoles"></div>
     <p><button id="again">หาอีกครั้ง</button> <button id="other">ใช้บัญชีอื่น</button></p>
   </main>
+  <!-- Our own drawing of a console, one copy for each console in the list. -->
+  <template id="console">
+    <svg viewBox="0 0 160 200" aria-hidden="true">
+      <ellipse cx="80" cy="188" rx="52" ry="6" fill="#00439c" opacity=".14"/>
+      <path d="M66 30h28v152a3 3 0 0 1-3 3H69a3 3 0 0 1-3-3z" fill="#15171c"/>
+      <path d="M38 8c15-1 25 8 28 24v149a3 3 0 0 1-3 3H53c-6 0-10-4-10-10C41 120 37 60 38 8z" fill="#fff" stroke="#c5cedb" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M122 8c-15-1-25 8-28 24v149a3 3 0 0 0 3 3h10c6 0 10-4 10-10c2-54 6-114 5-166z" fill="#fff" stroke="#c5cedb" stroke-width="1.2" stroke-linejoin="round"/>
+      <path d="M67.6 36v70M92.4 36v70" stroke="#2f8cff" stroke-width="1.6" stroke-linecap="round"/>
+      <rect x="76" y="150" width="8" height="2.4" rx="1.2" fill="#586273"/>
+    </svg>
+  </template>
   <p id="note"></p>
   <p><button id="signin" hidden>ลงชื่อเข้าใช้ PlayStation Network</button></p>
   <script src="page.js"></script>

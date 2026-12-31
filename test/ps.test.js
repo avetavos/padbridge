@@ -148,8 +148,10 @@ test('chiaki-ng is asked only for commands that our file in it has, and the buil
 test('the sign-in window makes no passkey request that nothing can answer, and says what works instead', () => {
   // Seen with a real account: the request waited until it timed out, and the PS App refused the QR code.
   assert.match(read('src/main.js'), /new WebContentsView\(\{ webPreferences: \{[^}]*disableBlinkFeatures: 'WebAuth'/);
+  // The QR code comes first: with a passkey the phone has to sign in anyway, so typing the e-mail here was for nothing.
+  assert.match(read('src/main.js'), /loadURL\(`\$\{page\.url\}&elements_visibility=showPSSignInPC`\)/);
   const words = read('src/playstation/signin.html');
-  for (const word of ['passkey', 'Sign In Using Other Methods', 'กล้อง', 'PS App']) assert.ok(words.includes(word), word);
+  for (const word of ['QR', 'กล้อง', 'Sign In Manually', 'passkey', 'Sign In Using Other Methods']) assert.ok(words.includes(word), word);
   assert.doesNotMatch(words, /<script/);
 });
 
