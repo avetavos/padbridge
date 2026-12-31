@@ -295,7 +295,7 @@ handle('settings:import', async () => {
 });
 handle('play:open', () => openPlay());
 handle('ps:open', () => bridge.open());
-handle('ps:consoles', () => bridge.names());
+handle('ps:consoles', () => bridge.look(config.ps));
 handle('log:show', () => shell.showItemInFolder(fs.existsSync(logPath()) ? logPath() : app.getPath('userData')));
 
 /** Says so when there is a newer release. Not over the game: there the mouse is taken. */

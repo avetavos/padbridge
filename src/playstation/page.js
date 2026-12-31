@@ -5,7 +5,7 @@
 const api = window.playstation;
 const video = document.querySelector('video');
 const note = document.querySelector('#note');
-const WAITING = 'กำลังรอภาพจาก PlayStation ถ้าเครื่องพักอยู่จะใช้เวลาสักครู่';
+const WAITING = 'กำลังรอภาพจาก PlayStation';
 const say = (text) => { note.textContent = text; };
 
 let peer = null, again;

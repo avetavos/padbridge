@@ -89,11 +89,15 @@ async function choose(change) {
   try { config = await api.save(next); } catch { notify('บันทึกไม่สำเร็จ ลองอีกครั้ง', true); }
   renderPlatform();
 }
-/** The consoles registered in chiaki-ng, to pick the name from. With only one, that is the one. */
+/** The consoles registered in chiaki-ng, to pick the name from, and whether the one to play on is on the network. */
+let psSeen = '';
 async function listConsoles() {
-  const names = await api.consoles();
+  psSeen ||= 'กำลังหา PlayStation ในเครือข่าย';
+  renderPlatform();
+  const { names, state } = await api.consoles();
   $('#psNames').replaceChildren(...names.map((value) => el('option', { value })));
-  if (names.length === 1 && !config.ps.name) choose((c) => { [c.ps.name] = names; });
+  psSeen = state;
+  renderPlatform();
 }
 function renderPlatform() {
   const ps = config.platform === 'ps';
@@ -102,7 +106,7 @@ function renderPlatform() {
   // What was typed and not taken is not an address or a name: show what is kept.
   for (const [input, value] of [[$('#psHost'), config.ps.host], [$('#psName'), config.ps.name]]) if (input !== document.activeElement) input.value = value;
   $('#psOpen').disabled = !meta.psBridge;
-  $('#psState').textContent = meta.psBridge ? '' : meta.platform === 'darwin'
+  $('#psState').textContent = meta.psBridge ? psSeen : meta.platform === 'darwin'
     ? 'ยังไม่มีตัวเชื่อม PlayStation ในเครื่องนี้ รัน scripts/ps-bridge.sh จากโค้ดของ PadBridge ก่อน ดูวิธีใน README'
     : 'ตอนนี้ต่อ PlayStation ได้บน Mac เท่านั้น';
 }
@@ -354,10 +358,11 @@ async function main() {
   $('#goSetup').onclick = () => show('keys');
   $('#play').onclick = () => api.play();
   $('#platform').onchange = async (e) => { await choose((c) => { c.platform = e.target.value; }); if (config.platform === 'ps') listConsoles(); };
-  $('#psName').onfocus = listConsoles;
   // Away from the box first, so that what is kept shows in it.
-  $('#psHost').onchange = (e) => { e.target.blur(); choose((c) => { c.ps.host = e.target.value; }); };
-  $('#psName').onchange = (e) => { e.target.blur(); choose((c) => { c.ps.name = e.target.value; }); };
+  $('#psHost').onchange = async (e) => { e.target.blur(); await choose((c) => { c.ps.host = e.target.value; }); listConsoles(); };
+  $('#psName').onchange = async (e) => { e.target.blur(); await choose((c) => { c.ps.name = e.target.value; }); listConsoles(); };
+  // Back from chiaki-ng, where a console may have been registered meanwhile.
+  window.addEventListener('focus', () => { if (config.platform === 'ps') listConsoles(); });
   $('#psOpen').onclick = () => api.openChiaki();
   $('#showLog').onclick = () => api.showLog();
   $('#start').onclick = () => { $('#start').blur(); window.startCapture(); };

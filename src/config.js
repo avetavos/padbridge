@@ -426,6 +426,9 @@ function sanitizeProfile(input) {
   return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse };
 }
 
+// A name of a console becomes an argument of chiaki-ng: never one that it would read as an option.
+const PS_NAME = /^[^-\p{Cc}][^\p{Cc}]{0,63}$/u;
+
 /**
  * Turn untrusted input (disk, import, IPC) into a complete, conflict-free config. The file still
  * has room for several games, as in 1.3.0, but GTA VI is the only one left.
@@ -439,7 +442,7 @@ function sanitize(input) {
     version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) },
     // The console to play on. The keys and the mouse are the same for both.
     platform: input?.platform === 'ps' ? 'ps' : 'xbox',
-    ps: { host: text(ps.host, /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$)|$)){4}$/), name: text(ps.name, /^[^-\p{Cc}][^\p{Cc}]{0,63}$/u) },
+    ps: { host: text(ps.host, /^(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)(?:\.(?!$)|$)){4}$/), name: text(ps.name, PS_NAME) },
   };
 }
 
@@ -451,4 +454,4 @@ function changes(config) {
   return { ...config, profiles: { gta6 } };
 }
 
-module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, RESERVED, MAX_PER_ACTION, sanitize, changes };
+module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, RESERVED, MAX_PER_ACTION, PS_NAME, sanitize, changes };

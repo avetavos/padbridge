@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { toChiaki, mediamtxConfig, findBridge, hostNames, PORTS } = require('../src/ps');
+const dgram = require('node:dgram');
+const { toChiaki, mediamtxConfig, findBridge, hostNames, parseConsole, findConsoles, pickConsole, PORTS } = require('../src/ps');
 const { sanitize, changes } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -69,6 +70,53 @@ test('the registered consoles are read from what chiaki-ng lists', () => {
   assert.deepEqual(hostNames(''), []);
   assert.deepEqual(hostNames('qt.qpa.plugin: something\nHost:  \n'), []);
   assert.deepEqual(hostNames(undefined), []);
+});
+
+test('a name that would be read as an option of chiaki-ng is not offered', () => {
+  assert.deepEqual(hostNames('Host: --passcode=1 \nHost: PS5-123 \n'), ['PS5-123']);
+});
+
+// What a console answers to a search on the local network.
+const answer = (status, fields) => `HTTP/1.1 ${status}\n${Object.entries(fields).map(([key, value]) => `${key}:${value}`).join('\n')}\n`;
+const PS5 = { 'host-id': '0123456789AB', 'host-type': 'PS5', 'host-name': "Somebody's PS5", 'host-request-port': 997 };
+
+test('a console says who it is and whether it is awake, and nothing else on the network counts as one', () => {
+  assert.deepEqual(parseConsole(answer('200 Ok', PS5), '192.168.1.20'), { host: '192.168.1.20', name: "Somebody's PS5", type: 'PS5', awake: true });
+  assert.equal(parseConsole(answer('620 Server Standby', { ...PS5, 'host-type': 'PS4' }), '192.168.1.20').awake, false);
+  for (const junk of [answer('404 Not Found', PS5), answer('200 Ok', { ...PS5, 'host-type': 'TV' }), answer('200 Ok', { 'host-type': 'PS5' }),
+    answer('200 Ok', { ...PS5, 'host-name': 'x'.repeat(65) }), answer('200 Ok', { ...PS5, 'host-name': '--passcode=1' }), 'hello', '']) {
+    assert.equal(parseConsole(junk, '192.168.1.20'), null, junk);
+  }
+});
+
+test('the consoles on the network are found without an address', async (t) => {
+  // A console of our own on this computer, asleep.
+  const fake = dgram.createSocket('udp4');
+  t.after(() => { try { fake.close(); } catch { /* closed below */ } });
+  await new Promise((done) => { fake.bind(0, '127.0.0.1', done); });
+  fake.on('message', (text, from) => {
+    if (String(text) === 'SRCH * HTTP/1.1\ndevice-discovery-protocol-version:00030010\n') fake.send(answer('620 Server Standby', PS5), from.port, from.address);
+  });
+  const to = [['127.0.0.1', fake.address().port, '00030010']];
+  const from = Date.now();
+  assert.deepEqual(await findConsoles({ to, wanted: "Somebody's PS5", ms: 3000 }), [{ host: '127.0.0.1', name: "Somebody's PS5", type: 'PS5', awake: false }]);
+  assert.ok(Date.now() - from < 1500, 'no more waiting once the wanted one has answered');
+  await new Promise((done) => { fake.close(done); });
+  assert.deepEqual(await findConsoles({ to, ms: 150 }), [], 'nobody there');
+});
+
+test('the console to play on is the registered one, at the address the network gives', () => {
+  const awake = { host: '192.168.1.20', name: 'PS5-123', type: 'PS5', awake: true };
+  assert.deepEqual(pickConsole({ host: '', name: '' }, ['PS5-123'], [awake]), { name: 'PS5-123', host: '192.168.1.20', seen: true, why: '' });
+  assert.equal(pickConsole({ host: '10.0.0.7', name: '' }, ['PS5-123'], [awake]).host, '192.168.1.20', 'an address typed in long ago may be out of date');
+  // On another network nothing answers: then the address that was typed in counts.
+  assert.deepEqual(pickConsole({ host: '10.0.0.7', name: 'PS5-123' }, [], []), { name: 'PS5-123', host: '10.0.0.7', seen: false, why: '' });
+  assert.match(pickConsole({ host: '', name: '' }, ['PS5-123'], []).why, /ไม่พบ PS5-123/);
+  assert.match(pickConsole({ host: '', name: '' }, ['PS5-123'], [{ ...awake, awake: false }]).why, /พักอยู่/);
+  assert.match(pickConsole({ host: '', name: '' }, [], [awake]).why, /พบ PS5-123 .*ยังไม่ได้ลงทะเบียน/);
+  assert.match(pickConsole({ host: '', name: '' }, [], []).why, /ยังไม่ได้ลงทะเบียน/);
+  assert.match(pickConsole({ host: '', name: '' }, ['PS5-123', 'PS5-456'], [awake]).why, /หลายเครื่อง/);
+  assert.equal(pickConsole({ host: '', name: 'PS5-123' }, ['PS5-123', 'PS5-456'], [awake]).why, '');
 });
 
 test('the bridge is found where the build script leaves it, and not when a part is missing', () => {
