@@ -562,7 +562,9 @@ function createScan(parts, matcher) {
   /** The graphics card makes the picture small before it is fetched, all at once: that takes a third of the time. */
   function byCard(sieve) {
     const gl = typeof OffscreenCanvas === 'function' && new OffscreenCanvas(1280, 1232).getContext('webgl2', { antialias: false, depth: false });
-    if (!gl) return null;
+    // Without a card the processor can play one. `failIfMajorPerformanceCaveat` let SwiftShader through on Windows, so it goes by name.
+    const name = gl && gl.getExtension('WEBGL_debug_renderer_info');
+    if (!gl || /SwiftShader|llvmpipe|softpipe|Basic Render/i.test(name ? gl.getParameter(name.UNMASKED_RENDERER_WEBGL) : '')) return null;
     const build = (fragment) => {
       const made = gl.createProgram();
       for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
@@ -591,10 +593,7 @@ function createScan(parts, matcher) {
     gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
     for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
     const [part, pixel, steps] = ['part', 'pixel', 'steps'].map((name) => gl.getUniformLocation(program, name));
-    // Only where it was measured to be faster. An Intel chip takes longer over the questions than JavaScript does,
-    // and on a GTX 1050 they hold up the main reader while a game is streamed: 28 ms a picture instead of 21.
-    const name = gl.getExtension('WEBGL_debug_renderer_info');
-    const sift = sieve && name && /Apple/.test(gl.getParameter(name.UNMASKED_RENDERER_WEBGL)) && byRules(gl, build, sieve);
+    const sift = sieve && byRules(gl, build, sieve);
     const sheet = new Uint8Array(1280 * 1232 * 4);
     const everything = [{ from: [0, 0, 1920, 1080], to: [0, 0, 1280, 720] }, ...parts.map(({ to: [x, y, w, h], ...more }) => ({ ...more, to: [x, y + 720, w, h] }))];
     let u, v;
