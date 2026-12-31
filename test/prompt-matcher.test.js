@@ -445,25 +445,42 @@ test('there is a picture for every key that a command has', () => {
   for (const name of ['WASD', '↑←↓→', 'เมาส์', 'เมาส์↕', 'ล้อ↕', 'Esc', 'ShiftCtrl']) assert.ok(pictures.has(name), name);
 });
 
-test('the grey left stick on the sea of the map is found wherever it falls between the rows', () => {
+test('the arrow that opens the list is found on bright land of the map, where its outline falls between two pixels', () => {
+  const W = 80, H = 60;
+  // In 1080p: a cross of 28 with arms of 8, an outline of 1, and the right arm lit.
+  const arm = (x, y, r = 0) => (Math.abs(x) < 14 + r && Math.abs(y) < 4 + r) || (Math.abs(y) < 14 + r && Math.abs(x) < 4 + r);
+  const ink = (x, y) => (arm(x, y) ? (x > 4 ? 252 : 101) : arm(x, y, 1) ? 3 : 180);
+  // The game draws it in the same column every time.
+  for (const down of [0, 0.25, 0.5, 0.75, 1, 1.25]) {
+    const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      let sum = 0;
+      for (const u of [0.25, 0.75]) for (const v of [0.25, 0.75]) sum += ink((x - 40 + u) * 1.5 + 1, (y - 30 + v) * 1.5 + down);
+      rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
+    }
+    assert.deepEqual(matchPrompts(rgba, W, H).map(({ button }) => button), ['RIGHT'], `${down}`);
+  }
+});
+
+test('the grey left stick on the sea and on a road of the map is found wherever it falls between the rows', () => {
   const W = 80, H = 60, within = (x, y, [a, b, c, d], r = 0) => x >= a - r && x < b + r && y >= c - r && y < d + r;
   // In 1080p: the wide top of the stick, what is under it, and the L.
   const parts = [[5, 30, 13, 18], [10, 26, 18, 32]], letter = [[15, 17, 16, 28], [15, 23, 26, 28]];
-  const ink = (x, y) => {
+  const ink = (x, y, behind) => {
     const tip = y - 5;                                        // the small arrow above it
     if (tip >= 0 && tip < 5 && Math.abs(x - 18) < 5 - tip) return 104;
     if (letter.some((part) => within(x, y, part))) return 3;
     if (parts.some((part) => within(x, y, part))) return 105;
-    return parts.some((part) => within(x, y, part, 2)) || (tip >= -2 && tip < 7 && Math.abs(x - 18) < 7 - tip) ? 5 : 114;
+    return parts.some((part) => within(x, y, part, 2)) || (tip >= -2 && tip < 7 && Math.abs(x - 18) < 7 - tip) ? 5 : behind;
   };
   // Half a column to the left (`across` 0) it is still missed. The game always draws it in the same column.
-  for (const across of [0.5, 1]) for (const down of [0, 0.25, 0.5, 0.75, 1, 1.25]) {
+  for (const behind of [114, 210]) for (const across of [0.5, 1]) for (const down of [0, 0.25, 0.5, 0.75, 1, 1.25]) {
     const rgba = new Uint8ClampedArray(W * H * 4).fill(255);
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       let sum = 0;
-      for (const u of [0.25, 0.75]) for (const v of [0.25, 0.75]) sum += ink(Math.floor((x - 28) * 1.5 + across + u), Math.floor((y - 18) * 1.5 + down + v));
+      for (const u of [0.25, 0.75]) for (const v of [0.25, 0.75]) sum += ink(Math.floor((x - 28) * 1.5 + across + u), Math.floor((y - 18) * 1.5 + down + v), behind);
       rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
     }
-    assert.deepEqual(matchPrompts(rgba, W, H).map(({ button, dim }) => [button, dim]), [['LS', true]], `${across}, ${down}`);
+    assert.deepEqual(matchPrompts(rgba, W, H).map(({ button, dim }) => [button, dim]), [['LS', true]], `${behind}: ${across}, ${down}`);
   }
 });
