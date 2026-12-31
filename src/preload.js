@@ -109,10 +109,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const opener = [...held.values()].find(({ command, at }) => command.opens && command.opens !== 'phone' && now - at >= OPEN_MS);
     return [opener?.command.opens, open, lifting(now) ? 'workout' : (aiming() || now - sight.zoomAt < 500) && 'scope', place].filter(Boolean);
   }
+  /** A list that lies over the map. */
+  const overList = () => open === 'menu' && sight.overMap;
   function commandFor(code) {
-    // With a list over the map, the key that closes the map still does.
-    for (const layer of open === 'menu' && sight.overMap ? [...layers(), 'map'] : layers()) {
+    for (const layer of overList() ? [...layers(), 'map'] : layers()) {
       const command = tables[layer].get(code);
+      // With a list over the map, the key that closes the map closes the list, and the map when pressed again. The
+      // map takes 0.6 s to be seen after that, and B would then lead from it to the pause menu.
+      if (command?.id === 'CLOSE' && layer === 'map' && overList() && performance.now() - used.close > 1000) return { ...command, hold: ['B'] };
       // Weights go up with the keys of 'workout' alone: the buttons of the mouse stay out of it.
       if (command && layer === 'foot' && lifting() && command.hold?.some((button) => button === 'LT' || button === 'RT')) return undefined;
       if (command) return command;
@@ -1437,7 +1441,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Keys to write over the pad's buttons that the game shows. */
   let labelled = '';
   /** What the labels follow: the layers of keys, and a scene, in which a key can be for something else. */
-  const labelsFor = () => layers().join() + (sight.bars ? ' scene' : '') + (onScreen('pull', performance.now()) ? ' pull' : '');
+  const labelsFor = () => layers().join() + (overList() ? ' list' : '') + (sight.bars ? ' scene' : '') + (onScreen('pull', performance.now()) ? ' pull' : '');
   function syncPrompts() {
     if (isTester) return;
     labelled = labelsFor();
@@ -1490,6 +1494,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       return labels;
     };
     const labels = labelsOf(layers());
+    if (overList()) labels.B = [...tables.map].filter(([, { id }]) => id === 'CLOSE').map(([code]) => pictureOf(code))[0] ?? labels.B;
     // The help box beside it says to use the stick, which is this key as well.
     if (labels.RS_DOWN && onScreen('pull', performance.now())) labels.R = labels.RS_DOWN;
     // Up and down on one label. Seeing it is what brings up the keys to zoom, so those are on it from the start.

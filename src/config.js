@@ -61,7 +61,7 @@ const MOVING = [
   cmd('FOCUS', 'Focus', ['CapsLock'], { hold: ['LS', 'RS'] }),
   cmd('LOOK_BACK', 'มองหลัง / ซูมตอนเล็ง', ['KeyC'], { hold: ['RS'] }),
   cmd('CAMERA', 'เปลี่ยนมุมกล้อง', ['KeyV'], { hold: ['VIEW'] }),
-  cmd('STICK', 'ดันก้านขวาค้างด้วยเมาส์ / กดไกทีละนิด', ['KeyT'], { stick: true }),
+  cmd('STICK', 'ดันก้านขวาค้างด้วยเมาส์ / กดไกทีละนิด', ['KeyJ'], { stick: true }),
   cmd('HALF_LT', 'ค้าง LT ครึ่งเดียว (7 ลด 8 เพิ่ม)', ['KeyU'], { half: 'LT' }), cmd('HALF_RT', 'ค้าง RT ครึ่งเดียว (9 ลด 0 เพิ่ม)', ['KeyO'], { half: 'RT' }),
 ];
 const ITEMS = [
@@ -120,7 +120,7 @@ const COMMANDS = {
       ],
       'กล้อง มือถือ เมนู': [
         ...MOVING,
-        cmd('PHONE', 'มือถือ (ค้าง = สแกน WAiNK)', ['Mouse1'], { hold: ['UP'], opens: 'phone' }),
+        cmd('PHONE', 'มือถือ (ค้าง = สแกน WAiNK)', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'แผนที่ย่อและเวลา (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
         cmd('RADIO', 'วิทยุหูฟัง', ['ArrowLeft'], { hold: ['LEFT'], opens: 'radio' }),
         cmd('DPAD_RIGHT', 'D-pad ขวา (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner' }),
@@ -154,7 +154,7 @@ const COMMANDS = {
       วิทยุ: RADIO,
       'กล้อง มือถือ เมนู': [
         ...MOVING,
-        cmd('PHONE', 'มือถือ (ค้าง = โต้ตอบ)', ['Mouse1'], { hold: ['UP'], opens: 'phone' }),
+        cmd('PHONE', 'มือถือ (ค้าง = โต้ตอบ)', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'น้ำมันและสภาพรถ (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
         ...PARTNER, ...system([]),
       ],
@@ -178,7 +178,7 @@ const COMMANDS = {
       วิทยุ: RADIO,
       'กล้อง มือถือ เมนู': [
         ...MOVING,
-        cmd('PHONE', 'มือถือ', ['Mouse1'], { hold: ['UP'], opens: 'phone' }),
+        cmd('PHONE', 'มือถือ', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'น้ำมันและสภาพเครื่อง (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
         ...PARTNER, ...system(['Enter']),
       ],
@@ -198,7 +198,7 @@ const COMMANDS = {
         cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
         // As on the map, which has lists over it with the same two commands.
         cmd('LS', 'กดก้านซ้าย', ['KeyC'], { hold: ['LS'] }), cmd('RS', 'กดก้านขวา', ['KeyV'], { hold: ['RS'] }),
-        cmd('STICK', 'เลื่อนด้วยก้านขวา', ['KeyT'], { stick: true }),
+        cmd('STICK', 'เลื่อนด้วยก้านขวา', ['KeyJ'], { stick: true }),
         cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
@@ -219,7 +219,7 @@ const COMMANDS = {
         cmd('RECENTER', 'กลับมาที่ตัวละคร', ['KeyC'], { hold: ['LS'] }), cmd('VIEW', 'มุมมอง 2D / 3D', ['KeyV'], { hold: ['RS'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
         // Nothing for B, so that a stray click does not leave the map. Escape does; see onEscape() in preload.js.
-        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
+        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม / ปิดรายการบนแผนที่', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
   },

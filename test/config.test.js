@@ -114,7 +114,7 @@ test('what GTA V has too is on the key it has there', () => {
     foot: {
       FORWARD: 'KeyW', BACK: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', SPRINT: 'ShiftLeft', JUMP: 'Space', CROUCH: 'ControlLeft', COVER: 'KeyQ',
       VEHICLE: 'KeyF', INTERACT: 'KeyE', AIM: 'Mouse2', FIRE: 'Mouse0', RELOAD: 'KeyR', THROW: 'KeyG', WEAPONS: 'Tab', NEXT: 'WheelDown', PREV: 'WheelUp',
-      SLOT2: 'Digit1', SLOT5: 'Digit2', SLOT0: 'Digit6', FOCUS: 'CapsLock', LOOK_BACK: 'KeyC', CAMERA: 'KeyV', PHONE: 'Mouse1', HUD: 'KeyZ', PARTNER: 'AltLeft', SWITCH: 'F5',
+      SLOT2: 'Digit1', SLOT5: 'Digit2', SLOT0: 'Digit6', FOCUS: 'CapsLock', LOOK_BACK: 'KeyC', CAMERA: 'KeyV', HUD: 'KeyZ', PARTNER: 'AltLeft', SWITCH: 'F5',
     },
     drive: {
       GAS: 'KeyW', BRAKE: 'KeyS', LEFT: 'KeyA', RIGHT: 'KeyD', LEAN_FORWARD: 'ShiftLeft', LEAN_BACK: 'ControlLeft', HANDBRAKE: 'Space', VEHICLE: 'KeyF', HORN: 'KeyE',
@@ -129,6 +129,15 @@ test('what GTA V has too is on the key it has there', () => {
   };
   const { keys } = sanitize().profiles.gta6;
   for (const [layer, wanted] of Object.entries(V)) assert.deepEqual(Object.fromEntries(Object.keys(wanted).map((id) => [id, keys[layer][id]?.[0]])), wanted, layer);
+});
+
+test('the phone is on T everywhere in play, and the middle button of the mouse is free', () => {
+  const { keys } = sanitize().profiles.gta6;
+  for (const layer of ['foot', 'drive', 'fly']) {
+    assert.deepEqual(keys[layer].PHONE, ['KeyT'], layer);
+    assert.deepEqual(keys[layer].STICK, ['KeyJ'], layer);
+    assert.ok(!Object.values(keys[layer]).flat().includes('Mouse1'), layer);
+  }
 });
 
 test('one key for a command: in play that is all, in lists the mouse points and clicks as well', () => {
@@ -146,7 +155,7 @@ test('one key for a command: in play that is all, in lists the mouse points and 
 test('in play the left hand stays at W A S D and the right one on the mouse', () => {
   const near = /^(Key[QWERTASDFGZXCVBY]|Digit[1-6]|Tab|CapsLock|ShiftLeft|ControlLeft|AltLeft|Space|Mouse\d|Wheel\w+)$/;
   // What nobody does in a hurry, and what a hand has to leave W A S D for in GTA V too.
-  const calm = ['SWITCH', 'MAP', 'GUIDE', 'CANCEL', 'CONFIRM', 'HALF_LT', 'HALF_RT', 'RADIO', 'DPAD_RIGHT', 'SIGNAL_LEFT', 'SIGNAL_RIGHT', 'LIGHTS', 'AUTO_DRIVE',
+  const calm = ['STICK', 'SWITCH', 'MAP', 'GUIDE', 'CANCEL', 'CONFIRM', 'HALF_LT', 'HALF_RT', 'RADIO', 'DPAD_RIGHT', 'SIGNAL_LEFT', 'SIGNAL_RIGHT', 'LIGHTS', 'AUTO_DRIVE',
     'SLOT1', 'SLOT3', 'PITCH_DOWN', 'PITCH_UP', 'ROLL_LEFT', 'ROLL_RIGHT'];
   const { keys } = sanitize().profiles.gta6;
   for (const layer of ['foot', 'drive', 'fly']) {
