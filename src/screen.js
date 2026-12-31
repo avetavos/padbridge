@@ -651,22 +651,25 @@ function createScan(parts, matcher) {
   const cut = (x, y, w, h) => Uint8Array.from({ length: w * h }, (_, i) => grey[(y + Math.floor(i / w)) * 640 + x + i % w]);
 
   return (video, { width, height, known, wheel: wantWheel, down = [], prompts, everywhere, ring, ocr, shadow, only, sweep, found: elsewhere, at = {} }, follow) => {
-    let part;
+    let part, rows;
     const next = () => { band = (band + 180) % 720; return [0, band, 1280, Math.min(212, 720 - band)]; };
-    if (sweep) part = next();
+    if (sweep) {
+      rows = Array.from({ length: sweep }, next);
+      part = sweep > 1 ? [0, 0, 1280, 720] : rows[0];
+    }
     if (only) {
       const xs = only.map(({ x }) => around(x, 1280, 72)), ys = only.map(({ y }) => around(y, 720, 72));
       const [x, y] = [Math.min(...xs), Math.min(...ys)];
       part = [x, y, Math.max(...xs) + 144 - x, Math.max(...ys) + 144 - y];
     }
-    if (!picture.take(video, width, height, part, sweep)) (picture = byCanvas()).take(video, width, height);
+    if (!picture.take(video, width, height, part, !!sweep)) (picture = byCanvas()).take(video, width, height);
 
     /** The pad's buttons in a part of the picture. Places are those in a 720p picture, whatever the size of the stream. */
     const search = (x, y, w, h, known = []) => {
       return matchPrompts(picture.area(x, y, w, h), w, h, known.map((mark) => ({ ...mark, x: mark.x - x, y: mark.y - y, pressed: mark.down || down.includes(mark.button) })))
         .map((hit) => ({ ...hit, x: hit.x + x, y: hit.y + y }));
     };
-    if (sweep) return { hits: search(...part) };
+    if (sweep) return { hits: rows.flatMap((row) => search(...row)) };
     /** Where one is now: close to where it was, then further around. */
     const again = (mark) => {
       for (const reach of [24, 72]) {
@@ -929,6 +932,7 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
   // The marks on the screen. Where those that belong to something in the world were last, by their id, and when.
   let marks = [], about, places = {}, chasing = false;
   let sweeping = false, swept = -Infinity, found = [];          // buttons that may be new, for the next whole picture
+  let rows = 1, eager = false, took = Infinity;                 // how many quarters to go through at once; one is new; ms for the last whole picture
   const shadow = reportShadow && createShadowSampler(pad, reportShadow);
   let source = {}, stream = 0;                                 // counts up when the picture comes from elsewhere
   let words = null, reading = false, nextRead = 0;
@@ -974,19 +978,29 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
   async function lookAround() {
     if (!sweep || sweeping || mode !== 'auto' || document.hidden || pad.watching() === null) return;
     sweeping = true;
-    const from = video, { videoWidth: width, videoHeight: height } = from;
+    const from = video, { videoWidth: width, videoHeight: height } = from, start = performance.now();
     try {
-      const seen = await sweep(from, { width, height, sweep: true }, () => {});
-      if (seen && from === video && from.videoWidth === width) { swept = performance.now(); found.push(...seen.hits); }
+      const seen = await sweep(from, { width, height, sweep: rows }, () => {});
+      if (seen && from === video && from.videoWidth === width) {
+        swept = performance.now();
+        found.push(...seen.hits);
+        eager ||= seen.hits.some((hit) => marks.every((mark) => Math.hypot(hit.x - mark.x, hit.y - mark.y) > 10));
+        // All of it within one picture of the game, 33 ms. A quarter takes about a third of that.
+        rows = swept - start < (rows > 1 ? 33 : 12) ? 4 : 1;
+      }
     } catch { /* then the whole picture is gone through as well */ } finally { sweeping = false; }
+    if (eager) look();
   }
 
   async function look() {
     let wait = pad.watching();
-    if (wait && loose) wait = 0;            // a label has to keep up with what it is on
+    const idle = wait > 0;
+    // A label has to keep up with what it is on, and a new one to come at once. Else a quarter of the time is enough.
+    if (wait) wait = loose || eager ? 0 : Math.min(wait, 4 * took);
     const now = performance.now();
     if (busy || wait === null || now - last < wait || document.hidden) return;
     busy = true;
+    eager = false;
     last = now;
     const from = video, { videoWidth: width, videoHeight: height, srcObject } = video;
     const same = source.from === from && source.srcObject === srcObject && source.width === width;
@@ -998,7 +1012,8 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
       const also = pad.looksFor();
       const ocr = also.words && !reading && now >= nextRead ? recognition?.layout : undefined;
       const sample = srcObject?.active && srcObject.getVideoTracks().length ? shadow?.prepare(now, same) : undefined;
-      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: wait > 0, found: now - swept < 500 ? found.splice(0) : undefined, ring: also.ring, ocr, shadow: !!sample, at: places }, follow);
+      const seen = await read(from, { width, height, known, wheel: pad.choosing(), down: pad.pressing(), prompts: true, everywhere: idle, found: now - swept < 500 ? found.splice(0) : undefined, ring: also.ring, ocr, shadow: !!sample, at: places }, follow);
+      took = performance.now() - now;
       if (!seen || late()) return;
       if (seen.at) known = seen.at;
       follow(seen);
