@@ -481,6 +481,9 @@ test('the arrow that opens the list is found on bright land of the map, where it
       rgba.fill(sum / 4, 4 * (y * W + x), 4 * (y * W + x) + 3);
     }
     assert.deepEqual(matchPrompts(rgba, W, H).map(({ button }) => button), ['RIGHT'], `${down}`);
+    // The same in the browns of a shaded wall with white squares.
+    for (let i = 0; i < rgba.length; i += 4) { rgba[i] += 15; rgba[i + 2] -= 15; }
+    assert.deepEqual(matchPrompts(rgba, W, H), [], `${down}, brown`);
   }
 });
 
