@@ -33,13 +33,13 @@ test('with the VODKA keys: what the pad gets', async () => {
   }
 });
 
-test('a key of GTA V on a PC comes before the one of VODKA: the middle button is the phone, Alt the wheel of the partner', async () => {
+test('a key of GTA V on a PC comes before the one of VODKA: Alt is the wheel of the partner; the phone is on T', async () => {
   const world = await makeWorld({}, { keys: LAYOUT });
   for (const place of ['on foot', 'F1', 'F2']) {
     if (place !== 'on foot') world.tap(place);
-    world.fire('mousedown', { button: 1 });
+    world.down('KeyT');
     assert.deepEqual(world.using(), ['UP'], `the phone, ${place}`);
-    world.fire('mouseup', { button: 1 });
+    world.up('KeyT');
     world.wait(700);
     world.down('AltLeft');
     assert.deepEqual(world.using(), ['RIGHT'], `the partner, ${place}`);

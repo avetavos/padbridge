@@ -193,7 +193,7 @@ test('GTA VI lock control accepts a short drag and wheel nudges without switchin
   const p = page({ tester: true, lowLatency: true });
   p.capture();
   p.down('F3');
-  p.down('KeyT');
+  p.down('KeyJ');
   p.input('mousemove', { movementX: 30, movementY: 0 }); // 0.95 mm at 800 DPI
   assert.deepEqual([...p.poll(4)[0].axes], [0, 0, 1, 0]);
   p.input('wheel', { deltaY: 100 });
@@ -202,7 +202,7 @@ test('GTA VI lock control accepts a short drag and wheel nudges without switchin
   assert.ok(Math.abs(Math.atan2(pad.axes[3], pad.axes[2]) - Math.PI / 36) < 1e-9);
   p.input('wheel', { deltaY: -100 });
   assert.ok(Math.abs(p.poll(4)[0].axes[3]) < 1e-9);
-  p.up('KeyT');
+  p.up('KeyJ');
   assert.deepEqual([...p.poll()[0].axes], [0, 0, 0, 0]);
   p.input('wheel', { deltaY: 100 });
   assert.equal(p.poll()[0].buttons[13].pressed, true);
@@ -212,7 +212,7 @@ test('holding T and an arrow rotates the stick at a fixed speed and releasing th
   for (const ms of [4, 16]) {
     const p = page({ tester: true });
     p.capture();
-    p.down('KeyT');
+    p.down('KeyJ');
     p.down('ArrowRight');
     for (let elapsed = 0; elapsed < 1200; elapsed += ms) {
       const [pad] = p.poll(ms);
@@ -223,7 +223,7 @@ test('holding T and an arrow rotates the stick at a fixed speed and releasing th
     assert.ok(Math.abs(held.axes[2] - 1) < 1e-9 && Math.abs(held.axes[3]) < 1e-9);
     p.down('ArrowLeft');
     assert.ok(p.poll(20)[0].axes[3] < 0);
-    p.up('KeyT');
+    p.up('KeyJ');
     assert.deepEqual([...p.poll()[0].axes], [0, 0, 0, 0]);
     p.up('ArrowLeft');
     p.down('ArrowLeft');
@@ -573,12 +573,12 @@ test('PC labels follow the situation, rebinds and capture', (t) => {
   assert.deepEqual(shown('A', 'B', 'X', 'Y', 'first'), { A: 'Space', B: 'Ctrl', X: 'R', Y: 'F', first: 'E' });
   assert.deepEqual({ ...p.prompts.labels.chord }, { 'LS+RS': 'Caps' }, 'Focus');
   assert.deepEqual(shown('LT', 'RT', 'LB', 'RB', 'LS', 'RS', 'L', 'R'), { LT: 'M2', RT: 'M1', LB: 'Tab', RB: 'Q', LS: 'Shift', RS: 'C', L: 'WASD', R: 'เมาส์' });
-  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: 'M3', DOWN: 'Z', LEFT: '←', MENU: 'Esc', VIEW: 'V' });
+  assert.deepEqual(shown('UP', 'DOWN', 'LEFT', 'MENU', 'VIEW'), { UP: 'T', DOWN: 'Z', LEFT: '←', MENU: 'Esc', VIEW: 'V' });
   assert.equal(p.prompts.labels.UD, 'ล้อ↕', 'up and down, which is zoom, before the keys for it are up');
   assert.equal(p.prompts.labels.RY, 'เมาส์↕');
   assert.equal(p.prompts.labels.LY, 'WS');
-  p.input('mousedown', { button: 1 });
-  p.input('mouseup', { button: 1 });
+  p.down('KeyT');
+  p.up('KeyT');
   p.poll(300);
   p.look({ ui: 'list' });
   assert.deepEqual(shown('RY', 'B'), { RY: '↑↓', B: '⌫' }, 'SCROLL in the messages of the phone');
