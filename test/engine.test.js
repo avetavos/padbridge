@@ -1066,6 +1066,23 @@ test('each notch is the next weapon, also when the last wheel was seen fading wi
     assert.equal(game.weapon, weapon);
   }
 });
+test('the first notch waits to see which places are empty, later ones do not', async () => {
+  const { world, game } = await play({ filled: 0b100110 });
+  game.slotsAt = 650;                           // as in the game: blurred first, the places a little later
+  const notch = () => {
+    const from = game.now();
+    world.fire('wheel', { deltaY: 100 });
+    game.wait(100);
+    while (game.on.includes('LB')) game.wait(10);
+    game.wait(300);
+    return game.now() - from - 300;
+  };
+  notch();
+  assert.equal(game.weapon, 5, '3 and 4 hold nothing to fight with');
+  const took = notch();
+  assert.equal(game.weapon, 1);
+  assert.ok(took < 650, `${took} ms`);
+});
 test('from M until the map is there nothing else gets through, not even what was held before', async () => {
   const { world, game } = await play();
   world.down('KeyW');

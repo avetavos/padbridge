@@ -520,7 +520,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function turnWheel(now) {
     // The wheel is there 450 ms after the press at the soonest. A bright door can look like a slot before that.
     const seen = now - sight.slotAt < 150 && sight.slotAt > wheel.from + 400 ? sight.slot : null;
-    if (wheel.turns && (seen !== null || now - wheel.from > 450)) {
+    // Until it is known which places are empty, wait for them to show: pointing at an empty one changes nothing.
+    if (wheel.turns && (seen !== null || now - wheel.from > (sight.filled === undefined ? 1000 : 450))) {
       // Go on from the weapon in hand, past places with nothing in them.
       wheel.target ??= seen ?? wheel.guess;
       for (const way = Math.sign(wheel.turns); wheel.turns; wheel.turns -= way) {
