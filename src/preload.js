@@ -24,7 +24,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const OVER = ['phone', 'weapons', 'radio', 'markers', 'partner', 'scope', 'workout', 'studio'];      // keys laid over those of a place
   const isMac = navigator.userAgent.includes('Mac');
   // Movement faster than the game can turn is finished afterwards, up to this long.
-  const CARRY_MS = 300;
+  // It was 300: a camera that goes on after the hand has stopped makes players sick.
+  const CARRY_MS = 50;
   // Steering with keys: first response, then the time to reach full lock and to let go.
   const STEER_START = 0.25;
   const STEER_IN_MS = 160;
