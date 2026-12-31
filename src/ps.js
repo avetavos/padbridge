@@ -111,6 +111,27 @@ const AWAY = {
   psn: 'ถาม PlayStation Network ไม่สำเร็จ ตรวจอินเทอร์เน็ต หรือกด F5 แล้วลงชื่อเข้าใช้ใหม่',
 };
 
+/** What a failed try through PSN says of the console, for its card. Any other failure says only that it failed. */
+const LOST = {
+  start: ['ออฟไลน์หรือปิดเครื่อง', 'ลองต่อเมื่อครู่แล้วเครื่องไม่ตอบ ตรวจว่าเครื่องเปิดหรือพักอยู่ และต่ออินเทอร์เน็ต'],
+  unreachable: ['ต่อไม่ถึง', 'เครื่องตอบแล้ว แต่เครือข่ายของสองฝั่งต่อถึงกันโดยตรงไม่ได้'],
+};
+
+/**
+ * The card of a console in the list, in the player's words: what is known of it, and what a click will do.
+ * On and in rest mode are what the console itself answers on this network. One that does not answer may be off,
+ * cut off or somewhere else: PSN does not say which. Only a try through PSN tells, and `failed` is what the last one came to.
+ */
+function consoleCard({ remote, registered, awake }, failed) {
+  const first = registered ? '' : 'ครั้งแรกจะลงทะเบียนให้เอง';
+  if (!remote) return { tone: 'closed', status: 'ปิด Remote Play', hint: 'เปิดได้ที่ Settings > System > Remote Play ของเครื่อง', action: '' };
+  if (awake) return { tone: 'on', status: 'เปิดอยู่', hint: first, action: 'เล่นบนเครื่องนี้' };
+  if (awake === false) return { tone: 'rest', status: 'โหมดพัก', hint: `แอปจะปลุกให้${first && ` และ${first}`}`, action: 'ปลุกแล้วเล่น' };
+  if (!failed) return { tone: 'away', status: 'ไม่ตอบในเครือข่ายนี้', hint: 'อาจปิดอยู่หรืออยู่ที่อื่น แอปจะลองต่อผ่านอินเทอร์เน็ต', action: 'เล่นผ่านอินเทอร์เน็ต' };
+  const [status, hint] = LOST[failed] ?? ['ต่อไม่สำเร็จ', 'ลองต่อผ่านอินเทอร์เน็ตเมื่อครู่แล้วไม่สำเร็จ'];
+  return { tone: 'lost', status, hint, action: 'ลองอีกครั้ง' };
+}
+
 // A console answers a search on the local network: a PS5 on port 9302, a PS4 on 987.
 const SEARCH = [[9302, '00030010'], [987, '00020020']];
 
@@ -197,6 +218,9 @@ function createBridge(dir, log, say) {
   let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null;
   // The consoles of the account as last asked: the play window only names one of these.
   let known = [], signIn = null;
+  // What the last try through PSN came to, by the id of the console, and the id of the one being reached that way now.
+  const lost = new Map();
+  let reaching = '';
   // chiaki-ng keeps its settings where macOS keeps those of every program.
   const SETTINGS = 'com.chiaki.Chiaki';
   /** The number that wakes a console. Read when it is needed, and never kept or written down: it is a secret of the player. */
@@ -223,7 +247,8 @@ function createBridge(dir, log, say) {
           if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error/i.test(line)) log(name, line);
           if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแสดงไม่ได้ กด F5 เพื่อลองใหม่');
           if (/No configuration found/.test(line)) why = 'เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์เครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
-          why = AWAY[padAnswer(line).error] ?? why;
+          const { error } = padAnswer(line);
+          if (AWAY[error]) { why = AWAY[error]; if (reaching) lost.set(reaching, error); }
         }
       });
     }
@@ -244,6 +269,8 @@ function createBridge(dir, log, say) {
     const chosen = known.find((one) => one.name === name);
     if (!chosen) return 'ไม่รู้จักเครื่องนี้ กด F5 แล้วเลือกเครื่องอีกครั้ง';
     wanted = true;
+    reaching = chosen.awake === null ? chosen.duid : '';
+    lost.delete(chosen.duid);
     let host = '';
     // Not on this network: chiaki-ng finds the way through PSN, wakes the console and registers for the session itself.
     if (chosen.awake === null) say(`กำลังต่อ ${name} ผ่านอินเทอร์เน็ต ใช้เวลาได้ถึงหนึ่งนาที`);
@@ -321,7 +348,7 @@ function createBridge(dir, log, say) {
       signIn = typeof answer.signin === 'string' && typeof answer.back === 'string' ? { url: answer.signin, back: answer.back } : signIn;
       if (!Array.isArray(answer.consoles)) return answer.error ? { problem: 'ถาม PlayStation Network ไม่สำเร็จ ตรวจอินเทอร์เน็ตแล้วลองอีกครั้ง หรือลงชื่อเข้าใช้ใหม่' } : { signedOut: true };
       known = consoleList(answer.consoles, found);
-      return { consoles: known.map(({ name, remote, registered, awake }) => ({ name, remote, registered, awake })) };
+      return { consoles: known.map((one) => ({ name: one.name, ...consoleCard(one, lost.get(one.duid)) })) };
     },
     /** Where the player signs in to PSN and the address Sony sends the browser to afterwards, as chiaki-ng gives them. */
     async signInPage() {
@@ -344,4 +371,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, streamArgs, parseConsole, findConsoles, wakeCredential, wake, createBridge };
+module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, createBridge };

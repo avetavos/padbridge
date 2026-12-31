@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS } = require('../src/ps');
+const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS } = require('../src/ps');
 const { sanitize, changes } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -134,6 +134,28 @@ test('a console that is asleep is told to wake up, with the key of its registrat
 });
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
+
+test('each console says what is known of it: on, in rest mode, not answering here, or what the last try came to', () => {
+  const card = (one, failed) => consoleCard({ remote: true, registered: true, awake: null, ...one }, failed);
+  assert.deepEqual(card({ awake: true }), { tone: 'on', status: 'เปิดอยู่', hint: '', action: 'เล่นบนเครื่องนี้' });
+  assert.deepEqual(card({ awake: false }), { tone: 'rest', status: 'โหมดพัก', hint: 'แอปจะปลุกให้', action: 'ปลุกแล้วเล่น' });
+  assert.match(card({ awake: false, registered: false }).hint, /ปลุก.*ลงทะเบียน/);
+  assert.match(card({ awake: true, registered: false }).hint, /ลงทะเบียน/);
+  // Nothing tells whether a console that does not answer here is off or somewhere else, so the card claims neither.
+  assert.deepEqual([card({}).tone, card({}).status, card({}).action], ['away', 'ไม่ตอบในเครือข่ายนี้', 'เล่นผ่านอินเทอร์เน็ต']);
+  assert.match(card({}).hint, /ปิดอยู่.*ที่อื่น|ที่อื่น.*ปิดอยู่/);
+  // A try through PSN is the only thing that tells more, and the card keeps what it came to.
+  assert.deepEqual([card({}, 'start').tone, card({}, 'start').status], ['lost', 'ออฟไลน์หรือปิดเครื่อง']);
+  assert.equal(card({}, 'unreachable').status, 'ต่อไม่ถึง');
+  assert.equal(card({}, 'connect').status, 'ต่อไม่สำเร็จ');
+  for (const failed of ['start', 'unreachable', 'connect', 'psn']) assert.equal(card({}, failed).action, 'ลองอีกครั้ง', failed);
+  // What the console itself says now counts for more than a try that failed.
+  assert.equal(card({ awake: true }, 'start').status, 'เปิดอยู่');
+  // Remote Play is off on the console: nothing to click, whatever else is known.
+  for (const one of [{ remote: false }, { remote: false, awake: true }]) assert.deepEqual([card(one, 'start').status, card(one).action, card(one).tone], ['ปิด Remote Play', '', 'closed']);
+  // The page shows these as they are.
+  for (const part of ['one.status, one.tone', 'one.hint', 'one.action']) assert.ok(read('src/playstation/page.js').includes(part), part);
+});
 
 test('the console in the list is a photograph of a real one, and the page says whose it is', () => {
   const page = read('src/playstation/index.html'), notice = read('src/playstation/NOTICE');

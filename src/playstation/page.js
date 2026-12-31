@@ -58,11 +58,6 @@ setInterval(() => {
 const pick = document.querySelector('#pick'), list = document.querySelector('#consoles'), signin = document.querySelector('#signin');
 const picture = document.querySelector('#console').content;
 const element = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
-/** Where a console is and what a click on it will do, for the player. */
-const state = ({ remote, registered, awake }) => (!remote ? 'ปิด Remote Play อยู่ เปิดได้ที่ Settings > System > Remote Play ของเครื่อง'
-  : awake === null ? 'อยู่นอกเครือข่ายนี้ แอปจะต่อผ่านอินเทอร์เน็ต'
-  : `${awake ? 'เปิดอยู่' : 'พักอยู่ แอปจะปลุกให้'}${registered ? '' : ' และครั้งแรกจะลงทะเบียนให้เอง'}`);
-
 /** Plays on the console the player chose. */
 async function play(name) {
   pick.hidden = true;
@@ -90,10 +85,12 @@ async function choose() {
   if (!consoles) { say(problem); signin.hidden = false; return; }
   say(consoles.length ? '' : 'บัญชีนี้ยังไม่มี PS5 ลงชื่อเข้าใช้ที่เครื่อง PS5 ด้วยบัญชีเดียวกันก่อน');
   list.replaceChildren(...consoles.map((one) => {
-    const button = element('button', ''), away = one.awake === null;
-    button.append(picture.cloneNode(true), element('b', one.name), element('small', state(one), !one.remote ? '' : away ? 'away' : one.awake ? 'on' : 'rest'));
-    if (one.remote) button.append(element('em', away ? 'เล่นผ่านอินเทอร์เน็ต' : one.awake ? 'เล่นบนเครื่องนี้' : 'ปลุกแล้วเล่น'));
-    button.disabled = !one.remote;
+    // What is known of the console and what a click will do, in words the app made (consoleCard() in src/ps.js).
+    const button = element('button', '');
+    button.append(picture.cloneNode(true), element('b', one.name), element('small', one.status, one.tone));
+    if (one.hint) button.append(element('span', one.hint));
+    if (one.action) button.append(element('em', one.action));
+    button.disabled = !one.action;
     button.onclick = () => play(one.name);
     return button;
   }));
