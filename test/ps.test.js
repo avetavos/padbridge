@@ -281,6 +281,12 @@ test('the picture of a PlayStation takes the whole screen when it comes, and the
   assert.match(main, /if \(!fromPS\(e\)\) return null;\s*leaveScreen\(\);/);
 });
 
+test('the picture of a PlayStation reaches the play window on loopback, also on Windows', () => {
+  // A page that may use every address of the computer ties a socket to each, and on Windows none of those gets to
+  // 127.0.0.1, where MediaMTX is: no picture ever came. Tied to none, it does. Only for our own page: Xbox is elsewhere.
+  assert.match(read('src/main.js'), /\n  if \(ps\) webContents\.setWebRTCIPHandlingPolicy\('default_public_interface_only'\);/);
+});
+
 test('the PlayStation pages wear the dark of the PS App, and each window opens in that colour', () => {
   const style = read('src/playstation/style.css'), main = read('src/main.js');
   // Measured from the owner's pictures of the PS App: the page, and the card on it.
@@ -415,21 +421,22 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
   fs.writeFileSync(path.join(dir, 'fake.js'), `
     const fs = require('node:fs'), path = require('node:path');
     const say = (answer) => fs.writeSync(1, 'PADBRIDGE ' + JSON.stringify(answer) + '\\n');
-    const [, , command, ...rest] = process.argv, { PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, CHIAKI_STREAM_OUT_URL } = process.env;
+    const [, , command, ...rest] = process.argv, { PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, QT_FORCE_STDERR_LOGGING, CHIAKI_STREAM_OUT_URL } = process.env;
     if (/mediamtx/.test(process.argv0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);   // until it is killed
     if (command === 'consoles') say({ signin: 'https://sony/?', back: 'https://back/', consoles: [{ name: 'PS5-123', duid: '${duid}', remote: true, registered: true }] });
     if (command === 'stream') {
       say({ pin: 'wanted' });
+      fs.writeSync(2, 'chiaki.gui: Failed initializing OpenGL backend\\nchiaki.gui: nothing to tell\\n');
       const heard = fs.readFileSync(0, 'utf8');                 // until the app ends it
-      fs.writeFileSync(${JSON.stringify(told)}, JSON.stringify({ rest, heard, PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, out: CHIAKI_STREAM_OUT_URL }));
+      fs.writeFileSync(${JSON.stringify(told)}, JSON.stringify({ rest, heard, PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, QT_FORCE_STDERR_LOGGING, out: CHIAKI_STREAM_OUT_URL }));
     }
     process.exit(0);`);
   // A link needs rights on Windows that a player's account does not have.
   for (const name of ['chiaki.exe', 'mediamtx.exe']) (process.platform === 'win32' ? fs.copyFileSync : fs.symlinkSync)(process.execPath, path.join(dir, name));
   const before = { NODE_OPTIONS: process.env.NODE_OPTIONS, PADBRIDGE_PS_BRIDGE: process.env.PADBRIDGE_PS_BRIDGE };
   Object.assign(process.env, { NODE_OPTIONS: `--require="${path.join(dir, 'fake.js').replaceAll('\\', '/')}"`, PADBRIDGE_PS_BRIDGE: dir });
-  const said = [];
-  const bridge = createBridge(path.join(dir, 'data'), () => {}, (text, kind) => said.push(kind));
+  const said = [], logged = [];
+  const bridge = createBridge(path.join(dir, 'data'), (_name, line) => logged.push(line), (text, kind) => said.push(kind));
   t.after(async () => {
     await bridge.stop();
     for (const [key, value] of Object.entries(before)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -443,7 +450,9 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
   bridge.pin('0123');
   await bridge.stop();
   const { out, ...rest } = JSON.parse(fs.readFileSync(told, 'utf8'));
-  assert.deepEqual(rest, { rest: [duid], heard: '0123\n', PADBRIDGE_NO_WINDOW: '1', SDL_AUDIODRIVER: 'dummy' });
+  assert.deepEqual(rest, { rest: [duid], heard: '0123\n', PADBRIDGE_NO_WINDOW: '1', SDL_AUDIODRIVER: 'dummy', QT_FORCE_STDERR_LOGGING: '1' });
+  // A computer that cannot draw ends chiaki-ng at once: the log says why, and Windows shows that only when asked.
+  assert.deepEqual(logged.filter((line) => /chiaki\.gui/.test(line)), ['chiaki.gui: Failed initializing OpenGL backend']);
   assert.match(out, /^rtsp:\/\/padbridge:[0-9a-f]{48}@127\.0\.0\.1:8554\/console$/);
 });
 

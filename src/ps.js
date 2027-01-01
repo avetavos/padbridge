@@ -271,7 +271,7 @@ function createBridge(dir, log, say) {
     for (const out of [child.stdout, child.stderr]) {
       out.setEncoding('utf8').on('data', (text) => {
         for (const line of text.split('\n')) {
-          if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error/i.test(line)) log(name, line);
+          if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error|Failed init/i.test(line)) log(name, line);
           if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแอปยังแสดงไม่ได้', true);
           if (/No configuration found/.test(line)) why = 'PlayStation เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์ กลับไปหน้าเลือกเครื่องแล้วเลือกเครื่องนี้อีกครั้ง';
           const { error, pin } = padAnswer(line);
@@ -347,10 +347,11 @@ function createBridge(dir, log, say) {
     if (!client) {
       why = '';
       // SDL_AUDIODRIVER: the play window plays the sound, so chiaki-ng must not play it as well.
+      // QT_FORCE_STDERR_LOGGING: on Windows its warnings would go to a debugger only.
       began = Date.now();
       ping = null;
       const mine = client = run('chiaki', found.chiaki, streamArgs(chosen, host), {
-        CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy', PADBRIDGE_NO_WINDOW: '1',
+        CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy', PADBRIDGE_NO_WINDOW: '1', QT_FORCE_STDERR_LOGGING: '1',
         CHIAKI_STREAM_OUT_URL: `rtsp://${USER}:${secret}@127.0.0.1:${PORTS.rtsp}/console`,
       });
       mine.on('exit', (code) => {

@@ -179,6 +179,8 @@ function openPlay() {
       : { partition: PLAY_PARTITION, backgroundThrottling: false }),
   });
   const { webContents } = playWindow;
+  // Windows lets no socket that is tied to a network card reach 127.0.0.1, where the picture of the PlayStation is.
+  if (ps) webContents.setWebRTCIPHandlingPolicy('default_public_interface_only');
   watchForProblems(webContents);
   webContents.on('will-navigate', (e) => {
     if (ps ? e.url !== PS_URL : !isAllowed(e.url)) { e.preventDefault(); openOutside(e.url); }
