@@ -218,7 +218,8 @@ const COMMANDS = {
         cmd('PREV_PLACE', 'ที่ก่อนหน้าในหมวด', ['ArrowLeft'], { hold: ['LEFT'] }), cmd('NEXT_PLACE', 'ที่ถัดไปในหมวด', ['ArrowRight'], { hold: ['RIGHT'] }),
         cmd('RECENTER', 'กลับมาที่ตัวละคร', ['KeyC'], { hold: ['LS'] }), cmd('VIEW', 'มุมมอง 2D / 3D', ['KeyV'], { hold: ['RS'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
-        // Nothing for B, so that a stray click does not leave the map. Escape does; see onEscape() in preload.js.
+        // B is on no button of the mouse, so that a stray click does not leave the map. Escape sends it too; see onEscape() in preload.js.
+        cmd('LEAVE', 'ย้อนกลับหนึ่งขั้น เช่นกลับไปเมนูที่เปิดแผนที่', ['Backspace'], { hold: ['B'] }),
         cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม / ปิดรายการบนแผนที่', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
