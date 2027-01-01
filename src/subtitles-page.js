@@ -46,6 +46,22 @@ function soften(rgba, grey) {
   return { white, second };
 }
 
+/** How much of a box of the picture that `soften` made is as white as letters, 0 to 1; 1 for a box with nothing in it. */
+function whiteIn(grey, left, right, up, down) {
+  const from = Math.max(0, Math.round(left)), to = Math.min(BAND.width, Math.round(right)), top = Math.max(0, Math.round(up)), bottom = Math.min(BAND.height, Math.round(down));
+  if (to <= from || bottom <= top) return 1;
+  let white = 0;
+  for (let y = top; y < bottom; y++) for (let j = y * BAND.width + from, end = y * BAND.width + to; j < end; j++) if (grey[j] < 128) white += 1;
+  return white / ((to - from) * (bottom - top));
+}
+
+/**
+ * The rows that stand where `soften` left white letters. The Mac reader is given the picture of the game as it
+ * is, and reads a sign or a shirt of the scene too: nothing of those is as white as a line of the game (0 on all
+ * 49 readings of one sign), and 0.06 or more of the place of a line is (1,981 readings of two recordings).
+ */
+const lettered = (rows, grey) => rows.filter((row) => whiteIn(grey, row.x, row.x + row.w, row.y, row.y + row.h) >= 0.03);
+
 /**
  * How much of the place where the rest of a row would be, were it a row of the game read in part, is as white as
  * letters: 0 to 1, in the picture that `soften` made. The game centres its rows, so a row that is off the middle
@@ -55,13 +71,8 @@ function soften(rgba, grey) {
  * sits 40 pixels off on its own dark plate, 0 on all 17 readings of one.
  */
 function restOf(row, grey) {
-  const off = row.x + row.w / 2 - BAND.width / 2;
-  const from = Math.max(0, Math.round(off > 0 ? BAND.width - row.x - row.w : row.x + row.w)), to = Math.min(BAND.width, Math.round(off > 0 ? row.x : BAND.width - row.x));
-  const top = Math.max(0, Math.round(row.y)), bottom = Math.min(BAND.height, Math.round(row.y + row.h));
-  if (to <= from || bottom <= top) return 1;                 // no room to look at: then it may be a piece
-  let white = 0;
-  for (let y = top; y < bottom; y++) for (let j = y * BAND.width + from, end = y * BAND.width + to; j < end; j++) if (grey[j] < 128) white += 1;
-  return white / ((to - from) * (bottom - top));
+  const off = row.x + row.w / 2 - BAND.width / 2;                // with no room to look at it may be a piece: 1
+  return whiteIn(grey, off > 0 ? BAND.width - row.x - row.w : row.x + row.w, off > 0 ? row.x : BAND.width - row.x, row.y, row.y + row.h);
 }
 
 /**
@@ -241,6 +252,9 @@ function watchSubtitles(ipc) {
   canvas.height = BAND.height;
   const paint = canvas.getContext('2d', { willReadFrequently: true });
   const grey = new Uint8Array(BAND.width * BAND.height);
+  // The reader of Windows needs the picture that soften() makes. The careful reader of macOS reads the game's own
+  // picture better: over a lamp or the sky soften() leaves a dark patch behind the letters (see docs/experiments.md).
+  const colour = process.platform === 'darwin';
   const layer = document.createElement('div');
   layer.style.cssText = 'position:fixed;inset:0;z-index:2147483645;pointer-events:none';
   const drawn = new Map();                                        // id of a line -> what is on the screen for it
@@ -321,12 +335,14 @@ function watchSubtitles(ipc) {
     try {
       const u = of.videoWidth / 1920, v = of.videoHeight / 1080;
       paint.drawImage(of, BAND.x * u, BAND.y * v, BAND.width * u, BAND.height * v, 0, 0, BAND.width, BAND.height);
-      const { white, second } = soften(paint.getImageData(0, 0, BAND.width, BAND.height).data, grey);
+      const picture = paint.getImageData(0, 0, BAND.width, BAND.height).data;
+      const { white, second } = soften(picture, grey);
       // No white letters, no read: most of the game is not talk. The first read starts the reader.
-      const read = !white && warm ? { rows: [] } : await ipc.invoke('subs:read', grey);
+      const read = !white && warm ? { rows: [] } : await ipc.invoke('subs:read', colour ? new Uint8Array(picture.buffer) : grey);
       warm = true;
       if (read === null) { none = true; tell('ซับไทย: เครื่องนี้ไม่มีตัวอ่านข้อความภาษาอังกฤษ'); return; }
       if (of !== video || !on) return;
+      if (colour) read.rows = lettered(read.rows, grey);
       // Numbers only, twice a minute: why a line was not read cannot be seen from the lines that were.
       seen.looks += 1;
       if (white) seen.reads += 1;
@@ -370,4 +386,4 @@ function watchSubtitles(ipc) {
 
 if (typeof process !== 'undefined' && process.type === 'renderer') {
   if (window.top === window) watchSubtitles(require('electron').ipcRenderer);
-} else module.exports = { BAND, soften, restOf, createTracker };
+} else module.exports = { BAND, soften, restOf, lettered, createTracker };

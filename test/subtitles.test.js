@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { BAND, soften, restOf, createTracker } = require('../src/subtitles-page');
-const { keyOf, thaiOnly, createTranslator } = require('../src/subtitles');
+const { BAND, soften, restOf, lettered, createTracker } = require('../src/subtitles-page');
+const { keyOf, thaiOnly, createMacReader, createTranslator } = require('../src/subtitles');
 const { codeOf } = require('../src/subtitle-text');
 const { sanitize } = require('../src/config');
 
@@ -20,6 +20,19 @@ test('only what is as white as a subtitle is left for the reader, as dark letter
   assert.equal(soften(band(225, [150, 150, 150], [190, 190, 190], [250, 250, 60]), grey).white, 225); // a stream with greyer letters
   assert.deepEqual([...grey.subarray(398)], [0, 0, 255, 128, 0]);
   assert.equal(soften(band(120, [90, 90, 90], [100, 100, 100], [250, 250, 60]), grey).white, 0);   // a dark scene with no line
+});
+
+test('the Mac reader is given the picture of the game as it is and reads it with care, and words that are not white are no line', async () => {
+  const calls = [], found = [{ text: 'Hold it right there.', x: 0.5, y: 0.6, w: 0.25, h: 0.3 }, { text: '12:40', x: 0.9, y: 0.5, w: 0.05, h: 0.2 }];
+  const read = createMacReader({ recognize: async (...given) => { calls.push(given); return found; } }), picture = new Uint8Array(BAND.width * BAND.height * 4);
+  assert.deepEqual((await read(picture)).rows, [{ x: 540, y: 54, w: 360, h: 36, text: 'Hold it right there.' }]);     // the clock is off the middle
+  assert.deepEqual(calls, [[picture, 1440, 120]]);
+  assert.deepEqual((await read(new Uint8Array(BAND.width * BAND.height))).rows, []);     // not the picture that soften() made
+  assert.equal(calls.length, 1);
+  // In that picture the reader sees a sign of the scene too. Where a line of the game is, soften() left its white letters.
+  const grey = new Uint8Array(BAND.width * BAND.height).fill(255), line = row('I will not be long.'), sign = { text: 'MOTEL', x: 660, y: 2, w: 90, h: 22 };
+  for (let y = line.y; y < line.y + line.h; y++) for (let x = line.x; x < line.x + line.w; x += 10) grey[y * BAND.width + x] = 0;
+  assert.deepEqual(lettered([line, sign], grey), [line]);
 });
 
 test('the grey row of a second speaker, under the white row of the first, is left for the reader too', () => {

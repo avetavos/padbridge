@@ -18,6 +18,6 @@
 	],
 	"vars": {
 		// What the model should know of the game. The key of the model is a secret: `npx wrangler secret put SUB_KEY`.
-		"GAME": "it is set in the state of Leonida, a made-up Florida: Vice City, the Leonida Keys (\"the Keys\"), Grassrivers, Port Gellhorn, Ambrosia, Mount Kalaga. People: Jason Duval (a man, was in the army, works for smugglers), Lucia Caminos (a woman, just out of Leonida Penitentiary), Cal Hampton (Jason's friend), Boobie Ike (a man who owns a club and a studio in Vice City), Dre'Quan Priest (a music producer), Real Dimez (two women who rap), Raul Bautista (a bank robber), Brian Heder (runs drugs by boat in the Keys). These are names: never translate them. People talk American street talk with some Spanish."
+		"GAME": "it is set in the state of Leonida, a made-up Florida: Vice City, the Leonida Keys (\"the Keys\"), Grassrivers, Port Gellhorn, Ambrosia, Mount Kalaga. People, each with the Thai spelling to use: Jason Duval = เจสัน ดูวาล (a man, was in the army, works for smugglers), Lucia Caminos = ลูเซีย คามิโนส (a woman, just out of Leonida Penitentiary), Cal Hampton = แคล แฮมป์ตัน (Jason's friend), Boobie Ike = บูบี้ ไอค์ (a man who owns a club and a studio in Vice City), Dre'Quan Priest = เดรควอน พรีสต์ (a music producer), Raul Bautista = ราอูล เบาติสตา (a bank robber), Brian Heder = ไบรอัน เฮเดอร์ (runs drugs by boat in the Keys). Real Dimez are two women who rap: that name and the names of places stay in English. People talk American street talk with some Spanish."
 	}
 }

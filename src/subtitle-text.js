@@ -32,6 +32,10 @@ function thaiOnly(thai, english) {
   return /[\u0E01-\u0E3A\u0E40-\u0E4E]/.test(thai) && !thai.toLowerCase().includes(words.slice(0, 4).join(' '));
 }
 
+// The owner's rule of 1 Jan 2027: a player who does not read English reads a name easier in Thai letters, and a
+// name has to look the same in every line. It was "Keep names in English".
+const NAMES = 'Write the name of a person in Thai letters by its sound, never by what it means, and spell one name the same way every time; other names (places, brands, gangs) stay as they are.';
+
 /**
  * The rules the model gets. `context` is what it should know of the game, if there is anything to tell.
  * Short above all: in the live game a line was on the screen for 1.6 s, and the player could not read to the end
@@ -42,7 +46,7 @@ const rules = (context) => 'You translate subtitle lines of a crime game from En
   'natural spoken Thai that keeps what the line means, with fewer letters than the English line. Leave out filler words, repeated words, ' +
   'and pronouns and end particles that Thai does not need. Translate slang and idioms by what they mean, never word by word. ' +
   'Match the register of the line: street talk stays street talk with swearing as strong as the original, formal speech stays formal. ' +
-  'Keep names in English. A line can be a piece of a sentence that goes on in the next line: translate only the piece. ' +
+  `${NAMES} A line can be a piece of a sentence that goes on in the next line: translate only the piece. ` +
   'The text was read from the screen and can have a wrong letter. Reply in Thai script with the Thai line only, and no full stop at its end.' +
   (context ? ` About the game: ${context}` : '');
 
@@ -60,7 +64,7 @@ const second = (context) => 'You edit the Thai subtitles of a crime game. You ge
   'Thai that keeps what the line means, with fewer letters than the English line. Leave out filler words, repeated words, and pronouns and ' +
   'end particles that Thai does not need. Translate slang and idioms by what they mean, never word by word. Match the register of the line: ' +
   'street talk stays street talk with swearing as strong as the original, formal speech stays formal, and a line without swearing gets ' +
-  'none. Keep names in English. A piece of a sentence is translated as that piece only. No full stop at the end. ' +
+  `none. ${NAMES} A piece of a sentence is translated as that piece only. No full stop at the end. ` +
   'Use the lines around a line to know who speaks to whom, what a word points at, and what it means here. Change a line only when its ' +
   'meaning is wrong, when a Thai speaker would not say it so, or when it can be shorter with nothing lost. ' +
   'Answer with JSON only, with the lines you change and no others: {"lines":[[number,"Thai"],...]}' +
