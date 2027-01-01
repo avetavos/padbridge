@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const { BAND, soften, sameLetters, restOf, lettered, createTracker } = require('../src/subtitles-page');
-const { keyOf, thaiOnly, createReader, createMacReader, createTranslator } = require('../src/subtitles');
+const { keyOf, thaiOnly, createReader, createMacReader, createTranslator, createList } = require('../src/subtitles');
 const { packList, openList } = require('../src/subtitle-list');
 const { codeOf } = require('../src/subtitle-text');
 const { sanitize } = require('../src/config');
@@ -488,6 +488,51 @@ test('a line of the whole-game list is never asked for, also when it was read wi
   assert.equal(lines.shown(710)[0].thai, 'เจอกันที่ท่าเรือ');
   lines.heard(1, 'เจอกันที่ท่าเก่า', 'memory', 720);
   assert.equal(lines.shown(730)[0].thai, 'เจอกันที่ท่าเก่า');
+});
+
+test('the list of the whole game comes from the server when the app opens, and again only when there is a newer one', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'padbridge-subs-')), 'subtitles-all.gz');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+  const line = 'Meet me by the old lighthouse at nine.', made = (thai) => packList([[line, thai]]);
+  let there = { tag: '"one"', body: made('เจอกันเก้าโมง') }, list = null;
+  const knows = () => list()?.find(line).thai, kept = () => { try { return fs.readFileSync(`${file}.tag`, 'utf8'); } catch { return null; } };
+  // One start of the app: what the server was asked with, and what the list knew by then; what the log says; what the list knows in the end.
+  const start = async (relay = 'http://server/') => {
+    const asked = [], said = [];
+    const fetch = async (address, { headers }) => {
+      asked.push([address, headers['if-none-match'], knows()]);
+      if (!there) throw new Error('offline');
+      return headers['if-none-match'] === there.tag ? new Response(null, { status: 304 }) : new Response(there.body, { headers: { etag: there.tag } });
+    };
+    list = createList({ file, relay, fetch, log: (text) => said.push(text.replace(/ in [\d.]+ s/, '')) });
+    assert.equal(list(), null);
+    // The tag is written last.
+    const over = () => (relay ? asked.length && (kept() === there?.tag || /not fetched/.test(said.at(-1))) : said.length);
+    for (let turn = 0; turn < 1000 && !over(); turn++) await new Promise((done) => setTimeout(done, 5));
+    await new Promise((done) => setTimeout(done, 20));
+    return { asked, said, knows: knows() };
+  };
+  const address = 'http://server/subtitles-all.gz';
+  assert.deepEqual(await start(), { asked: [[address, undefined, undefined]], said: ['list of 1 lines, fetched'], knows: 'เจอกันเก้าโมง' });
+  // The next start has it before anyone is asked, also with no server, and a server that has the same one sends nothing.
+  there = null;
+  assert.deepEqual(await start(), { asked: [[address, '"one"', 'เจอกันเก้าโมง']], said: ['list of 1 lines', 'list not fetched: offline'], knows: 'เจอกันเก้าโมง' });
+  there = { tag: '"one"', body: 'not sent' };
+  assert.deepEqual(await start(), { asked: [[address, '"one"', 'เจอกันเก้าโมง']], said: ['list of 1 lines'], knows: 'เจอกันเก้าโมง' });
+  // A file that came broken takes nobody's place, here and at the next start.
+  there = { tag: '"two"', body: made('เจอกันที่ประภาคาร').subarray(0, 60) };
+  const broken = await start();
+  assert.match(broken.said[1], /^list not fetched: /);
+  assert.equal(broken.knows, 'เจอกันเก้าโมง');
+  there = { tag: '"two"', body: made('เจอกันที่ประภาคาร') };
+  assert.deepEqual(await start(), { asked: [[address, '"one"', 'เจอกันเก้าโมง']], said: ['list of 1 lines', 'list of 1 lines, fetched'], knows: 'เจอกันที่ประภาคาร' });
+  assert.deepEqual(await start(null), { asked: [], said: ['list of 1 lines'], knows: 'เจอกันที่ประภาคาร' });
+  // Cut off while it was written: what is left does not open, so all of it is asked for.
+  fs.truncateSync(file, 60);
+  there.tag = '"three"';
+  const cut = await start();
+  assert.match(cut.said[0], /^list not opened: /);
+  assert.deepEqual([cut.asked, cut.knows], [[[address, undefined, undefined]], 'เจอกันที่ประภาคาร']);
 });
 
 test('lines other players got translated are read from the server at the start, and are not asked again', async (t) => {

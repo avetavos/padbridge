@@ -6,7 +6,7 @@
 const zlib = require('node:zlib');
 const { keyOf, short } = require('./subtitle-text');
 
-const MARK = 0x50425332;               // "PBS2": a file of another make is not read
+const MARK = 0x50425332;               // "PBS2": a file of another make is not read. On the server it needs another name: apps that are out take this one.
 const END = 10;                        // letters at each end that have a code of their own, for lines read with a wrong letter
 /** The code of a whole line as a number: all 64 bits of what codeOf() writes in letters. */
 const full = (key) => { let code = 0n; for (const c of short(key)) code = code * 36n + BigInt(parseInt(c, 36)); return code; };
