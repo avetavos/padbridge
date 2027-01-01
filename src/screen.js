@@ -408,9 +408,9 @@ const PARTS = [
  * now. `about` is the kind of vehicle when the game shows its controls. Only when asked for: `ring` looks for
  * the ring of a lock, `everywhere` for new buttons in the whole picture instead of a quarter, `found` for those that
  * another reader saw, which was given `sweep`: that one only goes through the picture, a quarter at a time, `ocr` gives the parts with words as `pixels`, laid out as in recognition.js, and
- * `shadow` a small copy of the whole picture as `shadowPixels`.
+ * `shadow` a small copy of the whole picture as `shadowPixels`. `ps`: the stream is of a PlayStation, whose buttons the matcher is made for then.
  */
-function createScan(parts, matcher) {
+function createScan(parts, matcher, ps) {
   const context = (width, height) => {
     const canvas = typeof OffscreenCanvas === 'function' ? new OffscreenCanvas(width, height) :
       Object.assign(document.createElement('canvas'), { width, height });
@@ -454,7 +454,7 @@ function createScan(parts, matcher) {
    * A second time over the small picture: where no button can begin, alpha becomes 1 of 255. The same questions as in
    * `matchPrompts()`, all points of all drawings, with a little room for rounding. Gives null until the driver is ready.
    */
-  function byRules(gl, build, { points, fits, long, discs, shapes }) {
+  function byRules(gl, build, { points, fits, long, discs, shapes, ps }) {
     const many = shapes.length / 3, soon = gl.getExtension('KHR_parallel_shader_compile');
     const rules = build(`#version 300 es
       precision highp float; precision highp int;
@@ -487,6 +487,7 @@ function createScan(parts, matcher) {
       bool drawn(float light) {
         for (int row = 0; row < ${many}; row++) {
           vec3 one = shapes[row];
+          ${ps ? 'if (one.z > 0.5 && light < 199.0) continue;' : ''}
           bool pale = light < 130.0 ? grey(-4, 0) > light : one.z > 1.5 && light > 200.0 && grey(-4, 0) > 0.41 * light - 0.01;
           float wrong = 0.0;
           bool like = true;
@@ -535,8 +536,9 @@ function createScan(parts, matcher) {
         if (light < 50.0 || (washed && !(light < 130.0 && before < 0.92 * light + 0.01 && grey(-4, 0) > 1.6 * light - 0.01))) return false;
         bool pink = c.g > 180.0 && c.r > c.b && c.b > c.g && c.r - c.g < 70.0;
         if (abs(c.r - c.g) + abs(c.b - c.g) > 40.0 && !pink) return false;
-        if (disc(light)) return true;
-        return inside > light * 0.9 - 0.01 && edge(0, inside, washed) && edge(-1, inside, washed) && edge(1, inside, washed) && drawn(inside);
+        // A PlayStation has no letters on discs, less white at the edge of one, and arrows with a white arm: as in matchPrompts().
+        ${ps ? '' : 'if (disc(light)) return true;'}
+        return inside > light * ${ps ? '0.7' : '0.9'} - 0.01 && edge(0, inside, washed) && edge(-1, inside, washed) && edge(1, inside, washed) && drawn(${ps ? 'max(light, inside)' : 'inside'});
       }
       void main() { here = ivec2(gl_FragCoord.xy); color = vec4(texelFetch(small, here, 0).rgb, maybe() ? 1.0 : 1.0 / 255.0); }`);
     const texture = (unit, ...picture) => {
@@ -652,7 +654,7 @@ function createScan(parts, matcher) {
       },
     };
   }
-  const matchPrompts = matcher();
+  const matchPrompts = matcher(ps);
   let picture = byCard(matchPrompts.sieve) ?? byCanvas();
   const grey = new Uint8Array(640 * 512);
   let wheel, corner = [], marks = [], band = 0, lately = [], ids = 0;
@@ -840,7 +842,7 @@ function createScan(parts, matcher) {
 
 // The sandboxed preload cannot import a local worker file from the Xbox origin.
 // Bundle just our own functions. No page code or user data.
-function createWorker(matcher) {
+function createWorker(matcher, ps) {
   const source = `
     'use strict';
     ${likeness}
@@ -848,7 +850,7 @@ function createWorker(matcher) {
     ${findExit}
     ${findSlot}
     ${findRing}
-    const scan = (${createScan})(${JSON.stringify(PARTS)}, ${matcher});
+    const scan = (${createScan})(${JSON.stringify(PARTS)}, ${matcher}, ${!!ps});
     self.onmessage = ({ data: { frame, job } }) => {
       try {
         const seen = scan(frame, job, (early) => self.postMessage({ early }));
@@ -862,9 +864,9 @@ function createWorker(matcher) {
   finally { URL.revokeObjectURL(url); }
 }
 
-function createReader(matcher) {
+function createReader(matcher, ps) {
   if (typeof VideoFrame !== 'function' || typeof Worker !== 'function' || typeof OffscreenCanvas !== 'function') {
-    return createScan(PARTS, matcher);
+    return createScan(PARTS, matcher, ps);
   }
   let worker, fallback, retried = false;
   return async (video, job, follow) => {
@@ -872,7 +874,7 @@ function createReader(matcher) {
     let timer, frame, timedOut = false;
     try {
       const starting = !worker;
-      worker ??= createWorker(matcher);
+      worker ??= createWorker(matcher, ps);
       frame = new VideoFrame(video);
       return await new Promise((resolve, reject) => {
         timer = setTimeout(() => { timedOut = true; reject(); }, 1000);
@@ -894,7 +896,7 @@ function createReader(matcher) {
         retried = true;
         return undefined;
       }
-      fallback = createScan(PARTS, matcher);
+      fallback = createScan(PARTS, matcher, ps);
       return undefined;
     } finally {
       clearTimeout(timer);
@@ -938,11 +940,11 @@ function createShadowSampler(pad, report) {
  * Looks at frames as they arrive: every one while something is changing, fewer otherwise, as told by
  * `pad.watching()`. `keys` is the text of keys.svg. Returns the function that sets which labels go over the
  * game's prompts; its `press` tells which keys are down. `recognition` reads words, `{ layout, read }`, and
- * `reportShadow` takes pictures to compare with; without them neither is done.
+ * `reportShadow` takes pictures to compare with; without them neither is done. `ps`: the stream is of a PlayStation.
  */
-function watchScreen(pad, playingVideo, keys, recognition, reportShadow) {
+function watchScreen(pad, playingVideo, keys, recognition, reportShadow, ps) {
   const { createMatcher, createLabels } = globalThis.padPrompts;
-  const read = createReader(createMatcher), [chase, sweep] = [1, 2].map(() => typeof Worker === 'function' && createReader(createMatcher));
+  const read = createReader(createMatcher, ps), [chase, sweep] = [1, 2].map(() => typeof Worker === 'function' && createReader(createMatcher, ps));
   const label = createLabels(keys);
   let known = { x: 33, y: 284, w: 300, h: 167 };                // where the small map is by default
   let mode = null, labels = null;

@@ -2272,7 +2272,7 @@ if (isPlay && globalThis.watchScreen) {
     if (goOn === false) pad.stopShadow();
     return goOn;
   });
-  updatePrompts = globalThis.watchScreen(pad, playingVideo, ipcRenderer.sendSync('keys:get'), reader, shadow);
+  updatePrompts = globalThis.watchScreen(pad, playingVideo, ipcRenderer.sendSync('keys:get'), reader, shadow, isPS);
   if (assets.presence) ipcRenderer.on('game:presence', (_e, name) => pad.presence(name));
 }
 

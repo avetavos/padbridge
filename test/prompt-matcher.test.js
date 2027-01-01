@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { readFileSync } = require('node:fs');
-const { matchPrompts, createLabels } = require('../src/prompts');
+const { matchPrompts, createMatcher, createLabels } = require('../src/prompts');
 const { COMMANDS } = require('../src/config');
 const names = require('../src/keynames');
 
@@ -569,3 +569,114 @@ test('the grey left stick on the sea and on a road of the map is found wherever 
     assert.deepEqual(matchPrompts(rgba, W, H).map(({ button, dim }) => [button, dim]), [['LS', true]], `${behind}: ${across}, ${down}`);
   }
 });
+
+// ── A PlayStation draws its own buttons. They are told under the names of an Xbox: the cross is A. ──
+const playstation = createMatcher(true);
+/**
+ * A picture of 110 by 70. `ink(x, y)` from its middle: a brightness, [how much of it, brightness] for what lets
+ * through some of what is `behind`, or undefined for nothing.
+ */
+function onPlayStation(ink, behind = [36, 36, 36]) {
+  const W = 110, H = 70, rgba = new Uint8ClampedArray(W * H * 4).fill(255);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const sum = [0, 0, 0];
+    for (const u of [-1 / 3, 0, 1 / 3]) for (const v of [-1 / 3, 0, 1 / 3]) {
+      const value = ink(x + u - 55, y + v - 35), [cover, grey] = Array.isArray(value) ? value : [value === undefined ? 0 : 1, value ?? 0];
+      for (let c = 0; c < 3; c++) sum[c] += (cover * grey + (1 - cover) * behind[c]) / 9;
+    }
+    rgba.set(sum, 4 * (y * W + x));
+  }
+  return playstation(rgba, W, H);
+}
+const EDGE = [0.6, 0];                                           // the outline: what is behind, darker
+// A menu, the violet of the help pages, and a grey wall. As large as in the corner, and as in the text of a help page.
+const BEHIND = [[36, 36, 36], [140, 86, 135], [90, 90, 90]], SIZES = [1, 1.1];
+
+test('a PlayStation has signs on its discs: the cross is A, the circle B, the square X and the triangle Y', () => {
+  const far = (px, py, [ax, ay], [bx, by]) => { const t = Math.max(0, Math.min(1, ((px - ax) * (bx - ax) + (py - ay) * (by - ay)) / ((bx - ax) ** 2 + (by - ay) ** 2))); return Math.hypot(px - ax - t * (bx - ax), py - ay - t * (by - ay)); };
+  // Thin lines that reach far out on a disc of 18: measured in a 1080p recording, but for the triangle.
+  const signs = {
+    A: (u, v) => Math.max(Math.abs(u), Math.abs(v)) < 4.7 && Math.abs(Math.abs(u) - Math.abs(v)) < 1,
+    B: (u, v) => Math.abs(Math.hypot(u, v) - 5.3) < 0.8,
+    X: (u, v) => Math.abs(Math.max(Math.abs(u), Math.abs(v)) - 4.5) < 0.85,
+    Y: (u, v) => [[0, -6], [-5.2, 3], [5.2, 3]].some((a, i, all) => far(u, v, a, all[(i + 1) % 3]) < 0.75),
+  };
+  const disc = (sign, by) => (x, y) => { const u = x / by, v = y / by, r = Math.hypot(u, v); return r < 9 ? (sign(u, v) ? 20 : 250) : r < 10.1 ? EDGE : undefined; };
+  for (const behind of BEHIND) for (const by of SIZES) {
+    for (const [button, sign] of Object.entries(signs)) {
+      const hits = onPlayStation(disc(sign, by), behind);
+      assert.deepEqual(hits.map((hit) => hit.button), [button], `${button} of ${by} on ${behind}`);
+      assert.ok(Math.hypot(hits[0].x - 55, hits[0].y - 35) <= 1, `${button} at ${hits[0].x}, ${hits[0].y}`);
+      assert.equal(hits[0].dim, false);
+    }
+    assert.deepEqual(onPlayStation(disc(() => false, by), behind), [], 'a white disc with nothing on it');
+    // The letters of an Xbox are not its signs, and the matcher of an Xbox does not know the signs.
+    assert.deepEqual(onPlayStation(disc((u, v) => Math.abs(u) < 4 && Math.abs(v) < 4 && strokes.B(u, v), by), behind), [], 'the B of an Xbox');
+  }
+});
+
+test('the arrows of a PlayStation: the white arm among three grey ones tells which way', () => {
+  // One arm: `a` from the middle to its end at 9.5, `c` across. How far inside of the line around it, which comes to a point towards the middle.
+  const arm = (a, c) => Math.min(9.5 - a, a > 4.6 ? 2.75 - Math.abs(c) : (2.75 * (a - 2.2) / 2.4 - Math.abs(c)) * 0.66);
+  const arms = { UP: (u, v) => [-v, u], DOWN: (u, v) => [v, u], LEFT: (u, v) => [-u, v], RIGHT: (u, v) => [u, v] };
+  // The grey arms let through half of what is behind them.
+  const cross = (lit, by, white = 250, grey = [0.5, 120]) => (x, y) => {
+    for (const [name, turn] of Object.entries(arms)) {
+      const [a, c] = turn(x / by, y / by), deep = arm(a, c);
+      if (a < 1 || deep < -0.6) continue;
+      if (name === lit) return deep > 0.45 ? white : undefined;
+      return deep > 0.6 ? grey : EDGE;
+    }
+    return undefined;
+  };
+  for (const behind of BEHIND) for (const by of SIZES) {
+    for (const name of Object.keys(arms)) {
+      const hits = onPlayStation(cross(name, by), behind);
+      assert.deepEqual(hits.map((hit) => hit.button), [name], `${name} of ${by} on ${behind}`);
+      assert.ok(Math.hypot(hits[0].x - 55, hits[0].y - 35) <= 2, `${name} at ${hits[0].x}, ${hits[0].y}`);
+      // The shelves of a gun shop: the same, half as bright.
+      assert.deepEqual(onPlayStation(cross(name, by, 120, 50), behind), [], `a dim ${name}`);
+      assert.deepEqual(onPlayStation((x, y) => (cross(name, by)(x, y) === 250 ? 250 : undefined), behind), [], 'the white arm without the grey ones');
+    }
+    assert.deepEqual(onPlayStation((x, y) => (Math.abs(y) < 7 && (x + 55) % 9 < 3 ? 250 : undefined), behind), [], 'letters');
+  }
+});
+
+test('the pad to touch of a PlayStation is a white box with nothing on it, told by its size', () => {
+  const box = (wide, tall, by = 1) => (x, y) => {
+    const u = Math.abs(x / by), v = y / by, deep = Math.min(wide - (v > 2.5 ? 1 : 0) - (v < -3.5 ? 1 : 0) - u, tall - Math.abs(v));
+    return deep > 0 ? 250 : deep > -1.1 ? EDGE : undefined;
+  };
+  for (const behind of BEHIND) {
+    for (const by of SIZES) assert.deepEqual(onPlayStation(box(8.6, 4.6, by), behind).map(({ button, dim }) => [button, dim]), [['VIEW', false]], `of ${by} on ${behind}`);
+    assert.deepEqual(onPlayStation(box(22, 4.6), behind), [], 'a white bar');
+    assert.deepEqual(onPlayStation(box(6.5, 6.5), behind), [], 'a white square');
+    assert.deepEqual(onPlayStation(box(8.6, 9), behind), [], 'a white box twice as high');
+  }
+});
+
+test('every button of a PlayStation is told from every other: L1 from R1, L2 from R2, L3 from R3', () => {
+  // Nobody draws those letters by formula. The points that the matcher itself keeps are painted here, in its order.
+  const names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'LS', 'RS', 'VIEW', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
+  const { fits, long, shapes, ps } = playstation.sieve;
+  assert.equal(ps, true);
+  assert.equal(shapes.length / 3, names.length);
+  for (const [row, name] of names.entries()) {
+    const points = Array.from({ length: shapes[3 * row] }, (_, i) => [...fits.subarray(4 * (row * long + i), 4 * (row * long + i) + 3)]);
+    const levels = [...new Set(points.map(([, , level]) => level))].sort((a, b) => a - b);      // dark, grey if there is any, lit
+    const known = new Map(points.map(([x, y, level]) => [`${x} ${y}`, level === levels.at(-1) ? 250 : level === levels[0] ? 20 : 103]));
+    // What is between two points is between them in brightness too: the soft edge of a letter.
+    const at = (x, y) => {
+      if (known.has(`${x} ${y}`)) return known.get(`${x} ${y}`);
+      const beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].flatMap(([u, v]) => known.get(`${x + u} ${y + v}`) ?? []);
+      return beside.length > 1 ? beside.reduce((a, b) => a + b) / beside.length : undefined;
+    };
+    const middle = (side) => { const all = points.map((point) => point[side]); return (Math.min(...all) + Math.max(...all)) / 2; };
+    for (const by of SIZES) {
+      const hits = onPlayStation((x, y) => at(Math.round(x / by + middle(0)), Math.round(y / by + middle(1))));
+      assert.deepEqual(hits.map((hit) => hit.button), [name], `${name} of ${by}`);
+    }
+  }
+  assert.equal(matchPrompts.sieve.ps, false, 'an Xbox keeps its own');
+});
+

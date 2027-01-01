@@ -310,12 +310,12 @@ test('a video frame is drawn once, because each draw converts all of it again', 
 // ── Reading the stream ──
 const sources = ['prompts', 'screen'].map((name) => readFileSync(require.resolve(`../src/${name}`), 'utf8'));
 /** Run the generated worker on demand, so that the stream can change in the middle of a read. */
-function watcher(t, blocked = false, recognition, report) {
+function watcher(t, blocked = false, recognition, report, ps) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const work = [], seen = [], reads = [], frames = [];
   let closed = 0, now = 0;
   const video = { videoWidth: 1920, videoHeight: 1080, srcObject: { active: true, getVideoTracks: () => [{}] }, requestVideoFrameCallback: (fn) => { frames.push(fn); } };
-  const s = { video, work, seen, reads, sweeps: [], rows: [], wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
+  const s = { video, work, seen, reads, sweeps: [], rows: [], scripts: [], wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
   const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], looksFor: () => s.also, gameState: () => s.state(), saw: (result) => { seen.push(result); s.saw?.(result); } };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
@@ -336,6 +336,7 @@ function watcher(t, blocked = false, recognition, report) {
   }
   class Worker {
     constructor(script) {
+      s.scripts.push(script);
       if (blocked) { work.push(() => this.onerror()); return; }
       this.self = { postMessage: (data) => queueMicrotask(() => this.onmessage({ data })) };
       runInNewContext(script, { self: this.self, OffscreenCanvas });
@@ -356,7 +357,7 @@ function watcher(t, blocked = false, recognition, report) {
     VideoFrame: class { close() { closed++; } },
   };
   runInNewContext(sources.join('\n').replaceAll("'use strict';", ''), world);
-  s.label = world.watchScreen(pad, () => s.video, undefined, recognition, report);
+  s.label = world.watchScreen(pad, () => s.video, undefined, recognition, report, ps);
   s.tick = async (ms) => { now += ms; t.mock.timers.tick(ms); await setImmediate(); };
   s.frame = async () => { for (const fn of frames.splice(0)) fn(); await setImmediate(); };
   s.finish = async () => { work.shift()(); await setImmediate(); };
@@ -364,6 +365,18 @@ function watcher(t, blocked = false, recognition, report) {
   s.picture = async (ms = 100) => { await s.tick(ms); await s.frame(); if (work.length) await s.finish(); };
   return s;
 }
+
+test('a PlayStation gets the matcher of its own buttons, here and in the worker', async (t) => {
+  const asked = [];
+  for (const ps of [true, undefined]) createScan(PARTS, (which) => { asked.push(which); return () => []; }, ps);
+  assert.deepEqual(asked, [true, undefined]);
+  for (const ps of [true, undefined]) {
+    const s = watcher(t, false, undefined, undefined, ps);
+    await s.tick(500);                                            // notices the video, and starts the worker
+    assert.equal(s.scripts.length > 0 && s.scripts.every((script) => script.includes(`}, ${!!ps});`)), true, `the worker is made with ${!!ps}`);
+    t.mock.timers.reset();
+  }
+});
 
 test('every frame is looked at while something is changing, one at a time', async (t) => {
   const s = watcher(t);
