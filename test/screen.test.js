@@ -246,28 +246,34 @@ test('the ring of a lock has a track, a bright marker and dark lettering', () =>
   for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), null, `no ${missing}`);
 });
 
-test('the black bars of the cinematic camera', () => {
-  /** Reads a 1080p picture given as brightness at (x, y). */
-  const read = (picture) => {
-    const parts = [];
-    globalThis.OffscreenCanvas = class {
-      getContext(kind) {
-        if (kind !== '2d') return null;
-        return { clearRect() {},
-          drawImage: (_frame, ...part) => parts.push(part),
-          getImageData(_x, _y, w, h) {
-            const data = new Uint8ClampedArray(w * h * 4);
-            for (const [sx, sy, sw, sh, dx, dy, dw, dh] of parts) {
-              for (let j = 0; j < dh; j++) for (let i = 0; i < dw; i++) data.fill(picture(sx + (i + 0.5) * sw / dw, sy + (j + 0.5) * sh / dh), ((dy + j) * w + dx + i) * 4, ((dy + j) * w + dx + i) * 4 + 3);
+/** What the reader makes of a 1080p picture, given as the brightness or the [red, green, blue] at (x, y). */
+function readPicture(picture) {
+  const parts = [];
+  globalThis.OffscreenCanvas = class {
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {},
+        drawImage: (_frame, ...part) => parts.push(part),
+        getImageData(_x, _y, w, h) {
+          const data = new Uint8ClampedArray(w * h * 4);
+          for (const [sx, sy, sw, sh, dx, dy, dw, dh] of parts) {
+            for (let j = 0; j < dh; j++) {
+              for (let i = 0; i < dw; i++) {
+                const at = ((dy + j) * w + dx + i) * 4, colour = picture(sx + (i + 0.5) * sw / dw, sy + (j + 0.5) * sh / dh);
+                if (Array.isArray(colour)) data.set(colour, at); else data.fill(colour, at, at + 3);
+              }
             }
-            return { data };
-          },
-        };
-      }
-    };
-    try { return createScan(PARTS, () => () => [])({}, { width: 1920, height: 1080 }).bars; }
-    finally { delete globalThis.OffscreenCanvas; }
+          }
+          return { data };
+        },
+      };
+    }
   };
+  try { return createScan(PARTS, () => () => [])({}, { width: 1920, height: 1080 }); }
+  finally { delete globalThis.OffscreenCanvas; }
+}
+test('the black bars of the cinematic camera', () => {
+  const read = (picture) => readPicture(picture).bars;
   const bar = (y) => y < 60 || y >= 1020;
   const world = (x, y) => 90 + (x + y) % 40;
   const map = (x, y) => x > 32 && x < 334 && y > 884 && y < 1051;
@@ -279,6 +285,23 @@ test('the black bars of the cinematic camera', () => {
   assert.equal(read((x, y) => (y < 540 ? 1 : world(x, y))), false, 'a black sky');
 });
 
+test('the map is told from a list by the word MAP in pink among the tabs, three of them or four', () => {
+  const exit = prompt('EXIT');
+  // Tabs as [first x, last x] of their words at 1080p, and which one is written in pink.
+  const ui = (tabs, on) => readPicture((x, y) => {
+    if (x >= 1782 && x < 1882 && y >= 1022 && y < 1054) return exit[Math.floor((y - 1022) / 2) * 50 + Math.floor((x - 1782) / 2)];
+    const tab = y >= 40 && y < 60 ? tabs.findIndex(([from, to]) => x >= from && x <= to + 1 && Math.floor(x - from) % 6 < 4) : -1;
+    return tab < 0 ? 30 : tab === on ? [240, 90, 150] : 235;
+  }).ui;
+  const three = [[808, 849], [896, 956], [1003, 1114]], four = [[702, 864], [912, 953], [1000, 1060], [1106, 1218]];
+  assert.equal(ui(four, 1), 'map');
+  assert.equal(ui(three, 0), 'map', 'before the story has a tab for the two of them');
+  assert.equal(ui(three, 1), 'list', 'BRIEF, which is where MAP is among four');
+  assert.equal(ui(three, 2), 'list', 'PROGRESS');
+  assert.equal(ui(four, 0), 'list', 'JASON & LUCIA, which reaches over where MAP is among three');
+  assert.equal(ui(four, 2), 'list', 'BRIEF among four');
+  assert.equal(ui([], 0), 'list', 'a page without tabs');
+});
 test('a video frame is drawn once, because each draw converts all of it again', () => {
   const video = {};
   let draws = 0;
