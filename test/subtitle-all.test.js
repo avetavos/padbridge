@@ -30,3 +30,9 @@ test('an answer counts row by row: as many screens as the English, in Thai; slan
   assert.deepEqual([...good], [['m/1', 'รอนี่ก่อน | เดี๋ยวมา'], ['m/4', 'ตรงนั้น']]);
   assert.deepEqual(slang, [['sit tight', { meaning: 'stay and wait', thai: 'รอนี่ก่อน' }]]);
 });
+
+test('an answer that says back who speaks gives the Thai, not that cell', () => {
+  const turn = [row('m/1', 'Sit tight. | I will be back.'), row('m/2', 'Go!', 'Mara'), row('m/3', 'Over there.', 'Mara')];
+  const { good } = answer('1\t-\tรอนี่ก่อน | เดี๋ยวมา\n2\tMara\tไป!\n3\tตรงนั้น\tตรงโน้น', turn);
+  assert.deepEqual([...good], [['m/1', 'รอนี่ก่อน | เดี๋ยวมา'], ['m/2', 'ไป!']]);          // two cells of Thai: nobody knows which, so the row is asked for again
+});

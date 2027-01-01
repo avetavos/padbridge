@@ -98,8 +98,8 @@ function ask(turn, slang, names = new Map()) {
 function answer(said, turn) {
   const [lines, more = ''] = said.split(/^slang\s*$/mi), good = new Map(), slang = [], text = plain(turn.map((row) => row.english).join(' \n '));
   for (const line of lines.split('\n')) {
-    const [, number, thai] = /^\s*(\d+)\t(.+?)\s*$/.exec(line) ?? [], row = turn[number - 1];
-    if (!row) continue;
+    const [, number, who, thai] = /^\s*(\d+)\t(?:([^\t]*)\t)?([^\t]+?)\s*$/.exec(line) ?? [], row = turn[number - 1];
+    if (!row || ![undefined, '-', row.who].includes(who)) continue;        // who speaks is said back now and then, before the Thai: 1,102 of 368,491 rows
     const from = row.english.split(' | '), to = thai.split(' | ');
     if (from.length === to.length && to.every((screen, i) => thaiOnly(screen, from[i]))) good.set(row.id, thai);
   }
