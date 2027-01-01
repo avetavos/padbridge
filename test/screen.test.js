@@ -302,6 +302,46 @@ test('the map is told from a list by the word MAP in pink among the tabs, three 
   assert.equal(ui(four, 2), 'list', 'BRIEF among four');
   assert.equal(ui([], 0), 'list', 'a page without tabs');
 });
+test('the line of a route that crosses the place of the distance is not taken for it: that is white', () => {
+  const read = (colour, options) => {
+    const grey = corner({ map: true, night: true, ...options });
+    return readPicture((x, y) => {
+      if (x >= 640 || y < 600) return 40;
+      const light = grey[Math.floor(y - 600) * 640 + Math.floor(x)];
+      return light > 200 ? light : colour(x, y) ?? light;              // the distance stands over the line
+    }).route;
+  };
+  // 4 px thick, sloping up through all of it, as in a recording.
+  const line = (colour) => (x, y) => (x > 34 && x < 180 && Math.abs(y - 908 + (x - 34) * 0.1) < 2 ? colour : undefined);
+  for (const colour of [[255, 120, 180], [40, 230, 200]]) {
+    assert.equal(read(line(colour)), false, `${colour}`);
+    assert.equal(read(line(colour), { route: true }), true, 'with the distance over it');
+  }
+});
+test('a route is told from shops, which are as pink, by its line on the small map', () => {
+  // The corner of the picture at 1080p, with something coloured on the small map.
+  const pink = [250, 80, 160], dark = [30, 20, 30];
+  const way = (options, colour) => {
+    const grey = corner({ map: true, ...options });
+    return readPicture((x, y) => (x >= 640 || y < 600 ? 40 : colour(x, y) ?? grey[Math.floor(y - 600) * 640 + Math.floor(x)])).way;
+  };
+  const near = (x, y, cx, cy) => Math.hypot(x - cx, y - cy);
+  const dot = (cx, cy, r = 5.5, what = pink) => (x, y) => (near(x, y, cx, cy) < r ? what : undefined);
+  // A shop: 22 px with rounded corners, and something dark in it that leaves 3 to 5 px around. Here it leaves up to 6.
+  const shop = (cx, cy) => (x, y) => (Math.abs(x - cx) < 11 && Math.abs(y - cy) < 11 && near(x, y, cx, cy) < 14 ? (Math.abs(x - cx) < 7 && Math.abs(y - cy) < 5 ? dark : pink) : undefined);
+  const line = (width) => (x, y) => (Math.abs(y - 980 + (x - 180) * 0.6) < width / 2 && x > 180 && x < 290 ? pink : undefined);
+  const all = (...drawn) => (x, y) => { for (const draw of drawn) { const colour = draw(x, y); if (colour) return colour; } };
+  for (const night of [false, true]) {
+    assert.equal(way({ night }, () => undefined), undefined, 'nothing pink');
+    assert.equal(way({ night }, line(16)), 'line', 'the way there');
+    assert.equal(way({ night }, all(line(16), shop(80, 930), dot(290, 915))), 'line', 'with a shop beside it');
+    assert.equal(way({ night }, dot(250, 960)), 'pink', 'the dot where it ends');
+    for (let by = 0; by < 8; by++) assert.equal(way({ night }, all(shop(80 + by, 930), shop(180, 930 + by), shop(250 + by, 1000 + by))), 'pink', `three shops, ${by} px on`);
+  }
+  assert.equal(way({}, dot(250, 960, 5.5, [230, 60, 50])), undefined, 'a red dot is somebody else');
+  assert.equal(way({}, dot(250, 960, 2.5)), undefined, 'a few pink points are nothing');
+  assert.equal(way({}, dot(480, 960, 9)), undefined, 'pink beside the map is not on it');
+});
 test('a video frame is drawn once, because each draw converts all of it again', () => {
   const video = {};
   let draws = 0;

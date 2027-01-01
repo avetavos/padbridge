@@ -18,6 +18,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     idle,                      // it came by itself while nobody was playing, and goes at the first button
     near: false,               // close to the destination, where the cinematic camera shows the small map too
     route: false,              // on the way there: the map shows how far it is
+    compass: false,            // with the compass on it does not: there is the line, and 'pink' once only the dot is left
   };
   const later = [];
   const at = (ms, fn) => later.push([world.now + ms, fn]);
@@ -127,7 +128,8 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     if (!map || ui) hidden = now;                // the map fades in, and what is written on it can be read a little later
     return {
       ui, map: map && !ui, clock: map && !ui && now < hud.clock, card: map && !behind && now < hud.card, air: map && !ui && (game.place === 'heli' || !!game.parachute),
-      route: map && !ui && game.route && now - hidden > 200,
+      route: map && !ui && !game.compass && !!game.route && now - hidden > 200,
+      way: (map && !ui && (game.route ? (game.route === 'pink' ? 'pink' : 'line') : game.shops && 'pink')) || undefined,
       bars: game.scene, blank: false, zoom: !!game.scope, water: !!game.water, pull: !!game.hotwire && !game.pulled, breakIn: !!(game.hotwire || game.lock), studio: game.studio === 'shown', lift: !!game.weights, stick: !!game.crane, scroll: !!game.scrolls, hits: exit ? [exit] : game.lock ? [{ button: 'R', x: 642, y: 362 }] : game.scene && game.engine && !game.auto ? [{ button: 'B' }] : [], ...(!game.wheel && now < game.fading?.until ? { slot: game.fading.slot, filled } : {}), ...(game.wheel && !behind ? (now - since.LB > (game.slotsAt ?? 0) ? { slot: game.pointed, filled } : { slot: null, filled: 0 }) : game.glare != null && before.has('LB') ? { slot: game.glare, filled } : {}),
     };
   }
