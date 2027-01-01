@@ -23,6 +23,7 @@
     "live": "node scripts/live.js",
     "predist:mac": "npm run build:mouse",
     "test": "node --test",
+    "subs:server": "cd server && npx --yes wrangler@4 deploy && npx --yes wrangler@4 d1 execute padbridge-subtitles --remote --yes --file schema.sql && npx --yes wrangler@4 secret put SUB_KEY",
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
     "dist:mac": "electron-builder --mac --publish never",

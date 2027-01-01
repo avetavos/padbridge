@@ -306,6 +306,8 @@ async function main() {
   else $('#nativeMouse').remove();
   if (meta.nativeOCR) $('#hudOCR').hidden = false;
   else $('#hudOCR').remove();
+  if (meta.thaiSubs) $('#thaiSubs').hidden = false;
+  else $('#thaiSubs').remove();
   mouseInputs = document.querySelectorAll('[data-m]');
 
   $('.pad').innerHTML = meta.drawing;

@@ -1,0 +1,205 @@
+'use strict';
+
+// Thai subtitles over the game's own, the part in the main process. The page sends the band of the picture
+// where the game writes what is said (see subtitles-page.js). Here the band is read with the text reader of
+// Windows, and each line is translated. Why it is done this way is in docs/design.md.
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const path = require('node:path');
+const { keyOf, codeOf, soFar, thaiOnly } = require('./subtitle-text');
+
+const BAND = 1440 * 120;                // pixels of the band, one grey byte each
+const GOOGLE = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&dt=t&q=';
+
+/**
+ * The reader of Windows, started when first asked. `read(grey)` gives `{ ms, rows }`, a row being
+ * `{ x, y, w, h, text }` in pixels of the band, or null when this computer has no reader of English.
+ */
+function createReader(script, log = () => {}) {
+  let child = null, dead = false, buffer = '', count = 0;
+  const waiting = new Map();
+  const stop = (why) => {
+    if (dead) return;
+    dead = true;
+    log(why);
+    for (const done of waiting.values()) done(null);
+    waiting.clear();
+  };
+  function start() {
+    // The script is inside the app's archive, where PowerShell cannot open it: it goes as the command itself.
+    child = spawn('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', Buffer.from(script, 'utf16le').toString('base64')],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] });
+    child.stdout.setEncoding('utf8');
+    child.stdout.on('data', (chunk) => {
+      buffer += chunk;
+      const answers = buffer.split(/\r?\n/);
+      buffer = answers.pop();
+      for (const answer of answers) {
+        if (answer === 'ready') { log('reader ready'); continue; }
+        if (answer === 'none') { stop('Windows has no reader of English text'); continue; }
+        const [id, ms, text = ''] = answer.split('\t');
+        const rows = text ? text.split('\u001e').map((row) => {
+          const [x, y, w, h, words = ''] = row.split('\u001f');
+          return { x: +x, y: +y, w: +w, h: +h, text: words };
+        }) : [];
+        waiting.get(+id)?.({ ms: +ms, rows });
+        waiting.delete(+id);
+      }
+    });
+    child.on('error', () => stop('the reader did not start'));
+    child.on('close', () => stop('the reader stopped'));
+    child.stdin.on('error', () => {});
+  }
+  const read = (grey) => {
+    if (dead) return null;
+    if (!(grey instanceof Uint8Array) || grey.length !== BAND || waiting.size > 2) return { ms: 0, rows: [] };
+    if (!child) start();
+    return new Promise((done) => {
+      waiting.set(++count, done);
+      child.stdin.write(`${count} 1440 120 ${Buffer.from(grey.buffer, grey.byteOffset, grey.byteLength).toString('base64')}\n`);
+    });
+  };
+  read.stop = () => child?.kill();
+  return read;
+}
+
+/**
+ * Gives the Thai of a line: from what was translated before, or else from Google and the relay at once.
+ * Only the relay's lines are kept in `file`, under a short code of the line: Google's are word by word too often
+ * to keep for good. A relay that keeps the lines of all players is asked for its list at the start.
+ * `draft` is told Google's line when the model has said nothing after `hold` ms. The model's Thai is not told
+ * piece by piece: it grew from the left and then moved to the middle, and the Thai of the line before went when
+ * the first word came. Whole at once, a line could be read for 0.25 s longer.
+ */
+function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900 }) {
+  const known = new Map(), once = new Map(), asking = new Map();
+  // `rules` names the rules the kept Thai was made with, `upTo` how far the relay's list has been read.
+  let rules = '', upTo = 0, writing = null;
+  try {
+    const kept = JSON.parse(fs.readFileSync(file, 'utf8'));
+    if (typeof kept.rules === 'string') rules = kept.rules;
+    upTo = +kept.upTo || 0;
+    for (const [code, thai] of Object.entries(kept.lines)) if (typeof thai === 'string') known.set(code, thai);
+  } catch { /* nothing translated yet */ }
+  const save = () => { writing ||= setTimeout(() => { writing = null; fs.writeFile(file, JSON.stringify({ rules, upTo, lines: Object.fromEntries(known) }), () => {}); }, 3000); };
+  const keep = (key, thai) => { known.set(key, thai); save(); };
+  // What every player got translated: known lines then need no question, and are on the screen in 0.11 s (0.64 s asked).
+  async function pull() {
+    try {
+      for (let more = true; more;) {
+        const res = await fetch(`${relay.replace(/\/+$/, '')}/memory?rules=${encodeURIComponent(rules)}&after=${upTo}`, { signal: AbortSignal.timeout(8000) });
+        if (!res.ok) return;
+        const got = await res.json();
+        if (typeof got?.rules !== 'string' || !Array.isArray(got.lines)) return;
+        // Other rules: the relay sends its list from the start, and Thai from the old rules is not given again.
+        if (got.rules !== rules) { known.clear(); rules = got.rules; }
+        for (const [code, thai] of got.lines) if (typeof code === 'string' && typeof thai === 'string') known.set(code, thai);
+        upTo = +got.upTo || 0;
+        more = got.more === true && got.lines.length > 0;
+        save();
+      }
+    } catch { /* the trial's relay has no list: the lines of this computer are all there is */ }
+  }
+  if (relay) pull();
+  /** Google's Thai of a line, or null. It answers in 0.15 s, and translates slang word by word. */
+  async function quick(text, key) {
+    try {
+      const res = await fetch(GOOGLE + encodeURIComponent(text), { signal: AbortSignal.timeout(2000) });
+      if (!res.ok) throw new Error(String(res.status));
+      const thai = (await res.json())[0].map((piece) => piece[0]).join('').trim();
+      if (thaiOnly(thai, text)) { once.set(key, thai); return thai; }
+    } catch { /* the relay's Thai then, or the line stays English */ }
+    return null;
+  }
+  async function ask(text, key, draft) {
+    // Both are asked at once. Google answers in 0.15 s, word by word and long; a quick model's first word comes
+    // after 0.67 s (9 in 10 within 0.78 s). Google's line waits for the model a little longer than that: shown
+    // first, it changed under the player's eyes on 31 of 33 lines, and a line is not there long enough to read twice.
+    const first = quick(text, key);
+    if (relay) {
+      let thai = null, rest = '', told = false, over = false;
+      const held = new Promise((done) => setTimeout(done, hold));
+      Promise.all([first, held]).then(([thai]) => { if (thai && !over && !told) draft?.(thai); });
+      try {
+        // No hurry to give up: an answer that is too late for the screen is still kept for the next time.
+        const res = await fetch(relay, { method: 'POST', body: text, signal: AbortSignal.timeout(8000) });
+        if (!res.ok) throw new Error(String(res.status));
+        const decoder = new TextDecoder();
+        // Each row of the answer is the Thai so far after a ~, or all of it after an =.
+        for await (const chunk of res.body) {
+          rest += decoder.decode(chunk, { stream: true });
+          const rows = rest.split('\n');
+          rest = rows.pop();
+          for (const row of rows) {
+            if (row[0] === '=') thai = row.slice(1).trim();
+            if (row[0] === '~' && soFar(row)) told = true;      // the model is answering: Google's line stays away
+          }
+        }
+        if (thaiOnly(thai, text)) { keep(key, thai); return { thai, from: 'relay' }; }
+      } catch { /* Google's, then */ } finally { over = true; }
+    }
+    const thai = await first;
+    return thai ? { thai, from: 'google' } : null;
+  }
+  return function translate(text, draft) {
+    if (keyOf(text).length < 2) return null;
+    const key = codeOf(text);
+    if (known.has(key) || once.has(key)) return { thai: known.get(key) ?? once.get(key), from: 'memory' };
+    if (!asking.has(key)) asking.set(key, ask(text, key, draft).finally(() => asking.delete(key)));
+    return asking.get(key);
+  };
+}
+
+/**
+ * The reader of macOS: the helper that reads the HUD (Vision), in its fast mode, 8 ms a picture on an M-series
+ * Mac. It answers as the reader of Windows does.
+ */
+function createMacReader(vision, log = () => {}) {
+  let busy = 0, ready = false;
+  const read = async (grey) => {
+    if (!(grey instanceof Uint8Array) || grey.length !== BAND || busy > 2) return { ms: 0, rows: [] };
+    busy += 1;
+    const rgba = Buffer.alloc(BAND * 4, 255), from = performance.now();
+    for (let j = 0; j < BAND; j++) rgba[j * 4] = rgba[j * 4 + 1] = rgba[j * 4 + 2] = grey[j];
+    try {
+      const lines = await vision.recognize(rgba, 1440, 120, true);
+      if (!ready) { ready = true; log('reader ready'); }
+      // Subtitles are centred. Text off centre is the map clock or the HUD. Places come as parts of the picture, from the middle of a row.
+      const rows = lines.filter((line) => Math.abs(line.x - 0.5) < 0.15).map((line) => ({
+        x: Math.round((line.x - line.w / 2) * 1440), y: Math.round((line.y - line.h / 2) * 120), w: Math.round(line.w * 1440), h: Math.round(line.h * 120), text: line.text,
+      }));
+      return { ms: performance.now() - from, rows };
+    } catch {
+      return { ms: 0, rows: [] };
+    } finally {
+      busy -= 1;
+    }
+  };
+  read.stop = () => {};
+  return read;
+}
+
+/**
+ * Answers the page of the game. `from(e)` tells whether a question comes from that page, `on()` whether the
+ * player wants Thai, `folder` is where the translated lines are kept and `relay` the address that translates.
+ * `vision` is the helper of macOS; without it the reader of Windows is started.
+ */
+function start({ ipcMain, from, on, folder, relay, log, vision }) {
+  const say = (text) => log('subs', text);
+  const read = vision ? createMacReader(vision, say) : createReader(fs.readFileSync(path.join(__dirname, 'native', 'subtitle-ocr.ps1'), 'utf8'), say);
+  const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: /^https?:\/\//.test(relay || '') ? relay : null });
+  ipcMain.handle('subs:read', (e, grey) => (from(e) && on() ? read(grey) : { ms: 0, rows: [] }));
+  ipcMain.handle('subs:translate', (e, text, id) => (from(e) && on() && typeof text === 'string'
+    ? translate(text.slice(0, 300), (thai) => { if (!e.sender.isDestroyed()) e.sender.send('subs:draft', id, thai); }) : null));
+  // No words of the game in the log: only how long the Thai took and where it came from.
+  ipcMain.on('subs:shown', (e, line) => {
+    if (from(e) && ['memory', 'relay', 'google', 'none'].includes(line?.from)) log('subs', `${line.from}${line.second ? ', second speaker' : ''}: read for certain after ${Math.round(line.sure) || 0} ms, Thai after ${Math.round(line.ms) || 0}, the model's in its place ${Math.round(line.swap) || 0}, on screen ${Math.round(line.life) || 0}, the Thai there for ${Math.round(line.there) || 0}, ${Math.round(line.letters) || 0} letters`);
+  });
+  ipcMain.on('subs:seen', (e, seen) => {
+    const n = (value) => Math.round(+value) || 0;
+    if (from(e) && seen) log('subs', `reading: ${n(seen.looks)} pictures, ${n(seen.reads)} of them read, ${n(seen.found)} with text, ${n(seen.second)} with a second speaker's row, white of the letters ${n(seen.low)} to ${n(seen.high)}, video ${n(seen.width)}x${n(seen.height)}`);
+  });
+  return read;
+}
+
+module.exports = { keyOf, thaiOnly, soFar, createReader, createMacReader, createTranslator, start };
