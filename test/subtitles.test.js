@@ -108,7 +108,7 @@ test('a few letters, or a row read in part, are not looked up at their first rea
   assert.deepEqual(createTracker().see([piece, row('That is what we always did.', 70)], 0).fresh, []);      // the words that are missing belong to the line
 });
 
-test('there is nothing to read again while all that is on the screen is known', () => {
+test('there is nothing to read again while all that is on the screen is known, letter for letter', () => {
   const was = new Uint8Array(400).fill(255), now = was.slice().fill(120, 0, 150);
   assert.equal(sameLetters(now, was), true);                                     // specks of a picture that moves
   assert.equal(sameLetters(now.fill(0, 200, 201), was), false);                  // a word came
@@ -116,7 +116,9 @@ test('there is nothing to read again while all that is on the screen is known', 
   assert.equal(lines.settled(), true);                                           // nothing there
   const { fresh } = lines.see([known], 0);
   assert.equal(lines.settled(), false);
-  lines.met(fresh[0], 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', 'memory', 10);
+  lines.met(fresh[0], 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', 'near', 10);           // the line that these letters must be
+  assert.equal(lines.settled(), false);
+  lines.heard(1, 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', 'memory', 50);              // read right
   assert.equal(lines.settled(), true);
   for (const now of [900, 933]) lines.see([known, other], now);
   lines.heard(2, 'ไม่มีใครจดไว้', 'relay', 1500);                                // better Thai can be kept for it under other letters
