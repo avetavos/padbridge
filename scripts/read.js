@@ -226,7 +226,7 @@ app.whenReady().then(async () => {
   await run(setUp);
   if (mode !== 'look') await window.webContents.executeJavaScript(`globalThis.connect = ${connect}; 0`);
   if (mode === 'look') {
-    const world = await makeWorld(), [place = 'foot', ...down] = words;
+    const world = await makeWorld({}, { ps }), [place = 'foot', ...down] = words;
     if (place === 'map') world.api.saw({ ui: 'map' });
     else world.tap({ foot: 'F8', drive: 'F1', fly: 'F2', menu: 'F3' }[place]);
     if (place === 'foot') world.tap('F8');
