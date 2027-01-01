@@ -279,6 +279,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       const next = seen.ui === 'map' ? 'map' : now - used.phone < 3000 ? 'phone' : 'menu';
       if (next === 'phone') used.phone = now;
       pinned = false;
+      // A map that its own key opened is closed by that key; one that came from the menu goes back to it.
+      if (next === 'map' && open !== 'map' && !sight.overMap) sight.byKey = macros.some(({ command }) => command?.id === 'MAP') || now - used.map < 2000;
       // The pause menu comes half a second after the player closed the map; anything else lies over it.
       if (next !== open) sight.overMap = open === 'map' && now - used.close > 1000;
       change(place, next);
@@ -1299,6 +1301,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // What this brings up is not the phone, however short ago that was put away.
     else if (!open && (command.steps || command.hold?.some((button) => button === 'Y' || button === 'MENU'))) used.phone = -Infinity;
     if (open || command.opens || command.steps || command.id === 'PAUSE' || command.id === 'VEHICLE') used.key = now;
+    if (command.id === 'MAP') used.map = now;
     if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
 
     if (inStudio(now)) sight.bareAt = command.hold?.[0] === 'Y' ? now : command.hold?.[0] === 'B' ? 0 : sight.bareAt;
@@ -1592,7 +1595,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
     // In a menu it is only the wheel; see press().
     if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
-    // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
+    // The EXIT of the map tells the key that leads right into the game, when that key opened the map, and otherwise
+    // the one that goes back to the menu. Escape always does that; see onEscape().
+    if (open === 'map') labels.B = [...tables.map].filter(([, { id }]) => id === (sight.byKey ? 'CLOSE' : 'LEAVE')).map(([code]) => pictureOf(code))[0] ?? labels.B;
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
     if (open === 'menu' && !inStudio()) labels.game = Object.fromEntries(Object.entries({ foot: ['foot'], aim: ['scope', 'foot'], drive: ['drive'], fly: ['fly'] })
       .map(([about, from]) => [about, { MENU: pictureOf('Escape'), ...labelsOf(from) }]));

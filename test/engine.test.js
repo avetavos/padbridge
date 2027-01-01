@@ -505,15 +505,22 @@ test('losing the mouse with the window in the background is no Escape', async ()
   game.wait(1000);
   assert.equal(game.screen, null);
 });
-test('M closes the map right into the game and Escape goes back to the menu, but a stray click does nothing', async () => {
+test('M closes the map that it opened, Backspace and Escape go back to the menu, and a stray click does nothing', async () => {
   const { world, game } = await play();
   game.tap('KeyM');
   game.wait(2500);
   world.fire('mousedown', { button: 2 }); game.wait(60); world.fire('mouseup', { button: 2 });
-  for (const key of ['Backspace', 'KeyP']) game.tap(key);
+  game.tap('KeyP');
   game.wait(800);
   assert.equal(game.screen, 'map');
-  assert.equal(world.labels.B, 'M', 'on the EXIT of the game');
+  assert.equal(world.labels.B, 'M', 'on the EXIT of the game: the key that opened the map closes it');
+  game.tap('Backspace');
+  game.wait(800);
+  assert.equal(game.screen, 'pause', 'one step back');
+  game.tap('Enter');                            // the map again, from the menu this time
+  game.wait(1500);
+  assert.equal(game.screen, 'map');
+  assert.equal(world.labels.B, '⌫', 'a map that came from the menu goes back to it');
   world.escape();
   game.wait(500);
   assert.equal(game.screen, 'pause');
