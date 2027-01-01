@@ -5,3 +5,5 @@ src/native/*.node
 .shadow/
 local-frames/
 local-clips/
+.dev.vars
+.wrangler/
