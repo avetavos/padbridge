@@ -1050,14 +1050,17 @@ function watchScreen(pad, playingVideo, keys, recognition, reportShadow, ps) {
       busy = false;
     }
   }
+  let came = -Infinity;                                        // when the last picture did
+  const all = () => { look(); keepUp(); lookAround(); };
   function frame() {
     if (!video) return;
     const of = video;
-    of.requestVideoFrameCallback(() => { if (of === video) frame(); });
-    look();
-    keepUp();
-    lookAround();
+    of.requestVideoFrameCallback(() => { if (of === video) { came = performance.now(); frame(); } });
+    all();
   }
+  // A PlayStation sends no picture while nothing moves on it. The last one can come during a read, and that read can be of a
+  // page that was still fading in: what stands on the screen is looked at all the same, as often as an idle game is.
+  setInterval(() => { if (video && performance.now() - came >= 100) all(); }, 100);
   setInterval(() => {
     const next = playingVideo() ?? null;
     if (next === video) return;

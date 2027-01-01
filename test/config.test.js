@@ -6,11 +6,21 @@ const { COMMANDS, LAYERS, changes, commandsOf, sanitize } = require('../src/conf
 /** What the app makes of a saved GTA VI profile. */
 const read = (profile) => sanitize({ profiles: { gta6: { rev: 4, ...profile } } }).profiles.gta6;
 
+test('Enter confirms on foot and in a vehicle too, also for a profile saved before it did', () => {
+  const fresh = sanitize().profiles.gta6;
+  for (const layer of ['foot', 'drive', 'fly']) assert.deepEqual(fresh.keys[layer].CONFIRM, ['Enter'], layer);
+  const old = read({ keys: { foot: { CONFIRM: [], JUMP: ['KeyN'] }, drive: { CONFIRM: [] } } });       // revision 4, as it was saved
+  assert.deepEqual([old.keys.foot.CONFIRM, old.keys.drive.CONFIRM, old.keys.foot.JUMP], [['Enter'], ['Enter'], ['KeyN']]);
+  assert.deepEqual(read({ keys: { foot: { CONFIRM: [], JUMP: ['Enter'] } } }).keys.foot.CONFIRM, [], 'not when the player gave Enter to something else');
+  const emptied = sanitize({ profiles: { gta6: { ...old, keys: { ...old.keys, foot: { ...old.keys.foot, CONFIRM: [] } } } } }).profiles.gta6;
+  assert.deepEqual(emptied.keys.foot.CONFIRM, [], 'taken away after that, it stays away');
+});
+
 test('every command has a key or is done by another one, and no key is used twice in a situation', () => {
   const p = sanitize().profiles.gta6;
   for (const layer of LAYERS) {
-    // Escape opens the menu of the game, and Space is A.
-    for (const [id, codes] of Object.entries(p.keys[layer])) assert.ok(codes.length || (['foot', 'drive', 'fly'].includes(layer) && ['PAUSE', 'CONFIRM'].includes(id)), `${layer} ${id}`);
+    // Escape opens the menu of the game.
+    for (const [id, codes] of Object.entries(p.keys[layer])) assert.ok(codes.length || (['foot', 'drive', 'fly'].includes(layer) && id === 'PAUSE'), `${layer} ${id}`);
     const codes = [...Object.values(p.keys[layer]), ...Object.values(p.app)].flat();
     assert.deepEqual(codes.filter((c, i) => codes.indexOf(c) !== i), []);
     const ids = commandsOf(layer).map(({ id }) => id);

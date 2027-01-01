@@ -502,6 +502,27 @@ test('a computer that is quick goes through all of the picture for new buttons a
   await s.tick(500);
   assert.deepEqual([s.rows[0], await rows(20), await rows(8), await rows(25), await rows(40)], [1, 1, 4, 4, 1]);
 });
+test('a picture that stands still is read all the same: a PlayStation sends none while nothing moves', async (t) => {
+  const s = watcher(t);
+  await s.tick(500);                                              // notices the video: a page is fading in
+  assert.equal(s.work.length, 1);
+  await s.tick(30);
+  await s.frame();                                                // the page as it stays comes during that read, and is the last
+  await s.tick(30);
+  await s.finish();
+  assert.equal(s.seen.length, 1);
+  await s.tick(200);
+  assert.equal(s.work.length, 1, 'what stands on the screen is read, without a new picture');
+  await s.finish();
+  assert.equal(s.seen.length, 2);
+  s.wait = 90;
+  await s.tick(300);
+  assert.equal(s.work.length, 1, 'and again, as often as when pictures come');
+  await s.finish();
+  s.wait = null;
+  await s.tick(300);
+  assert.equal(s.work.length, 0, 'not when nobody needs to know');
+});
 test('a stream that changed during the read, or a picture that is too old, does not count', async (t) => {
   const s = watcher(t);
   await s.tick(500);

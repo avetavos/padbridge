@@ -73,12 +73,12 @@ const PARTNER = [
   cmd('PARTNER', 'สั่งคู่หู', ['AltLeft'], { hold: ['RIGHT'], least: DPAD_HOLD, opens: 'partner' }),
   cmd('SWITCH', 'สลับ Jason / Lucia', ['F5'], { steps: [[['RIGHT'], DPAD_HOLD], [['RIGHT', 'RB'], 120], [['RIGHT'], 80]] }),
 ];
-const system = (confirm) => [
+const SYSTEM = [
   cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100], [[], 2500, 'map']], alone: true }),
   cmd('PAUSE', 'เมนูของเกม (Esc เปิดได้เสมอ)', [], { hold: ['MENU'] }),
-  cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
-  // For whatever the game asks when PadBridge does not know that something is open. Where Space is A already, that will do.
-  cmd('CONFIRM', 'ตกลง', confirm, { hold: ['A'] }),
+  cmd('GUIDE', 'ปุ่ม Xbox (PlayStation: ชุดปุ่มหน้าเครื่อง)', ['F9'], { hold: ['GUIDE'] }),
+  // For whatever the game or the console asks when PadBridge does not know that something is open.
+  cmd('CONFIRM', 'ตกลง', ['Enter'], { hold: ['A'] }),
   cmd('CANCEL', 'ย้อนกลับ', ['Backspace'], { hold: ['B'] }),
 ];
 const RADIO = [
@@ -124,7 +124,7 @@ const COMMANDS = {
         cmd('HUD', 'แผนที่ย่อและเวลา (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
         cmd('RADIO', 'วิทยุหูฟัง', ['ArrowLeft'], { hold: ['LEFT'], opens: 'radio' }),
         cmd('DPAD_RIGHT', 'จุดระเบิด (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner', spare: true }),
-        ...PARTNER, ...system([]),
+        ...PARTNER, ...SYSTEM,
       ],
     },
   },
@@ -156,7 +156,7 @@ const COMMANDS = {
         ...MOVING,
         cmd('PHONE', 'มือถือ (ค้าง = โต้ตอบ)', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'น้ำมันและสภาพรถ (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
-        ...PARTNER, ...system([]),
+        ...PARTNER, ...SYSTEM,
       ],
     },
   },
@@ -180,7 +180,7 @@ const COMMANDS = {
         ...MOVING,
         cmd('PHONE', 'มือถือ', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'น้ำมันและสภาพเครื่อง (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
-        ...PARTNER, ...system(['Enter']),
+        ...PARTNER, ...SYSTEM,
       ],
     },
   },
@@ -199,7 +199,7 @@ const COMMANDS = {
         // As on the map, which has lists over it with the same two commands.
         cmd('RS', 'คำสั่งเสริม 5 เช่น PAUSE PREVIEW', ['KeyV'], { hold: ['RS'] }), cmd('LS', 'คำสั่งเสริม 6', ['KeyC'], { hold: ['LS'] }),
         cmd('STICK', 'เลื่อนหรือหมุนด้วยเมาส์ (ค้าง)', ['KeyJ'], { stick: true }),
-        cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
+        cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox (PlayStation: ชุดปุ่มหน้าเครื่อง)', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
   },
@@ -219,14 +219,14 @@ const COMMANDS = {
         cmd('RECENTER', 'กลับมาที่ตัวละคร', ['KeyC'], { hold: ['LS'] }), cmd('VIEW', 'มุมมอง 2D / 3D', ['KeyV'], { hold: ['RS'] }),
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
         // Nothing for B, so that a stray click does not leave the map. Escape does; see onEscape() in preload.js.
-        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม / ปิดรายการบนแผนที่', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
+        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม / ปิดรายการบนแผนที่', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox (PlayStation: ชุดปุ่มหน้าเครื่อง)', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
   },
-  // Outside the game: Home, the guide, the store, other apps. Everything a controller has.
+  // Outside the game: Home, the guide, the store, other apps, and the pages of a PlayStation. Everything a controller has.
   xbox: {
     name: 'Xbox',
-    when: 'สลับให้เองเมื่อออกจากเกมไปหน้า Home, Guide, Store หรือแอปอื่น ขยับเมาส์เพื่อเลื่อนได้',
+    when: 'สลับให้เองเมื่อออกจากเกมไปหน้า Home, Guide, Store หรือแอปอื่น บน PlayStation กด F9 เพื่อสลับเอง ขยับเมาส์เพื่อเลื่อนได้',
     groups: {
       เลื่อนและเลือก: [
         cmd('UP', 'ขึ้น', ['ArrowUp', 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', 'WheelDown'], { hold: ['DOWN'] }),
@@ -237,7 +237,7 @@ const COMMANDS = {
         cmd('LB', 'แท็บก่อนหน้า (LB)', ['KeyQ'], { hold: ['LB'] }), cmd('RB', 'แท็บถัดไป (RB)', ['KeyE'], { hold: ['RB'] }),
         cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
         cmd('VIEW', 'ปุ่ม View', ['KeyV'], { hold: ['VIEW'] }), cmd('MENU', 'ปุ่ม Menu (ตัวเลือก)', ['KeyM'], { hold: ['MENU'] }),
-        cmd('GUIDE', 'ปุ่ม Xbox (เปิด / ปิด Guide)', ['F9'], { hold: ['GUIDE'] }),
+        cmd('GUIDE', 'ปุ่ม Xbox: Guide (PlayStation: ชุดปุ่มของเกม)', ['F9'], { hold: ['GUIDE'] }),
       ],
       ก้านจอย: [
         cmd('LS_UP', 'ก้านซ้ายขึ้น', [W], { hold: ['LS_UP'] }), cmd('LS_DOWN', 'ก้านซ้ายลง', [S], { hold: ['LS_DOWN'] }),
@@ -374,8 +374,8 @@ const LIMITS = {
 // Escape is used by PadBridge itself; the others don't give reliable key-up events.
 const RESERVED = ['Escape', 'MetaLeft', 'MetaRight'];
 const MAX_PER_ACTION = 4;
-// Goes up when saved keys no longer fit: from 4 on they belong to commands, not to buttons.
-const REV = 4;
+// From 4 on saved keys belong to commands, not to buttons: older ones no longer fit. 5: Enter confirms on foot and in a vehicle.
+const KEPT = 4, REV = 5;
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isValidCode = (c) => typeof c === 'string' && /^[A-Za-z0-9]{1,32}$/.test(c) && !RESERVED.includes(c);
@@ -399,9 +399,11 @@ function fillKeys(commands, given, used) {
 function sanitizeProfile(input) {
   const src = isObject(input) ? input : {};
   const rev = Number.isInteger(src.rev) ? src.rev : 1;
-  const given = rev >= REV && isObject(src.keys) ? src.keys : {};
+  const given = rev >= KEPT && isObject(src.keys) ? src.keys : {};
+  // A profile saved before Enter confirmed there has that command without a key, as it was then: it takes Enter, if that is free.
+  const saved = (id) => { const own = isObject(given[id]) ? given[id] : {}; return rev < 5 && own.CONFIRM?.length === 0 ? { ...own, CONFIRM: undefined } : own; };
 
-  const app = rev >= REV && isObject(src.app) ? { ...src.app } : {};
+  const app = rev >= KEPT && isObject(src.app) ? { ...src.app } : {};
   // Without a toggle there is no way to start capturing.
   if (!Array.isArray(app.TOGGLE) || !app.TOGGLE.some(isValidCode)) delete app.TOGGLE;
   // A shortcut added by an update must not take a key the user already bound to a command.
@@ -411,14 +413,14 @@ function sanitizeProfile(input) {
   }
   const appUsed = new Set();
   const appKeys = fillKeys(APP_ACTIONS, app, appUsed);
-  const keys = Object.fromEntries(LAYERS.map((id) => [id, fillKeys(commandsOf(id), isObject(given[id]) ? given[id] : {}, new Set(appUsed))]));
+  const keys = Object.fromEntries(LAYERS.map((id) => [id, fillKeys(commandsOf(id), saved(id), new Set(appUsed))]));
 
   let m = isObject(src.mouse) ? src.mouse : {};
   // Before revision 2, without a calibration, the rest was tuned by eye against other numbers.
   if (rev < 2 && !m.calibrated) m = { dpi: m.dpi, invertY: m.invertY };
   const mouse = { ...MOUSE };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
-    if (['verticalTurn', 'adsTurn'].includes(key) && rev < REV) continue;   // used to be measured, badly
+    if (['verticalTurn', 'adsTurn'].includes(key) && rev < KEPT) continue;   // used to be measured, badly
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
   for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'steerAtOnce', 'autoBreakIn', 'hudOCR']) if (typeof m[key] === 'boolean') mouse[key] = m[key];

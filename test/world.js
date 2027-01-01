@@ -14,7 +14,7 @@ function load(name) {
 }
 
 /** `keys` presses and releases by KeyboardEvent.code; `pad` is what the Xbox page would read. */
-async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
+async function makeWorld(mouse = {}, { shadow = false, keys = {}, ps = false } = {}) {
   const profile = sanitize({ profiles: { gta6: { rev: 4, keys } } }).profiles.gta6;
   Object.assign(profile.mouse, mouse);
   let now = 1000;
@@ -53,7 +53,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   const nothing = () => {};
   let escape, labels;
   const reported = [];                      // what the main process is told about the mouse
-  const more = { shadow, ocrLayout: mouse.hudOCR && require('../src/recognition').layout };
+  const more = { shadow, ocrLayout: mouse.hudOCR && require('../src/recognition').layout, console: ps ? 'PlayStation' : 'Xbox' };
   const api = install(profile, nothing, false, nothing, (on) => reported.push(on), (fn) => { escape = fn; }, { ...assets, ...more }, nothing, (mode, next) => { labels = next; });
   new window.RTCPeerConnection().createDataChannel('message');
 

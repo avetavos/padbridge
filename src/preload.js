@@ -69,7 +69,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let place = 'foot';
   let open = null;
   let pinned = false;             // opened by hand, so the picture does not close it
-  let outside = false;            // the Xbox itself or another app is in front of the game
+  let outside = false;            // the console itself or another app is in front of the game
+  // A PlayStation does not tell what is in front, and the bridge does not pass its PS button on. The key of that button
+  // says that its own pages are, or the game again: see release(). A menu of the game says the latter too: see saw().
+  const ps = assets.console === 'PlayStation';
+  let back = -Infinity;           // PlayStation: pictures in a row with a menu of the game, since its own pages covered that
+  const setName = (id) => (ps && id === 'xbox' ? 'PlayStation' : assets.commands[id].name);
   let shown = null;               // tester: a layer picked on the settings page
   const sight = {};               // what the picture showed last
   let exit;                       // the B in the corner where menus say how to leave them, if it is there
@@ -240,9 +245,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
 
   /** Called for every look at the picture; see readScreen() in screen.js for what is in it. */
   function saw(seen) {
-    if (!active || outside || measuring || calibration) return;
-    if (labelsFor() !== labelled) syncPrompts();                  // a wheel is held open, and has its own keys
+    if (!active || measuring || calibration || (outside && !ps)) return;
     const now = performance.now();
+    if (outside) {
+      // Only the picture tells that the game is back, and of all it shows only a menu of the game is never on a page of the console.
+      back = seen.ui ? back + 1 : 0;
+      if (back < 2) return;
+      takeFront(true, now);
+    }
+    if (labelsFor() !== labelled) syncPrompts();                  // a wheel is held open, and has its own keys
     if (now - sight.lookedAt > FRESH_MS) sight.backAt = now;
     if (!seen.blank) sight.lookedAt = now;
     words = seen.text ?? null;
@@ -1327,6 +1338,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     const until = at + Math.max(MIN_PRESS_MS, command.least ?? 0);
     if (command.hold && performance.now() < until) taps.push({ command, buttons: command.hold, until });
+    if (ps && command.hold?.[0] === 'GUIDE') takeFront(outside, performance.now());
   }
 
   listen('keydown', (e) => {
@@ -1474,6 +1486,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const keyName = (code) => assets.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
   const pictureOf = (code) => assets.keys.pictures[code] ?? keyName(code);
   const keyLabel = (action) => (profile.app[action][0] ? keyName(profile.app[action][0]) : '');
+  /** PlayStation: the key that says whose pages are in front, in the set of now. */
+  const pagesKey = () => { const code = profile.keys[layers()[0]]?.GUIDE?.[0]; return code ? keyName(code) : ''; };
 
   function showHud(text, { background = '#33383f', hideAfter = 0, center = false, clear = 1 } = {}) {
     if (isTester || !document.body) return;
@@ -1673,7 +1687,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     } else if (active) {
       showHud(`${profile.name}: เริ่มแล้ว กด ${stopKeys()} เพื่อหยุด` +
         (keyLabel('OVERLAY') ? ` กด ${keyLabel('OVERLAY')} เพื่อดูผังปุ่ม` : '') +
-        (profile.mouse.calibrated || !keyLabel('CALIBRATE') ? '' : ` กด ${keyLabel('CALIBRATE')} เพื่อวัดความเร็วกล้องของเกมนี้`),
+        (profile.mouse.calibrated || !keyLabel('CALIBRATE') ? '' : ` กด ${keyLabel('CALIBRATE')} เพื่อวัดความเร็วกล้องของเกมนี้`) +
+        (ps && !outside && pagesKey() ? ` ถ้าอยู่หน้าของ PS5 กด ${pagesKey()}` : ''),
       { background: '#1c6b3c', hideAfter: 4000 });
     } else {
       showHud(`คลิกที่นี่ หรือกด ${keyLabel('TOGGLE')} เพื่อใช้คีย์บอร์ดและเมาส์ (${profile.name})`, { clear: seeThrough() });
@@ -1771,8 +1786,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function takeFront(front, now) {
     if (front === !outside) return;
     sight.mapAt = sight.mapFrom = now;
+    back = -Infinity;
     change(place, null, !front);
-    if (active && !guest) flash(`ชุดปุ่ม: ${assets.commands[layers()[0]].name}`);
+    if (active && !guest) flash(`ชุดปุ่ม: ${setName(layers()[0])}${ps && outside && pagesKey() ? `  เข้าเกมแล้วกด ${pagesKey()} อีกครั้ง` : ''}`);
   }
 
   /** When the connection breaks off, the site often just leaves the picture black. Say what to do. */
@@ -1935,7 +1951,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
-    const mode = !active ? '' : ring.on ? (pulls() ? 'ลากเมาส์ลงค้างไว้' : 'หมุนเมาส์หามุม') : assets.commands[outside ? 'xbox' : open ?? place].name;
+    const mode = !active ? '' : ring.on ? (pulls() ? 'ลากเมาส์ลงค้างไว้' : 'หมุนเมาส์หามุม') : setName(outside ? 'xbox' : open ?? place);
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
@@ -1992,7 +2008,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   return {
     /** How long to wait between looks at the picture, ms; null when nobody needs to know. */
     watching() {
-      if (!active || outside || measuring || calibration) return null;
+      if (!active || measuring || calibration) return null;
+      if (outside) return ps ? 90 : null;
       const now = performance.now();
       const changing = now - used.key < 3000 || now - used.door < 9000 || now - asked < 1500 || (!sure && !byHand) || now - ring.last < 300;
       return changing || open || wheel || macros.length || aiming() ? 0 : 90;

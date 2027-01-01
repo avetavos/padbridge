@@ -1194,6 +1194,42 @@ test('outside the game the keys are those for the Xbox itself', async () => {
   assert.ok(game.done.includes('ask'), 'makes sure where the player is');
 });
 
+test('a PlayStation does not tell what is in front: F9 says its own pages are, and F9 again or a menu of the game that the game is', async () => {
+  const world = await makeWorld({}, { ps: true });
+  const game = startGame(world, {});
+  game.wait(2500);
+  const way = { ui: 'list', hits: [{ button: 'B', x: 1244, y: 691 }] };
+  const sends = (code) => { world.down(code); world.wait(60); const using = world.using(); world.up(code); world.wait(60); return using; };
+  assert.deepEqual(sends('Enter'), ['A'], 'before that, Enter confirms whatever the console asks');
+  world.tap('F9');
+  world.wait(300);
+  assert.notEqual(world.api.watching(), null, 'the picture is all that tells when the game is back');
+  for (const [code, button] of [['ArrowUp', 'UP'], ['Enter', 'A'], ['Backspace', 'B'], ['Space', 'X'], ['KeyF', 'Y'], ['KeyM', 'MENU'], ['KeyW', 'LY']]) assert.deepEqual(sends(code), [button], code);
+  world.escape();
+  assert.deepEqual(world.using(), ['B'], 'Escape goes back there, it does not ask for options');
+  world.wait(300);
+  world.api.saw({ ui: null, hits: [] });
+  world.api.saw(way);
+  assert.deepEqual(sends('ArrowUp'), ['UP'], 'seen once, it may be anything');
+  world.api.saw(way);
+  assert.deepEqual(sends('KeyW'), ['UP'], 'the menu of the game, with its own keys');
+  world.tap('F9');
+  world.wait(300);
+  assert.deepEqual(sends('Enter'), ['A']);
+  assert.deepEqual(sends('Space'), ['X'], 'from a menu of the game too');
+  world.tap('F9');
+  world.wait(300);
+  assert.deepEqual(sends('KeyW'), ['LY'], 'by hand, when the game came back without a menu');
+  assert.deepEqual(sends('Space'), ['A']);
+});
+
+test('on an Xbox the button of the console changes no keys: the console says itself what is in front', async () => {
+  const { world, game } = await play();
+  world.tap('F9');
+  game.wait(300);
+  assert.equal(game.keys(), 'foot');
+});
+
 test('coming back to the game counts, also when the console takes it back in the same breath', async () => {
   const { world, game } = await play({ place: 'car' });
   const front = (focused) => world.message({ focused, titleid: '7952987a' });
