@@ -126,8 +126,9 @@ function consoleList(account, found) {
  */
 const streamArgs = ({ name, duid }, host) => (host ? ['--exit-app-on-stream-exit', 'stream', name, host] : ['padbridge', 'stream', duid]);
 
-/** Why a console elsewhere could not be played on, for the player; the keys are the errors of our stream command. */
+/** Why a console could not be played on, for the player; the keys are the errors of our part of chiaki-ng. All but `session` are of a console elsewhere. */
 const AWAY = {
+  session: 'คอมพิวเตอร์เครื่องนี้แสดงภาพจาก PlayStation ไม่ได้ อัปเดตไดรเวอร์การ์ดจอเป็นรุ่นล่าสุด แล้วลองอีกครั้ง',
   start: 'เครื่องไม่ตอบกลับผ่าน PlayStation Network ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วลองอีกครั้ง',
   unreachable: 'เครือข่ายของคอมพิวเตอร์กับของเครื่อง PlayStation เชื่อมต่อกันโดยตรงไม่ได้ ลองเปลี่ยนเครือข่ายหรือเปิด UPnP ที่เราเตอร์ แล้วลองอีกครั้ง',
   connect: 'เชื่อมต่อผ่านอินเทอร์เน็ตไม่สำเร็จ',
@@ -266,13 +267,14 @@ function createBridge(dir, log, say) {
   });
   const run = (name, file, args, env) => {
     // chiaki-ng is spoken to by its stdin: the login passcode of a console, and its end as the word to stop.
-    const child = spawn(file, args, { env: { ...process.env, ...env }, stdio: [name === 'chiaki' ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    const child = spawn(file, args, { env: { ...process.env, ...env }, stdio: [name === 'chiaki' ? 'pipe' : 'ignore', 'pipe', 'pipe'], windowsHide: true });
     child.stdin?.on('error', () => {});                         // it ended first
     for (const out of [child.stdout, child.stderr]) {
       out.setEncoding('utf8').on('data', (text) => {
         for (const line of text.split('\n')) {
           if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error|Failed init/i.test(line)) log(name, line);
           if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแอปยังแสดงไม่ได้', true);
+          if (/Failed initializing OpenGL backend/.test(line)) why = AWAY.session;   // it ends there, without an answer
           if (/No configuration found/.test(line)) why = 'PlayStation เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์ กลับไปหน้าเลือกเครื่องแล้วเลือกเครื่องนี้อีกครั้ง';
           const { error, pin } = padAnswer(line);
           // Of the program of this try only: one that was told to end says so as a failure.

@@ -234,7 +234,11 @@ test('a console that wants the login passcode of its user gets it from the playe
   assert.match(cpp, /&QmlBackend::sessionPinDialogRequested, &app, \[\] \{ answer\(\{\{"pin", given \? "wrong" : "wanted"\}\}\); \}/);
   assert.match(cpp, /given = true;\s*backend->enterPin\(/);
   // The end of stdin is the word to stop: the console is told, and the program ends whatever comes of that.
-  assert.match(cpp, /backend->psnCancel\(false\);\s*else\s*backend->stopSession\(false\);\s*\}\);\s*\/\/[^\n]*\n\s*std::this_thread::sleep_for\(std::chrono::seconds\(\d\)\);\s*std::_Exit\(0\);/);
+  assert.match(cpp, /backend->psnCancel\(false\);\s*else\s*backend->stopSession\(false\);\s*\}\);\s*\/\/[^\n]*\n\s*std::this_thread::sleep_for\(std::chrono::seconds\(\d\)\);\s*end\(0\);/);
+  // No window ever shows a frame, which chiaki-ng takes for a crash of Vulkan at its next start, unless told otherwise.
+  assert.match(cpp, /void end\(int code\)\n\{\n[^}]*setValue\("settings\/vulkan_startup_pending", false\);[^}]*std::_Exit\(code\);\n\}/);
+  // A computer that cannot decode the picture has no session to wait for: chiaki-ng told so before anybody could listen.
+  assert.match(cpp, /if\(!backend->qmlSession\(\)\)\n\t\{\n\t\tanswer\(\{\{"error", "session"\}\}\);\n\t\tleave\(1\);\n\t\}/);
   // Both ways to a console are watched: the one through PSN in our file, the one at home by a line in chiaki-ng's main.cpp.
   assert.match(cpp, /\nvoid PadBridgeWatch\(QCoreApplication &app, QmlMainWindow &window\)\n\{/);
   assert.match(cpp, /QmlMainWindow window\(info\);[^\n]*\n\tPadBridgeWatch\(app, window\);/);
@@ -245,7 +249,8 @@ test('a console that wants the login passcode of its user gets it from the playe
   // The log tells that the console asked and that an answer went, so a try can be read afterwards. Never the digits.
   assert.match(bridge, /if \(pin\) log\(name, pin === 'wrong' \? '[^']+' : '[^']+'\);/);
   assert.match(bridge, /log\('chiaki', 'a login passcode was handed to the console'\);/);
-  assert.match(bridge, /stdio: \[name === 'chiaki' \? 'pipe' : 'ignore', 'pipe', 'pipe'\]/);
+  // MediaMTX is a program for a command window: Windows would open one over the game.
+  assert.match(bridge, /stdio: \[name === 'chiaki' \? 'pipe' : 'ignore', 'pipe', 'pipe'\], windowsHide: true \}\);/);
   assert.doesNotMatch(bridge, /log\([^)]*digits/);
   const main = read('src/main.js');
   assert.match(main, /ipcMain\.handle\('ps:pin', \(e, digits\) => \{ if \(fromPS\(e\)\) bridge\.pin\(String\(digits\)\); \}\);/);
@@ -319,7 +324,7 @@ test('a try that failed leaves the light where it was, and offers the same conso
   // A try that failed must take its session on PSN away before the program ends: while it is there, PSN makes no new
   // one, and the same console again fails at once. chiaki-ng deletes it when it deletes its own session, so that comes first.
   const cpp = read('scripts/chiaki/padbridge.cpp');
-  assert.match(cpp, /void leave\(int code\)\n\{\n\tQCoreApplication::sendPostedEvents\(nullptr, QEvent::DeferredDelete\);\n\tstd::_Exit\(code\);\n\}/);
+  assert.match(cpp, /void leave\(int code\)\n\{\n\tQCoreApplication::sendPostedEvents\(nullptr, QEvent::DeferredDelete\);\n\tend\(code\);\n\}/);
   assert.match(cpp, /answer\(\{\{"error", error\}\}\);[^}]*\{ leave\(1\); \}, Qt::QueuedConnection\);/);
   // A stream that is over ends the same way, with no window of chiaki-ng taken apart.
   assert.match(cpp, /&QmlBackend::sessionChanged, &app, \[\]\(StreamSession \*session\) \{ if\(!session\) leave\(0\); \}\);/);
@@ -424,6 +429,7 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
     const [, , command, ...rest] = process.argv, { PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, QT_FORCE_STDERR_LOGGING, CHIAKI_STREAM_OUT_URL } = process.env;
     if (/mediamtx/.test(process.argv0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);   // until it is killed
     if (command === 'consoles') say({ signin: 'https://sony/?', back: 'https://back/', consoles: [{ name: 'PS5-123', duid: '${duid}', remote: true, registered: true }] });
+    if (command === 'stream' && fs.existsSync(${JSON.stringify(told)})) { say({ error: 'session' }); process.exit(1); }
     if (command === 'stream') {
       say({ pin: 'wanted' });
       fs.writeSync(2, 'chiaki.gui: Failed initializing OpenGL backend\\nchiaki.gui: nothing to tell\\n');
@@ -435,8 +441,8 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
   for (const name of ['chiaki.exe', 'mediamtx.exe']) (process.platform === 'win32' ? fs.copyFileSync : fs.symlinkSync)(process.execPath, path.join(dir, name));
   const before = { NODE_OPTIONS: process.env.NODE_OPTIONS, PADBRIDGE_PS_BRIDGE: process.env.PADBRIDGE_PS_BRIDGE };
   Object.assign(process.env, { NODE_OPTIONS: `--require="${path.join(dir, 'fake.js').replaceAll('\\', '/')}"`, PADBRIDGE_PS_BRIDGE: dir });
-  const said = [], logged = [];
-  const bridge = createBridge(path.join(dir, 'data'), (_name, line) => logged.push(line), (text, kind) => said.push(kind));
+  const said = [], words = [], logged = [];
+  const bridge = createBridge(path.join(dir, 'data'), (_name, line) => logged.push(line), (text, kind) => { words.push(text); said.push(kind); });
   t.after(async () => {
     await bridge.stop();
     for (const [key, value] of Object.entries(before)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -454,6 +460,10 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
   // A computer that cannot draw ends chiaki-ng at once: the log says why, and Windows shows that only when asked.
   assert.deepEqual(logged.filter((line) => /chiaki\.gui/.test(line)), ['chiaki.gui: Failed initializing OpenGL backend']);
   assert.match(out, /^rtsp:\/\/padbridge:[0-9a-f]{48}@127\.0\.0\.1:8554\/console$/);
+  // The second time the computer cannot show the picture: the page says what to do about that, and not that the console is off.
+  assert.equal(await bridge.start('PS5-123', true), '');
+  for (let wait = 0; !said.includes(true) && wait < 100; wait++) await new Promise((done) => { setTimeout(done, 50); });
+  assert.match(words.at(-1), /ไดรเวอร์การ์ดจอ/);
 });
 
 test('the way to the console is read from the log of the try that runs, where chiaki-ng wrote what it measured', (t) => {

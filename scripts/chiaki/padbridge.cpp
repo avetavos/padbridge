@@ -254,6 +254,16 @@ int wake(Settings *settings, const QString &name, const QString &address)
 	return answer({{"ok", true}});
 }
 
+// The last thing a stream does. chiaki-ng marks a start of Vulkan until its window has shown a frame, and takes a mark
+// that it finds for a crash: from then on it draws with OpenGL. Here no window shows any, so the mark is taken away.
+[[noreturn]] void end(int code)
+{
+	QSettings settings;
+	settings.setValue("settings/vulkan_startup_pending", false);
+	settings.sync();
+	std::_Exit(code);
+}
+
 // The end of a stream, once chiaki-ng has let its session go. Deleting that comes first: it tells the console, and takes
 // the session on PSN away, and while that one is there PSN makes no new one: the same console again fails at once.
 // Then out, and not by the end of main(): taking the window apart crashes now and then, in a thread of chiaki-ng
@@ -261,7 +271,7 @@ int wake(Settings *settings, const QString &name, const QString &address)
 [[noreturn]] void leave(int code)
 {
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-	std::_Exit(code);
+	end(code);
 }
 
 // A console that is not on this network. chiaki-ng finds the way to it through PSN, wakes it and
@@ -299,6 +309,12 @@ int play(QCoreApplication &app, Settings *settings, const QString &duid)
 void PadBridgeWatch(QCoreApplication &app, QmlMainWindow &window)
 {
 	QmlBackend *backend = window.getBackend();
+	// A computer that cannot decode the picture. chiaki-ng told so in its window while that was being made, and waits there.
+	if(!backend->qmlSession())
+	{
+		answer({{"error", "session"}});
+		leave(1);
+	}
 	static bool given = false;   // asked again after a passcode: that one was wrong
 	QObject::connect(backend, &QmlBackend::sessionPinDialogRequested, &app, [] { answer({{"pin", given ? "wrong" : "wanted"}}); });
 	// No session any more: the stream is over, or could not start, which chiaki-ng would tell in its window and stay.
@@ -321,7 +337,7 @@ void PadBridgeWatch(QCoreApplication &app, QmlMainWindow &window)
 		});
 		// Whatever comes of that: letting the session go has once held the other thread for 20 s.
 		std::this_thread::sleep_for(std::chrono::seconds(5));
-		std::_Exit(0);
+		end(0);
 	}).detach();
 }
 
