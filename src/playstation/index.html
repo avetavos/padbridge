@@ -11,10 +11,13 @@
   <main id="pick" hidden>
     <header>
       <h1>เลือกเครื่อง PlayStation</h1>
-      <div id="me" hidden><img alt="" width="44" height="44"><span></span></div>
+      <button id="me" popovertarget="account"><img alt="" width="44" height="44"><span></span></button>
+      <div id="account" popover>
+        <button id="again" popovertarget="account" popovertargetaction="hide">ค้นหาเครื่องอีกครั้ง</button>
+        <button id="signout" popovertarget="account" popovertargetaction="hide">ออกจากระบบ</button>
+      </div>
     </header>
     <div id="consoles"></div>
-    <p><button id="again">ค้นหาอีกครั้ง</button> <button id="other">เปลี่ยนบัญชี</button></p>
   </main>
   <div id="status">
     <p id="note"></p>

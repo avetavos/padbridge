@@ -121,7 +121,7 @@ const AWAY = {
   start: 'เครื่องไม่ตอบกลับผ่าน PlayStation Network ตรวจสอบว่าเครื่องเปิดอยู่หรืออยู่ในโหมดพัก และต่ออินเทอร์เน็ตอยู่ แล้วลองอีกครั้ง',
   unreachable: 'เครือข่ายของคอมพิวเตอร์กับของเครื่อง PlayStation เชื่อมต่อกันโดยตรงไม่ได้ ลองเปลี่ยนเครือข่ายหรือเปิด UPnP ที่เราเตอร์ แล้วลองอีกครั้ง',
   connect: 'เชื่อมต่อผ่านอินเทอร์เน็ตไม่สำเร็จ',
-  psn: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง ถ้ายังไม่ได้ ให้กลับไปหน้าเลือกเครื่องแล้วเปลี่ยนบัญชีเพื่อลงชื่อเข้าใช้ใหม่',
+  psn: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง ถ้ายังไม่ได้ ให้กลับไปหน้าเลือกเครื่อง แล้วออกจากระบบเพื่อลงชื่อเข้าใช้ใหม่',
 };
 
 /** What a failed try through PSN says of the console, for its card. Any other failure says only that it failed. */
@@ -383,6 +383,8 @@ function createBridge(dir, log, say) {
     },
     /** Hands chiaki-ng the address Sony sent the browser to: it holds the code that chiaki-ng changes for the tokens it keeps. */
     signedIn: async (address) => (await ask(['signin'], `${address}\n`)).ok === true,
+    /** chiaki-ng forgets who is signed in. */
+    signOut: () => ask(['signout']),
     /** The state of the pad. chiaki-ng lets every button go when it hears nothing for half a second. */
     input(axes, buttons) { if (client) socket?.send(toChiaki(axes, buttons), PORTS.input, '127.0.0.1'); },
     /** WHEP: the play window's offer for the answer of MediaMTX; null while there is no picture to give. */

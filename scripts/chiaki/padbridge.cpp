@@ -6,6 +6,7 @@
 //
 //   chiaki padbridge consoles          the PS5 consoles of the account, who is signed in, and where to sign in
 //   chiaki padbridge signin            takes the address Sony sent the browser back to, on stdin
+//   chiaki padbridge signout           forgets who is signed in on this computer
 //   chiaki padbridge register <duid>   registers that console with this computer, through PSN
 //   chiaki padbridge stream <duid>     plays on that console through PSN, wherever it is, until the stream ends
 //
@@ -167,6 +168,17 @@ int signin(Settings *settings)
 	return answer(ok ? QJsonObject{{"ok", true}} : failed("psn"));
 }
 
+// As the window of chiaki-ng signs out: the tokens go, and the consoles stay registered.
+int signout(Settings *settings)
+{
+	settings->SetPsnAuthToken("");
+	settings->SetPsnRefreshToken("");
+	settings->SetPsnAuthTokenExpiry("");
+	settings->SetPsnAccountId("");
+	settings->Sync();
+	return answer({{"ok", true}});
+}
+
 int enroll(QCoreApplication &app, Settings *settings, const QString &duid)
 {
 	bool signedOut = false;
@@ -252,6 +264,8 @@ int PadBridgeCommand(QCoreApplication &app, const QStringList &args, Settings *s
 	QString command = args.value(1);
 	if(command == "consoles")
 		return consoles(settings);
+	if(command == "signout")
+		return signout(settings);
 	if(command == "signin")
 		return signin(settings);
 	if(command == "register" && args.size() == 3)

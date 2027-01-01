@@ -191,12 +191,29 @@ test('the page of consoles says who is signed in, with the picture of the profil
   // The page may load pictures from those hosts, and from no other place on the internet.
   const html = read('src/playstation/index.html'), page = read('src/playstation/page.js');
   assert.match(html, /img-src 'self' data: blob: https:\/\/\*\.playstation\.net https:\/\/\*\.playstation\.com;/);
-  assert.match(html, /<div id="me" hidden><img alt="" width="44" height="44"><span><\/span><\/div>/);
+  assert.match(html, /<button id="me" popovertarget="account"><img alt="" width="44" height="44"><span><\/span><\/button>/);
   // chiaki-ng answers the name and the address with the list, the bridge hands them on checked, and the page shows them.
   assert.match(read('scripts/chiaki/padbridge.cpp'), /object\["me"\] = QJsonObject\{\{"name", name\}, \{"picture", picture\}\};/);
   assert.match(read('src/ps.js'), /me: profileOf\(answer\.me\)/);
-  assert.match(page, /me\.hidden = !who;/);
   assert.match(page, /face\.onerror = \(\) => \{ face\.hidden = true; \};/);
+});
+
+test('what can be done with the account is a menu under the profile, and signing out ends with the page of Sony open', () => {
+  const html = read('src/playstation/index.html'), page = read('src/playstation/page.js'), main = read('src/main.js'), style = read('src/playstation/style.css');
+  // The profile is the button. Its menu is a popover: it closes by itself on a choice, a click elsewhere or Escape.
+  assert.match(html, /<div id="account" popover>\s*<button id="again" popovertarget="account" popovertargetaction="hide">ค้นหาเครื่องอีกครั้ง<\/button>\s*<button id="signout" popovertarget="account" popovertargetaction="hide">ออกจากระบบ<\/button>\s*<\/div>/);
+  assert.doesNotMatch(html, /เปลี่ยนบัญชี|id="other"/);
+  assert.match(style, /#me \{[^}]*anchor-name: --me;/);
+  assert.match(style, /#account \{[^}]*position-anchor: --me;[^}]*top: anchor\(bottom\);[^}]*right: anchor\(right\);/);
+  // Without a profile the button is still there, with words of its own: the menu is the only way to these two.
+  assert.match(page, /textContent = who\?\.name \?\? 'บัญชี PlayStation Network';/);
+  assert.doesNotMatch(page, /me\.hidden/);
+  // Signing out: chiaki-ng forgets the account, Sony's page forgets it, and then that page opens at once (its QR code comes first).
+  assert.match(read('scripts/chiaki/padbridge.cpp'), /int signout\(Settings \*settings\)\s*\{\s*settings->SetPsnAuthToken\(""\);\s*settings->SetPsnRefreshToken\(""\);/);
+  assert.match(read('src/ps.js'), /signOut: \(\) => ask\(\['signout'\]\)/);
+  // Before anything that can fail: a player who chose to sign out is signed out, whatever becomes of the window.
+  assert.match(main, /if \(fresh\) \{ await bridge\.signOut\(\); await session\.fromPartition\(PSN_PARTITION\)\.clearStorageData\(\); \}\s*const page = await bridge\.signInPage\(\);/);
+  assert.match(page, /'#signout'\)\.onclick = \(\) => signIn\(true\);/);
 });
 
 test('the PlayStation pages wear the dark of the PS App, and each window opens in that colour', () => {
@@ -265,7 +282,7 @@ test('chiaki-ng is asked only for commands that our file in it has, and the buil
   assert.deepEqual(streamArgs(one, '192.168.1.20'), ['--exit-app-on-stream-exit', 'stream', 'PS5-123', '192.168.1.20']);
   assert.deepEqual(streamArgs(one, ''), ['padbridge', 'stream', duid]);
   const asked = [...new Set([...[...read('src/ps.js').matchAll(/ask\(\['(\w+)'/g)].map(([, command]) => command), streamArgs(one, '')[1]])].sort();
-  assert.deepEqual(asked, ['consoles', 'register', 'signin', 'stream']);
+  assert.deepEqual(asked, ['consoles', 'register', 'signin', 'signout', 'stream']);
   for (const command of asked) assert.ok(read('scripts/chiaki/padbridge.cpp').includes(`command == "${command}"`), command);
   assert.match(read('scripts/ps-bridge.sh'), /chiaki\/padbridge\.cpp" "\$CHIAKI\/gui\/src\/padbridge\.cpp"/);
   // The window of chiaki-ng stays away while the play window shows the game.

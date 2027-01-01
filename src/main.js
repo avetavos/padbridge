@@ -223,9 +223,10 @@ let psnWindow = null;
 const PSN_HINT = 84;   // px, the height of our words above Sony's page
 async function signInToPSN(fresh) {
   if (psnWindow) { psnWindow.focus(); return false; }
+  // Signing out comes before anything that can fail: chiaki-ng forgets the account, and so does Sony's page.
+  if (fresh) { await bridge.signOut(); await session.fromPartition(PSN_PARTITION).clearStorageData(); }
   const page = await bridge.signInPage();
   if (!playWindow || psnWindow || !page || ![page.url, page.back].every((url) => /^https:\/\//.test(url))) return false;
-  if (fresh) await session.fromPartition(PSN_PARTITION).clearStorageData();   // to sign in with another account
   return new Promise((done) => {
     let address = '';
     // Our own words on top (signin.html), and Sony's page under them in a view of its own.

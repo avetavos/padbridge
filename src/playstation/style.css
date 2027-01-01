@@ -46,11 +46,17 @@ body.choosing #status { inset: 40% 0 auto; transform: none; }
 #pick { box-sizing: border-box; max-width: 1040px; margin: 0 auto; padding: 56px 48px 120px; color: #fff; font: 15px/1.6 system-ui, sans-serif; }
 #pick header { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 28px; }
 #pick h1 { margin: 0; font-size: 34px; font-weight: 300; line-height: 1.25; }
-/* Who is signed in, as on the first page of the PS App: the picture of the profile in a circle, and the name. */
-#me { display: flex; align-items: center; gap: 12px; font-size: 16px; overflow-wrap: anywhere; }
-#me[hidden], #me img[hidden] { display: none; }
+/* Who is signed in, as on the first page of the PS App: the picture of the profile in a circle, and the name. It is
+   the button of a menu (a popover, which closes by itself), hung under it by its right edge. */
+#me { display: flex; align-items: center; gap: 12px; padding: 4px 16px 4px 4px; font-size: 16px; font-weight: 400; border-color: transparent; overflow-wrap: anywhere; anchor-name: --me; }
+#me:has(img[hidden]) { padding: 10px 16px; }
+#me:hover, #me:has(+ #account:popover-open) { background: #1c1d1f; border-color: rgba(255, 255, 255, 0.14); }   /* the circle of the picture still shows on this */
+#me::after { content: ''; flex: none; border: 5px solid transparent; border-top-color: #a4a7ad; border-bottom: 0; }   /* it opens downwards */
+#me img[hidden] { display: none; }
 #me img { flex: none; border-radius: 50%; object-fit: cover; background: #2c2d33; }
-#pick p { display: flex; gap: 12px; margin: 28px 0 0; }
+#account { position-anchor: --me; inset: auto; top: anchor(bottom); right: anchor(right); margin: 8px 0 0; padding: 8px; min-width: 230px; color: #fff; background: #1c1d1f; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); }
+#account button { display: block; width: 100%; padding: 10px 14px; text-align: left; font-weight: 400; border-color: transparent; border-radius: 8px; }
+#account button:hover { background: #2c2d33; }
 #consoles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
 /* A card is the button that plays, and on its corner the small one that says which model the picture shows. */
 #consoles div { position: relative; display: grid; }

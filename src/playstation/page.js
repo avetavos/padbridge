@@ -108,7 +108,7 @@ async function choose() {
   const { consoles, signedOut, problem, me: who } = await api.consoles();
   if (signedOut) { signIn(false); return; }
   if (!consoles) { say(problem); signin.hidden = false; return; }
-  say(consoles.length ? '' : 'ไม่พบเครื่อง PS5 ในบัญชีนี้ ลงชื่อเข้าใช้บนเครื่อง PS5 ด้วยบัญชีเดียวกันก่อน แล้วค้นหาอีกครั้ง');
+  say(consoles.length ? '' : 'ไม่พบเครื่อง PS5 ในบัญชีนี้ ลงชื่อเข้าใช้บนเครื่อง PS5 ด้วยบัญชีเดียวกันก่อน แล้วค้นหาเครื่องอีกครั้งจากเมนูที่โปรไฟล์');
   list.replaceChildren(...consoles.map((one) => {
     // What is known of the console and what a click will do, in words the app made (consoleCard() in src/ps.js).
     const card = element('div', ''), button = element('button', '', 'play'), picture = element('img', ''), chip = element('button', '', 'model');
@@ -132,8 +132,8 @@ async function choose() {
     return card;
   }));
   // Who is signed in, as the PS App has it on its first page: the picture comes straight from Sony (see the policy of the page).
-  me.hidden = !who;
-  me.querySelector('span').textContent = who?.name ?? '';
+  // The button opens the menu of the account, so it is there without a profile too.
+  me.querySelector('span').textContent = who?.name ?? 'บัญชี PlayStation Network';
   face.hidden = !who?.picture;
   if (who?.picture) face.src = who.picture;
   pick.hidden = false;
@@ -141,7 +141,7 @@ async function choose() {
 }
 
 document.querySelector('#again').onclick = choose;
-document.querySelector('#other').onclick = () => signIn(true);
+document.querySelector('#signout').onclick = () => signIn(true);   // signed out first, then Sony's page at once
 signin.onclick = () => signIn(false);
 failed.querySelector('#retry').onclick = () => play(chosen, true);
 failed.querySelector('#back').onclick = () => location.reload();   // as F5 does: the list is asked for again
