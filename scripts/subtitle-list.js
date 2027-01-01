@@ -30,7 +30,7 @@ function screens(rows, done, stored = new Map()) {
       const key = keyOf(english), kept = !fresh && stored.get(codeOf(english)), thai = kept || to[i].trim();
       if (key.length < 2) return;
       if (!found.has(key)) found.set(key, { english, votes: new Map() });
-      if (!thai || (!fresh && !kept && OTHER_VOICE.test(thai))) return;
+      if (!/[\p{L}\p{N}]/u.test(thai) || (!fresh && !kept && OTHER_VOICE.test(thai))) return;        // a dash alone is no Thai
       const votes = found.get(key).votes;
       votes.set(thai, (votes.get(thai) ?? 0) + (fresh ? 1e6 : 1) * (from.length === 1 ? 1000 : 1));
     });

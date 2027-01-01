@@ -57,3 +57,7 @@ test('the list takes new Thai before drafts, and no draft in another voice', () 
   const stored = new Map([['Who are you', 'แกใครวะ'], ['Behind you', 'อยู่ข้างหลัง'], ['I sold it', 'ขายทิ้งละ']].map(([english, thai]) => [codeOf(english), thai]));
   assert.deepEqual(screens(rows, new Map([['m/5', 'ขายไปแล้ว']]), stored).slice(2, 5), [['Who are you?', 'แกใครวะ'], ['Behind you.', 'อยู่ข้างหลัง'], ['I sold it.', 'ขายไปแล้ว']]);
 });
+
+test('a Thai with no letter in it is no Thai: a player would see only a dash where the line was', () => {
+  assert.deepEqual(screens([{ id: 'm/1', english: 'Over there.', thai: 'ตรงนั้น' }, { id: 'm/2', english: 'Wait. | Now!', thai: 'รอ | ...' }], new Map([['m/1', '-']])), [['Over there.', ''], ['Wait.', 'รอ'], ['Now!', '']]);
+});
