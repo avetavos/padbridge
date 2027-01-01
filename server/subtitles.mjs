@@ -1,8 +1,9 @@
 // The central translating server of Thai subtitles, as a Cloudflare Worker. It holds the key of the model, so a
 // player needs no account, and it keeps every line it has translated, so a line is paid for once and every
 // player has it. An app gets a short code of a line and its Thai. The English stays here, for the second look:
-// once a minute a stronger model reads the lines of a scene together and writes better Thai over the quick
-// model's, which saw each line alone. How to put it up is in docs/design.md.
+// a stronger model reads the lines of a scene together and writes better Thai over the quick model's, which saw
+// each line alone. The server does that once a minute with a key of its own, or the owner's computer does it
+// with its own Claude (scripts/subtitle-look.js). How to put it up is in docs/design.md.
 //
 //   POST /         a line of English as the body. Answers as the trial's server (scripts/subtitle-relay.js) does:
 //                  rows with the Thai so far after a ~, then all of it after an =. An answer without an = row
@@ -13,7 +14,7 @@
 // A module of this kind is what a Worker must be; the rest of the project is CommonJS.
 import text from '../src/subtitle-text.js';
 
-const { keyOf, short, codeOf, soFar, thaiOnly, rules, second } = text;
+const { keyOf, codeOf, soFar, thaiOnly, rules, second } = text;
 // The quickest of 15 models that kept the meaning of slang: first word after 0.57 s, 0.003 baht a line (docs/experiments.md).
 const MODEL = 'openai/gpt-6-luna';
 // The model of the second look. With the lines around in view it put right all 16 of 87 real lines whose quick
@@ -22,9 +23,11 @@ const SECOND = 'anthropic/claude-sonnet-5.6';
 // Lines in one turn of the second look, the lines before them that it gets to read, and how long a line waits
 // for the rest of its scene, in ms.
 const TURN = 40, BEFORE = 6, REST = 120000;
-// Raised when the kept lines must be made again. 2: the English is kept with a line.
-const KEPT = 2;
-const nameOf = (game) => short(MODEL + rules(game) + KEPT);
+// The name the kept lines go under: an app that holds lines of another name drops them and reads the list from
+// the start. A new name only when every kept line must be made again. Until 1 Jan 2027 the words of the rules
+// were part of it, so new rules threw every kept line away: a player who began the game that day had Thai at
+// once for 4 of the first 92 lines. Now the lines stay, and docs/design.md tells how to have them looked at again.
+const KEPT = 'kept-2';
 const CHAT = (env) => `${env.CHAT || 'https://openrouter.ai/api'}/v1/chat/completions`;
 // Lines in one answer of the list: the free plan gives a request 10 ms of processor time.
 const PAGE = 2000;
@@ -32,10 +35,10 @@ const TEXT = { 'content-type': 'text/plain; charset=utf-8' };
 const clean = (thai) => thai.replace(/<\/?line>/g, '').replace(/\s*\n\s*/g, ' ').trim();
 
 /** The lines translated after `after`, for an app that starts. An asker with lines from other rules starts again. */
-async function list(url, env, name) {
-  const after = url.searchParams.get('rules') === name ? Math.max(0, parseInt(url.searchParams.get('after'), 10) || 0) : 0;
-  const { results } = await env.DB.prepare('SELECT n, code, thai FROM lines WHERE n > ? AND rules = ? ORDER BY n LIMIT ?').bind(after, name, PAGE).all();
-  return Response.json({ rules: name, upTo: results.length ? results[results.length - 1].n : after, more: results.length === PAGE, lines: results.map((row) => [row.code, row.thai]) });
+async function list(url, env) {
+  const after = url.searchParams.get('rules') === KEPT ? Math.max(0, parseInt(url.searchParams.get('after'), 10) || 0) : 0;
+  const { results } = await env.DB.prepare('SELECT n, code, thai FROM lines WHERE n > ? AND rules = ? ORDER BY n LIMIT ?').bind(after, KEPT, PAGE).all();
+  return Response.json({ rules: KEPT, upTo: results.length ? results[results.length - 1].n : after, more: results.length === PAGE, lines: results.map((row) => [row.code, row.thai]) });
 }
 
 /** Passes the model's words on as rows, and gives the Thai of the line when it is one, or ''. */
@@ -60,55 +63,63 @@ async function say(body, out, line) {
   return thai;
 }
 
-/**
- * The second look at the lines whose scene is over, in the order they were said. Every line of a turn is marked,
- * changed or not, so a line is paid for twice at the most; when the model cannot be reached they wait.
- * It has a key of its own, LOOK_KEY: its model costs 16 times the quick one, and a spending limit that it used up
- * would leave the players without Thai. Without that key there is no second look, and the lines wait.
- * Gives how many lines it changed.
- */
-async function look(env, now) {
-  if (!env.LOOK_KEY) return 0;
-  const game = env.GAME || '', name = nameOf(game);
-  // A line the owner wrote by hand has no English, and is left as it is.
-  // shortcut: lines of two players at once are mixed by time, tell the players apart when many play.
-  const { results: rows } = await env.DB.prepare("SELECT code, thai, english, at FROM lines WHERE better = 0 AND at < ? AND rules = ? AND english != '' ORDER BY at, n LIMIT ?").bind(now - REST, name, TURN).all();
-  if (!rows.length) return 0;
-  const { results: before } = await env.DB.prepare('SELECT thai, english FROM lines WHERE better = 1 AND at <= ? AND rules = ? ORDER BY at DESC, n DESC LIMIT ?').bind(rows[0].at, name, BEFORE).all();
-  const scene = [...before.reverse().map((row) => `-\t${row.english}\t${row.thai}`), ...rows.map((row, i) => `${i + 1}\t${row.english}\t${row.thai}`)].join('\n');
+/** The model of the second look reads a scene by its rules. Gives its answer, or null when it could not be reached. */
+async function chat(words, scene, env) {
   const asked = await fetch(CHAT(env), {
     method: 'POST',
     signal: AbortSignal.timeout(50000),                          // over before the next turn starts
     headers: { 'content-type': 'application/json', authorization: `Bearer ${env.LOOK_KEY}` },
-    body: JSON.stringify({ model: SECOND, max_tokens: 6000, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: second(game) }, { role: 'user', content: scene }] }),
+    body: JSON.stringify({ model: SECOND, max_tokens: 6000, response_format: { type: 'json_object' }, messages: [{ role: 'system', content: words }, { role: 'user', content: scene }] }),
   }).catch(() => null);
-  if (!asked?.ok) return 0;
+  if (!asked?.ok) return null;
+  try { return (await asked.json()).choices[0].message.content; } catch { return ''; }
+}
+
+/**
+ * The second look at the lines whose scene is over, in the order they were said. Every line of a turn is marked,
+ * changed or not, so a line is paid for twice at the most; when the model cannot be reached they wait.
+ * `ask` is the one who reads the scene: `chat` here, or the Claude of the owner's computer. Here it has a key of
+ * its own, LOOK_KEY: its model costs 16 times the quick one, and a spending limit that it used up would leave
+ * the players without Thai. Without that key the server has no second look, and the lines wait.
+ * Gives how many lines it changed.
+ */
+async function look(env, now, ask = env.LOOK_KEY && chat) {
+  if (!ask) return 0;
+  const game = env.GAME || '';
+  // A line the owner wrote by hand has no English, and is left as it is.
+  // shortcut: lines of two players at once are mixed by time, tell the players apart when many play.
+  const { results: rows } = await env.DB.prepare("SELECT code, thai, english, at FROM lines WHERE better = 0 AND at < ? AND rules = ? AND english != '' ORDER BY at, n LIMIT ?").bind(now - REST, KEPT, TURN).all();
+  if (!rows.length) return 0;
+  const { results: before } = await env.DB.prepare('SELECT thai, english FROM lines WHERE better = 1 AND at <= ? AND rules = ? ORDER BY at DESC, n DESC LIMIT ?').bind(rows[0].at, KEPT, BEFORE).all();
+  const scene = [...before.reverse().map((row) => `-\t${row.english}\t${row.thai}`), ...rows.map((row, i) => `${i + 1}\t${row.english}\t${row.thai}`)].join('\n');
+  const said = await ask(second(game), scene, env);
+  if (said === null) return 0;
   const thai = new Map();
   try {
-    const said = JSON.parse((await asked.json()).choices[0].message.content.replace(/^\s*```(?:json)?|```\s*$/g, ''));
-    for (const one of said.lines) {
+    for (const one of JSON.parse(said.replace(/^\s*```(?:json)?|```\s*$/g, '')).lines) {
       const row = rows[one[0] - 1], better = typeof one[1] === 'string' ? clean(one[1]) : '';
       if (row && better !== row.thai && thaiOnly(better, row.english)) thai.set(row, better);
     }
   } catch { /* an answer that cannot be read changes nothing */ }
   // A changed line is written anew, so it gets a new n and every app takes it at its next start.
   await env.DB.batch(rows.map((row) => (thai.has(row)
-    ? env.DB.prepare('INSERT OR REPLACE INTO lines (code, thai, rules, english, at, better) VALUES (?, ?, ?, ?, ?, 1)').bind(row.code, thai.get(row), name, row.english, row.at)
-    : env.DB.prepare('UPDATE lines SET better = 1 WHERE code = ? AND rules = ?').bind(row.code, name))));
+    ? env.DB.prepare('INSERT OR REPLACE INTO lines (code, thai, rules, english, at, better) VALUES (?, ?, ?, ?, ?, 1)').bind(row.code, thai.get(row), KEPT, row.english, row.at)
+    : env.DB.prepare('UPDATE lines SET better = 1 WHERE code = ? AND rules = ?').bind(row.code, KEPT))));
   return thai.size;
 }
 
 export default {
   scheduled: (event, env) => look(env, Date.now()),
+  look,
   async fetch(request, env, ctx) {
-    const url = new URL(request.url), game = env.GAME || '', name = nameOf(game);
-    if (request.method === 'GET' && url.pathname === '/memory') return list(url, env, name);
+    const url = new URL(request.url), game = env.GAME || '';
+    if (request.method === 'GET' && url.pathname === '/memory') return list(url, env);
     if (request.method !== 'POST' || url.pathname !== '/') return new Response(null, { status: 404 });
     if (+request.headers.get('content-length') > 2000) return new Response(null, { status: 413 });
     const line = (await request.text()).trim().slice(0, 300);
     if (keyOf(line).length < 2) return new Response(null, { status: 400 });
     const code = codeOf(line);
-    const kept = await env.DB.prepare('SELECT thai FROM lines WHERE code = ? AND rules = ?').bind(code, name).first();
+    const kept = await env.DB.prepare('SELECT thai FROM lines WHERE code = ? AND rules = ?').bind(code, KEPT).first();
     if (kept) return new Response(`=${kept.thai}\n`, { headers: TEXT });
     // Only a line that costs money counts against a player's share. The key's own spending limit is the last word.
     if (env.LIMIT && !(await env.LIMIT.limit({ key: request.headers.get('cf-connecting-ip') || 'nobody' })).success) return new Response(null, { status: 429 });
@@ -123,7 +134,7 @@ export default {
     if (!asked?.ok) return new Response(null, { status: 502 });
     const { readable, writable } = new TransformStream();
     // The answer is over before the line is written down: the player does not wait for the database.
-    ctx.waitUntil(say(asked.body, writable.getWriter(), line).then((thai) => thai && env.DB.prepare('INSERT OR REPLACE INTO lines (code, thai, rules, english, at, better) VALUES (?, ?, ?, ?, ?, 0)').bind(code, thai, name, line, Date.now()).run()));
+    ctx.waitUntil(say(asked.body, writable.getWriter(), line).then((thai) => thai && env.DB.prepare('INSERT OR REPLACE INTO lines (code, thai, rules, english, at, better) VALUES (?, ?, ?, ?, ?, 0)').bind(code, thai, KEPT, line, Date.now()).run()));
     return new Response(readable, { headers: TEXT });
   },
 };

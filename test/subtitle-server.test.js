@@ -4,7 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
-const { codeOf, short, rules, second } = require('../src/subtitle-text');
+const { codeOf, rules, second } = require('../src/subtitle-text');
+const { fill } = require('../scripts/subtitle-look');
 
 // The database as the server uses it, over a real one made from the server's own table: the questions are run as written.
 function database() {
@@ -36,7 +37,7 @@ test('the central server asks the model once for a line, keeps its Thai under a 
   t.mock.method(globalThis, 'fetch', async (address, how) => { asked.push({ address, key: how.headers.authorization, ...JSON.parse(how.body) }); return model(); });
   const env = { DB, SUB_KEY: 'the-key', GAME: 'a made-up state', LIMIT: { limit: async () => ({ success: room }) } };
   const ask = async (line) => { const res = await server.fetch(new Request('https://server/', { method: 'POST', body: line }), env, ctx); const said = await res.text(); await Promise.all(later.splice(0)); return [res.status, said]; };
-  const name = short(`openai/gpt-6-luna${rules('a made-up state')}2`);
+  const name = 'kept-2';
 
   // A new line: the model's Thai as it comes, then all of it. The model gets the rules, the line alone, and the key.
   assert.deepEqual(await ask("Let's go, Jason."), [200, '~ไป\n~ไปกันเถอะ\n=ไปกันเถอะ\n']);
@@ -46,6 +47,11 @@ test('the central server asks the model once for a line, keeps its Thai under a 
   assert.deepEqual(DB.rows(), [{ n: 1, code: codeOf("Let's go, Jason."), thai: 'ไปกันเถอะ', rules: name, english: "Let's go, Jason.", better: 0 }]);
   assert.deepEqual(await ask('Let’s go, Jason'), [200, '=ไปกันเถอะ\n']);
   assert.equal(asked.length, 1);
+  // New rules keep the kept lines: the line is not paid for again, and no app has to start its list anew.
+  env.GAME = 'another made-up state';
+  assert.deepEqual(await ask("Let's go, Jason."), [200, '=ไปกันเถอะ\n']);
+  assert.equal(asked.length, 1);
+  env.GAME = 'a made-up state';
 
   // A player who asks too many new lines waits. Kept lines cost nothing, and are still given.
   room = false;
@@ -77,7 +83,7 @@ test('the second look reads the lines of a scene together once the scene is over
   const server = (await import('../server/subtitles.mjs')).default;
   const DB = database(), asked = [], later = [], ctx = { waitUntil: (work) => later.push(work) };
   t.mock.timers.enable({ apis: ['Date'], now: 1000000 });
-  const quick = { 'Is Maria here?': 'Maria อยู่ไหม', "Maria's fine.": 'Maria สบายดี', 'Get in the truck.': 'ขึ้นรถกระบะ', 'And hurry.': 'แล้วก็รีบ' };
+  const quick = { 'Is Maria here?': 'Maria อยู่ไหม', "Maria's fine.": 'Maria สบายดี', 'Get in the truck.': 'ขึ้นรถกระบะ', 'And hurry.': 'แล้วก็รีบ', 'Now run.': 'วิ่ง' };
   let better = () => Response.json({ choices: [{ message: { content: '{"lines":[[2,"เรียก Maria ก็ได้"],[3,"那是"],[9,"ไม่มีบรรทัดนี้"],"not a row"]}' } }] });
   t.mock.method(globalThis, 'fetch', async (address, how) => {
     const body = JSON.parse(how.body);
@@ -86,11 +92,11 @@ test('the second look reads the lines of a scene together once the scene is over
   });
   const env = { DB, SUB_KEY: 'the-key', GAME: 'a made-up state' };
   const ask = async (line) => { await (await server.fetch(new Request('https://server/', { method: 'POST', body: line }), env, ctx)).text(); await Promise.all(later.splice(0)); t.mock.timers.tick(1500); };
-  const list = async (after) => (await (await server.fetch(new Request(`https://server/memory?rules=${short(`openai/gpt-6-luna${rules('a made-up state')}2`)}&after=${after}`), env, ctx)).json()).lines;
+  const list = async (after) => (await (await server.fetch(new Request(`https://server/memory?rules=kept-2&after=${after}`), env, ctx)).json()).lines;
   const seconds = () => asked.filter((one) => one.model === 'anthropic/claude-sonnet-5.6');
   for (const line of ['Is Maria here?', "Maria's fine.", 'Get in the truck.']) await ask(line);
   // A line the owner wrote by hand, as docs/design.md says to: it has no English, and the second look never takes it.
-  await DB.prepare('INSERT OR REPLACE INTO lines (code, thai, rules) VALUES (?, ?, ?)').bind('by-hand', 'เขียนเอง', short(`openai/gpt-6-luna${rules('a made-up state')}2`)).run();
+  await DB.prepare('INSERT OR REPLACE INTO lines (code, thai, rules) VALUES (?, ?, ?)').bind('by-hand', 'เขียนเอง', 'kept-2').run();
 
   // The scene may still go on: nothing is asked.
   t.mock.timers.tick(60000);
@@ -130,4 +136,24 @@ test('the second look reads the lines of a scene together once the scene is over
   assert.equal(await server.scheduled({}, env), 0);
   assert.equal(seconds().length, 3);
   assert.deepEqual([DB.rows().at(-1).thai, DB.rows().at(-1).better], ['แล้วก็รีบ', 1]);
+
+  // The owner's computer can be the reader, with no key at the server. It gets the rules and the scene. No answer: the line waits.
+  delete env.LOOK_KEY;
+  await ask('Now run.');
+  t.mock.timers.tick(130000);
+  const read = [];
+  assert.equal(await server.look(env, Date.now(), async (words, scene) => { read.push(words, scene.split('\n').at(-1)); return null; }), 0);
+  assert.deepEqual(read, [second('a made-up state'), '1\tNow run.\tวิ่ง']);
+  assert.equal(DB.rows().at(-1).better, 0);
+  assert.equal(await server.look(env, Date.now(), async () => '{"lines":[[1,"วิ่งเลย"]]}'), 1);
+  assert.deepEqual([DB.rows().at(-1).thai, DB.rows().at(-1).better], ['วิ่งเลย', 1]);
+  assert.equal(seconds().length, 3);                           // the model that costs money was not asked
+});
+
+test('the second look from the owner\'s computer writes a line into its question as text, whatever marks the line has', () => {
+  const db = new DatabaseSync(':memory:');
+  db.exec('CREATE TABLE kept (english, at)');
+  const nasty = "it's'); DROP TABLE kept; -- ? \u0000\"";
+  db.exec(`${fill('INSERT INTO kept (english, at) VALUES (?, ?)', [nasty, 7])};\n${fill('INSERT INTO kept (english, at) VALUES (?, ?)', ['?', 8])}`);
+  assert.deepEqual(db.prepare('SELECT english, at FROM kept ORDER BY at').all().map((row) => [row.english, row.at]), [[nasty.replace('\u0000', ''), 7], ['?', 8]]);
 });
