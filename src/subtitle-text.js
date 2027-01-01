@@ -16,8 +16,9 @@ function short(text) {
 /** The name of a line in the memory all players share. The server keeps this and the Thai, never the English. */
 const codeOf = (text) => short(keyOf(text));
 
-// Lao, Vietnamese, Japanese, Chinese, Korean, Russian, Arabic, Hindi: a model answers in one of them now and then.
-const OTHER = /[\u0E80-\u0EFF\u1EA0-\u1EF9\u3040-\u30FF\u3400-\u9FFF\uAC00-\uD7AF\u0400-\u04FF\u0600-\u06FF\u0900-\u097F]/;
+// A letter that is neither Thai nor Latin, Vietnamese, or a sign that is no writing. A model answers in another
+// language now and then, and now and then ends good Thai with a stray letter or sign: 4 of 245 lines of a live play.
+const OTHER = /(?![\p{Script=Thai}\p{Script=Latin}\p{Script=Inherited}])[\p{L}\p{M}]|[\u1EA0-\u1EF9]|[\p{So}\p{Co}\p{Cn}]/u;
 /** Whether the start of an answer can go on the screen while the rest is still coming. */
 const soFar = (thai) => typeof thai === 'string' && !OTHER.test(thai) && !thai.includes('<');
 /** Whether an answer is the line in Thai: not another language, and not the line said again. A name alone has no Thai in it. */

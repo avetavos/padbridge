@@ -283,6 +283,12 @@ test('a line is the same line however it was read, and an answer must be Thai', 
   assert.equal(thaiOnly('รีบไปกันเถอะ 👿', 'Come on, we have to go now.'), false);
   assert.equal(thaiOnly('Marty ไปกันได้แล้ว', 'M arty, it is time to go now.'), true);                 // a name the reader broke in two
   assert.equal(thaiOnly('Iris โทรมาเรื่อง FBI', 'lris called about the FBI again.'), true);          // a name read with the wrong letter
+  // An answer that ends in a letter of a script nobody asked for, or in signs that are no writing.
+  assert.equal(thaiOnly('รู้ไหมว่ามาทำไม\u0AC7\u0AA3', 'Do you know why you came here today?'), false);      // Gujarati
+  assert.equal(thaiOnly('พอดังขึ้นมาหน่อย\u2640\u2640', 'As soon as you get a little famous'), false);
+  assert.equal(thaiOnly('ตะโกนใส่แก\u{8E641}', 'They all start yelling at you'), false);                  // a letter that does not exist
+  assert.equal(thaiOnly('กาแฟ 2 แก้ว… 50% “ด่วน” — นะ!', 'Two coffees, half price, and quick!'), true);
+  assert.equal(thaiOnly('René มาแล้ว', 'René is here now, boss.'), true);
 });
 
 test('Thai comes from what was translated before, or from the relay with Google asked at once, and only the relay is kept', async (t) => {
