@@ -4,8 +4,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { BAND, soften, restOf, lettered, createTracker } = require('../src/subtitles-page');
-const { keyOf, thaiOnly, createMacReader, createTranslator } = require('../src/subtitles');
+const { BAND, soften, sameLetters, restOf, lettered, createTracker } = require('../src/subtitles-page');
+const { keyOf, thaiOnly, createReader, createMacReader, createTranslator, createList } = require('../src/subtitles');
 const { packList, openList } = require('../src/subtitle-list');
 const { codeOf } = require('../src/subtitle-text');
 const { sanitize } = require('../src/config');
@@ -23,13 +23,17 @@ test('only what is as white as a subtitle is left for the reader, as dark letter
   assert.equal(soften(band(120, [90, 90, 90], [100, 100, 100], [250, 250, 60]), grey).white, 0);   // a dark scene with no line
 });
 
-test('the Mac reader is given the picture of the game as it is and reads it with care, and words that are not white are no line', async () => {
+test('the Mac reader reads the picture of the game with care, and the picture that soften() made quickly; words that are not white are no line', async () => {
   const calls = [], found = [{ text: 'Hold it right there.', x: 0.5, y: 0.6, w: 0.25, h: 0.3 }, { text: '12:40', x: 0.9, y: 0.5, w: 0.05, h: 0.2 }];
   const read = createMacReader({ recognize: async (...given) => { calls.push(given); return found; } }), picture = new Uint8Array(BAND.width * BAND.height * 4);
   assert.deepEqual((await read(picture)).rows, [{ x: 540, y: 54, w: 360, h: 36, text: 'Hold it right there.' }]);     // the clock is off the middle
-  assert.deepEqual(calls, [[picture, 1440, 120]]);
-  assert.deepEqual((await read(new Uint8Array(BAND.width * BAND.height))).rows, []);     // not the picture that soften() made
-  assert.equal(calls.length, 1);
+  assert.deepEqual(calls.pop(), [picture, 1440, 120, false]);
+  const soft = new Uint8Array(BAND.width * BAND.height).fill(255, 1);                    // one grey byte a pixel: one dark, the others white
+  assert.equal((await read(soft)).rows.length, 1);
+  const [wide, ...how] = calls.pop();
+  assert.deepEqual([wide.length, [...wide.subarray(0, 8)], how], [picture.length, [0, 0, 0, 255, 255, 255, 255, 255], [1440, 120, true]]);
+  assert.deepEqual((await read(new Uint8Array(1000))).rows, []);                         // no picture of the band
+  assert.equal(calls.length, 0);
   // In that picture the reader sees a sign of the scene too. Where a line of the game is, soften() left its white letters.
   const grey = new Uint8Array(BAND.width * BAND.height).fill(255), line = row('I will not be long.'), sign = { text: 'MOTEL', x: 660, y: 2, w: 90, h: 22 };
   for (let y = line.y; y < line.y + line.h; y++) for (let x = line.x; x < line.x + line.w; x += 10) grey[y * BAND.width + x] = 0;
@@ -60,11 +64,90 @@ test('a second speaker\'s row is a line of its own, and the first speaker\'s lin
 test('a line counts when two readings agree letter for letter, and is asked for once', () => {
   const lines = createTracker();
   assert.deepEqual(lines.see([row('Get in the car, we g@tta move')], 0).ask, []);       // fading in: read wrong
-  assert.equal(lines.unsure(), true);
   assert.deepEqual(lines.see([row('Get in the car, we gotta move!')], 30).ask, []);
   assert.deepEqual(lines.see([row('Get in the car, we gotta move!')], 60).ask, [{ id: 1, text: 'Get in the car, we gotta move!' }]);
   assert.deepEqual(lines.see([row('Get in the car, we gotta rnove!')], 120).ask, []);   // one blurred picture later on
-  assert.equal(lines.unsure(), false);
+});
+
+test('a line that is known is on the screen from its first reading, and the line before it goes at once', () => {
+  const lines = createTracker(), first = row('Meet me by the old lighthouse at nine.'), next = row('And do not bring the dog this time.', 72, 460, 520);
+  let { ask, fresh } = lines.see([first], 0);
+  assert.deepEqual([ask, fresh.map((one) => one.text)], [[], ['Meet me by the old lighthouse at nine.']]);
+  lines.met(fresh[0], 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', 'memory', 12);
+  assert.deepEqual(lines.shown(12), [{ id: 1, thai: 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', box: { x: 420, y: 70, w: 600, h: 36 }, second: false }]);
+  for (const now of [33, 66, 1500]) { const told = lines.see([first], now); assert.deepEqual([told.ask, told.peek, told.fresh], [[], [], []]); }      // nobody is asked
+  ({ fresh } = lines.see([next], 1533));
+  lines.met(fresh[0], 'แล้วไม่ต้องพาหมามา', 'memory', 1545);
+  assert.deepEqual(lines.shown(1545).map(({ id, thai }) => [id, thai]), [[2, 'แล้วไม่ต้องพาหมามา']]);      // not both, one over the other
+  assert.deepEqual(lines.see([next], 4300).ended.map(({ text, sure, ms, life }) => [text, sure, ms, life]), [['Meet me by the old lighthouse at nine.', 12, 12, 1500]]);
+  // A line that is not known goes on as ever: it waits for a second reading, and is asked for.
+  assert.deepEqual(lines.see([row('Nobody has written this one down.')], 5000).ask, []);
+  assert.deepEqual(lines.see([row('Nobody has written this one down.')], 5033).ask, [{ id: 3, text: 'Nobody has written this one down.' }]);
+});
+
+test('a known line is looked up whole, and a row that its first picture missed makes it start again', () => {
+  const lines = createTracker(), upper = row('If the gate is shut when we get there,', 20), lower = row('we go round the back.', 70, 470, 500);
+  const [half] = lines.see([lower], 0).fresh;
+  assert.equal(half.text, 'we go round the back.');
+  lines.met(half, 'เราอ้อมไปข้างหลัง', 'memory', 10);                          // the lower row alone is a line of the game too
+  const { ask, fresh } = lines.see([upper, lower], 33);
+  assert.deepEqual([ask, fresh.map((one) => one.text)], [[], ['If the gate is shut when we get there, we go round the back.']]);
+  lines.met(fresh[0], 'ถ้าประตูปิด เราอ้อมไปข้างหลัง', 'memory', 45);
+  assert.deepEqual(lines.shown(45).map(({ thai, box }) => [thai, box.y, box.h]), [['ถ้าประตูปิด เราอ้อมไปข้างหลัง', 20, 86]]);
+  assert.deepEqual(lines.see([upper, lower], 66).ask, []);
+  // The next speaker, later, under the rows that went up: looked up alone.
+  const answer = row('Fine, but you are driving.', 72, 460, 520);
+  assert.deepEqual(lines.see([{ ...upper, y: 0 }, { ...lower, y: 34 }, answer], 900).fresh.map((one) => one.text), ['Fine, but you are driving.']);
+});
+
+test('a few letters, or a row read in part, are not looked up at their first reading', () => {
+  const sign = createTracker();
+  assert.deepEqual(sign.see([row('POLICE')], 0).fresh, []);                     // a word of a sign that goes by can be a line of the game
+  assert.deepEqual(sign.see([row('POLICE')], 33).ask, [{ id: 1, text: 'POLICE' }]);
+  const piece = { ...row('we take the long road home.', 20, 700, 520), rest: 0.2 };
+  assert.deepEqual(createTracker().see([piece, row('That is what we always did.', 70)], 0).fresh, []);      // the words that are missing belong to the line
+});
+
+test('there is nothing to read again while all that is on the screen is known, letter for letter', () => {
+  const was = new Uint8Array(400).fill(255), now = was.slice().fill(120, 0, 150);
+  assert.equal(sameLetters(now, was), true);                                     // specks of a picture that moves
+  assert.equal(sameLetters(now.fill(0, 200, 201), was), false);                  // a word came
+  const lines = createTracker(), known = row('Meet me by the old lighthouse at nine.', 20), other = row('Nobody has written this one down.', 72);
+  assert.equal(lines.settled(), true);                                           // nothing there
+  const { fresh } = lines.see([known], 0);
+  assert.equal(lines.settled(), false);
+  lines.met(fresh[0], 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', 'near', 10);           // the line that these letters must be
+  assert.equal(lines.settled(), false);
+  lines.heard(1, 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', 'memory', 50);              // read right
+  assert.equal(lines.settled(), true);
+  for (const now of [900, 933]) lines.see([known, other], now);
+  lines.heard(2, 'ไม่มีใครจดไว้', 'relay', 1500);                                // better Thai can be kept for it under other letters
+  assert.equal(lines.settled(), false);
+});
+
+test('a quick reading counts when it has words that no line on the screen has', () => {
+  const lines = createTracker(), known = row('Meet me by the old lighthouse at nine.', 20), next = row('And do not bring the dog this time.', 72, 460, 520);
+  assert.deepEqual(lines.news([known]), ['Meet me by the old lighthouse at nine.']);
+  lines.met(lines.see([known], 0).fresh[0], 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', 'memory', 10);
+  assert.deepEqual(lines.news([known]), []);                                     // nothing new
+  assert.deepEqual(lines.news([known, next]), ['And do not bring the dog this time.']);
+  assert.deepEqual(lines.news([known, { ...next, second: true }]), ['And do not bring the dog this time.']);
+  assert.deepEqual(lines.news([known, { ...next, x: 640, rest: 0.2 }]), []);     // a piece of a row: the careful reading has to tell
+});
+
+test('the reader of Windows is sent the bytes of each picture as they are, and its answers belong to the pictures in order', { timeout: 10000, skip: process.platform === 'win32' && 'a stand-in for PowerShell is found by its name only elsewhere' }, async (t) => {
+  // A stand-in for PowerShell: it answers with the first byte of each picture of 1440 by 120 as the words of a row.
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), 'padbridge-reader-')), before = process.env.PATH, size = BAND.width * BAND.height;
+  fs.writeFileSync(path.join(folder, 'powershell.exe'), `#!${process.execPath}
+    let got = Buffer.alloc(0);
+    console.log('ready');
+    process.stdin.on('data', (chunk) => { for (got = Buffer.concat([got, chunk]); got.length >= ${size}; got = got.subarray(${size})) console.log('5.5\t' + [420, 70, 600, 36, 'picture ' + got[0]].join('\u001f')); });
+  `, { mode: 0o755 });
+  process.env.PATH = `${folder}:${before}`;
+  const read = createReader('the script');
+  t.after(() => { read.stop(); process.env.PATH = before; fs.rmSync(folder, { recursive: true }); });
+  const answers = await Promise.all([7, 8].map((n) => read(new Uint8Array(size).fill(n))));
+  assert.deepEqual(answers, [7, 8].map((n) => ({ ms: 5.5, rows: [{ x: 420, y: 70, w: 600, h: 36, text: `picture ${n}` }] })));
 });
 
 test('over a restless background the fifth reading has to do, with the text read most often', () => {
@@ -132,7 +215,7 @@ test('words that are all there and not in the middle are not a subtitle: a notic
   const lines = createTracker();
   const notice = { ...row('Someone has started playing remotely.', 85, 540, 440), h: 25, rest: 0 };      // 40 off the middle, on its own plate
   for (let now = 0; now <= 3000; now += 60) assert.deepEqual(lines.see([notice], now).ask, []);
-  assert.equal(lines.unsure(), false);
+  assert.equal(lines.settled(), true);
 });
 
 test('a piece of a row that is there is not a line of its own: the line stays, and its Thai where it was', () => {
@@ -405,6 +488,51 @@ test('a line of the whole-game list is never asked for, also when it was read wi
   assert.equal(lines.shown(710)[0].thai, 'เจอกันที่ท่าเรือ');
   lines.heard(1, 'เจอกันที่ท่าเก่า', 'memory', 720);
   assert.equal(lines.shown(730)[0].thai, 'เจอกันที่ท่าเก่า');
+});
+
+test('the list of the whole game comes from the server when the app opens, and again only when there is a newer one', async (t) => {
+  const file = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'padbridge-subs-')), 'subtitles-all.gz');
+  t.after(() => fs.rmSync(path.dirname(file), { recursive: true }));
+  const line = 'Meet me by the old lighthouse at nine.', made = (thai) => packList([[line, thai]]);
+  let there = { tag: '"one"', body: made('เจอกันเก้าโมง') }, list = null;
+  const knows = () => list()?.find(line).thai, kept = () => { try { return fs.readFileSync(`${file}.tag`, 'utf8'); } catch { return null; } };
+  // One start of the app: what the server was asked with, and what the list knew by then; what the log says; what the list knows in the end.
+  const start = async (relay = 'http://server/') => {
+    const asked = [], said = [];
+    const fetch = async (address, { headers }) => {
+      asked.push([address, headers['if-none-match'], knows()]);
+      if (!there) throw new Error('offline');
+      return headers['if-none-match'] === there.tag ? new Response(null, { status: 304 }) : new Response(there.body, { headers: { etag: there.tag } });
+    };
+    list = createList({ file, relay, fetch, log: (text) => said.push(text.replace(/ in [\d.]+ s/, '')) });
+    assert.equal(list(), null);
+    // The tag is written last.
+    const over = () => (relay ? asked.length && (kept() === there?.tag || /not fetched/.test(said.at(-1))) : said.length);
+    for (let turn = 0; turn < 1000 && !over(); turn++) await new Promise((done) => setTimeout(done, 5));
+    await new Promise((done) => setTimeout(done, 20));
+    return { asked, said, knows: knows() };
+  };
+  const address = 'http://server/subtitles-all.gz';
+  assert.deepEqual(await start(), { asked: [[address, undefined, undefined]], said: ['list of 1 lines, fetched'], knows: 'เจอกันเก้าโมง' });
+  // The next start has it before anyone is asked, also with no server, and a server that has the same one sends nothing.
+  there = null;
+  assert.deepEqual(await start(), { asked: [[address, '"one"', 'เจอกันเก้าโมง']], said: ['list of 1 lines', 'list not fetched: offline'], knows: 'เจอกันเก้าโมง' });
+  there = { tag: '"one"', body: 'not sent' };
+  assert.deepEqual(await start(), { asked: [[address, '"one"', 'เจอกันเก้าโมง']], said: ['list of 1 lines'], knows: 'เจอกันเก้าโมง' });
+  // A file that came broken takes nobody's place, here and at the next start.
+  there = { tag: '"two"', body: made('เจอกันที่ประภาคาร').subarray(0, 60) };
+  const broken = await start();
+  assert.match(broken.said[1], /^list not fetched: /);
+  assert.equal(broken.knows, 'เจอกันเก้าโมง');
+  there = { tag: '"two"', body: made('เจอกันที่ประภาคาร') };
+  assert.deepEqual(await start(), { asked: [[address, '"one"', 'เจอกันเก้าโมง']], said: ['list of 1 lines', 'list of 1 lines, fetched'], knows: 'เจอกันที่ประภาคาร' });
+  assert.deepEqual(await start(null), { asked: [], said: ['list of 1 lines'], knows: 'เจอกันที่ประภาคาร' });
+  // Cut off while it was written: what is left does not open, so all of it is asked for.
+  fs.truncateSync(file, 60);
+  there.tag = '"three"';
+  const cut = await start();
+  assert.match(cut.said[0], /^list not opened: /);
+  assert.deepEqual([cut.asked, cut.knows], [[[address, undefined, undefined]], 'เจอกันที่ประภาคาร']);
 });
 
 test('lines other players got translated are read from the server at the start, and are not asked again', async (t) => {

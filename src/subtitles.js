@@ -11,22 +11,24 @@ const zlib = require('node:zlib');
 const { keyOf, codeOf, soFar, thaiOnly } = require('./subtitle-text');
 const { openList } = require('./subtitle-list');
 
+const SERVER = 'https://padbridge-subtitles.avetavos.workers.dev';       // server/subtitles.mjs, on the owner's account
 const BAND = 1440 * 120;                // pixels of the band, one grey byte each
 const GOOGLE = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&dt=t&q=';
 
 /**
  * The reader of Windows, started when first asked. `read(grey)` gives `{ ms, rows }`, a row being
  * `{ x, y, w, h, text }` in pixels of the band, or null when this computer has no reader of English.
+ * It is sent the bytes of a picture and nothing else, and answers in order. As a line of base64 a picture took
+ * 14.5 ms there and back on an i5-7300HQ, as its bytes 9.1, of which the reading is 5.6.
  */
 function createReader(script, log = () => {}) {
-  let child = null, dead = false, buffer = '', count = 0;
-  const waiting = new Map();
+  let child = null, dead = false, buffer = '', waiting = [];
   const stop = (why) => {
     if (dead) return;
     dead = true;
     log(why);
-    for (const done of waiting.values()) done(null);
-    waiting.clear();
+    for (const done of waiting) done(null);
+    waiting = [];
   };
   function start() {
     // The script is inside the app's archive, where PowerShell cannot open it: it goes as the command itself.
@@ -40,13 +42,12 @@ function createReader(script, log = () => {}) {
       for (const answer of answers) {
         if (answer === 'ready') { log('reader ready'); continue; }
         if (answer === 'none') { stop('Windows has no reader of English text'); continue; }
-        const [id, ms, text = ''] = answer.split('\t');
+        const [ms, text = ''] = answer.split('\t');
         const rows = text ? text.split('\u001e').map((row) => {
           const [x, y, w, h, words = ''] = row.split('\u001f');
           return { x: +x, y: +y, w: +w, h: +h, text: words };
         }) : [];
-        waiting.get(+id)?.({ ms: +ms, rows });
-        waiting.delete(+id);
+        waiting.shift()?.({ ms: +ms, rows });
       }
     });
     child.on('error', () => stop('the reader did not start'));
@@ -55,11 +56,11 @@ function createReader(script, log = () => {}) {
   }
   const read = (grey) => {
     if (dead) return null;
-    if (!(grey instanceof Uint8Array) || grey.length !== BAND || waiting.size > 2) return { ms: 0, rows: [] };
+    if (!(grey instanceof Uint8Array) || grey.length !== BAND || waiting.length > 2) return { ms: 0, rows: [] };
     if (!child) start();
     return new Promise((done) => {
-      waiting.set(++count, done);
-      child.stdin.write(`${count} 1440 120 ${Buffer.from(grey.buffer, grey.byteOffset, grey.byteLength).toString('base64')}\n`);
+      waiting.push(done);
+      child.stdin.write(grey);
     });
   };
   read.stop = () => child?.kill();
@@ -162,19 +163,50 @@ function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900, l
 }
 
 /**
- * The reader of macOS: the helper that reads the HUD (Vision), given the band as the game draws it, in colour.
- * 40 to 49 ms a picture on an M-series Mac. Its fast mode took 12 ms on the picture that soften() makes, and read
- * a letter wrong in 27 of 64 lines of two recordings, this one in 5; over a bright scene the fast mode read the
- * row right in 8 of 588 pictures, and this one in 335 (1 Jan 2027). It answers as the reader of Windows does.
+ * The Thai of the whole game: what this computer has is opened, and then the server is asked whether there is a newer one
+ * (14 MB). The tag it came with is kept beside it, so the same one is not sent again. What does not open takes nobody's
+ * place. It is got when it is first asked for. The list so far is given at once, or null.
+ * It takes 50 MB once open. It is read and unzipped beside the game; what is left holds the app up for 0.06 s, once.
+ */
+function createList({ file, relay, fetch = globalThis.fetch, log = () => {} }) {
+  let all = null, getting = null;
+  const open = async (packed, how = '') => { all = openList(await promisify(zlib.gunzip)(packed)); log(`list of ${all.size} lines${how}`); };
+  async function get() {
+    let tag = '';
+    try {
+      await open(await fs.promises.readFile(file));
+      tag = await fs.promises.readFile(`${file}.tag`, 'utf8');
+    } catch (error) { if (error.code !== 'ENOENT') log(`list not opened: ${error.message}`); }
+    if (!relay) return;
+    try {
+      const from = performance.now(), res = await fetch(`${relay.replace(/\/+$/, '')}/subtitles-all.gz`, { headers: tag ? { 'if-none-match': tag } : {} });
+      if (res.status === 304) return;
+      if (!res.ok) throw new Error(String(res.status));
+      const packed = Buffer.from(await res.arrayBuffer());
+      await open(packed, `, fetched in ${((performance.now() - from) / 1000).toFixed(1)} s`);
+      await fs.promises.writeFile(file, packed);
+      await fs.promises.writeFile(`${file}.tag`, res.headers.get('etag') || '');
+    } catch (error) { log(`list not fetched: ${error.message}`); }
+  }
+  return () => { getting ||= get(); return all; };
+}
+
+/**
+ * The reader of macOS: the helper that reads the HUD (Vision). Given the band as the game draws it, in colour, it
+ * reads with care: 40 to 49 ms a picture on an M-series Mac. Given the picture that soften() makes, it reads
+ * quickly: 7 ms, and that is not to be trusted alone: it read a letter wrong in 27 of 64 lines of two recordings,
+ * the careful way in 5; over a bright scene it read the row right in 8 of 588 pictures, the careful way in 335
+ * (1 Jan 2027). It answers as the reader of Windows does.
  */
 function createMacReader(vision, log = () => {}) {
   let busy = 0, ready = false;
   const read = async (picture) => {
-    if (!(picture instanceof Uint8Array) || picture.length !== BAND * 4 || busy > 2) return { ms: 0, rows: [] };
+    if (!(picture instanceof Uint8Array) || ![BAND, BAND * 4].includes(picture.length) || busy > 2) return { ms: 0, rows: [] };
     busy += 1;
-    const from = performance.now();
+    const from = performance.now(), quick = picture.length === BAND, wide = new Uint32Array(quick ? BAND : 0);
+    for (let i = 0; i < wide.length; i++) wide[i] = 0xff000000 | picture[i] * 0x10101;        // grey to RGBA
     try {
-      const lines = await vision.recognize(picture, 1440, 120);
+      const lines = await vision.recognize(quick ? new Uint8Array(wide.buffer) : picture, 1440, 120, quick);
       if (!ready) { ready = true; log('reader ready'); }
       // Subtitles are centred. Text off centre is the map clock or the HUD. Places come as parts of the picture, from the middle of a row.
       const rows = lines.filter((line) => Math.abs(line.x - 0.5) < 0.15).map((line) => ({
@@ -202,16 +234,10 @@ function start({ ipcMain, from, on, folder, relay, log, vision }) {
   // The first read an app ever makes on a Mac has macOS prepare the reader: 7 s on an idle M-series Mac, 40 s beside
   // a playing video, once for each version of macOS. So it is made as the app starts, before there is a game to read.
   if (vision && on()) read(new Uint8Array(BAND * 4));
-  // The Thai of the whole game, if this computer has it. Opened when the player wants Thai, not before: it takes 50 MB.
-  // It is read and unzipped beside the game; what is left holds the app up for 0.06 s, once.
-  let all = null, opening = null;
-  const list = () => {
-    opening ||= fs.promises.readFile(path.join(folder, 'subtitles-all.gz')).then(promisify(zlib.gunzip)).then((raw) => { all = openList(raw); say(`list of ${all.size} lines`); })
-      .catch((error) => { if (error.code !== 'ENOENT') say(`list not opened: ${error.message}`); });
-    return all;
-  };
+  const server = /^https?:\/\//.test(relay || '') ? relay : null, list = createList({ file: path.join(folder, 'subtitles-all.gz'), relay: server, log: say });
+  // As the app opens, before there is a stream to share the line with. A player who wants no Thai gets no list.
   if (on()) list();
-  const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: /^https?:\/\//.test(relay || '') ? relay : null, list });
+  const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: server, list });
   ipcMain.handle('subs:read', (e, grey) => (from(e) && on() ? read(grey) : { ms: 0, rows: [] }));
   ipcMain.handle('subs:translate', (e, text, id) => (from(e) && on() && typeof text === 'string'
     ? translate(text.slice(0, 300), (thai) => { if (!e.sender.isDestroyed()) e.sender.send('subs:draft', id, thai); }) : null));
@@ -227,4 +253,4 @@ function start({ ipcMain, from, on, folder, relay, log, vision }) {
   return read;
 }
 
-module.exports = { keyOf, thaiOnly, soFar, createReader, createMacReader, createTranslator, start };
+module.exports = { SERVER, keyOf, thaiOnly, soFar, createReader, createMacReader, createTranslator, createList, start };

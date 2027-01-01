@@ -80,7 +80,9 @@ function restOf(row, grey) {
  * text of a picture, and gives the lines to translate now and those that are over; `heard` takes the Thai of
  * a line; `shown(now)` gives the Thai to draw, and where. Times are in ms.
  *
- * A line counts once two readings have it: one blurred picture reads as anything. Rows that come in the same
+ * A line counts once two readings have it: one blurred picture reads as anything. But anything is no line of the
+ * game: so `see` also gives the words that were read for the first time (`fresh`), and when their Thai is kept,
+ * `met` makes them a line at once. Rows that come in the same
  * picture are one line, wrapped. A row that joins an older one is the next speaker: the game stacks the two.
  * A row with `second` is the grey one of a second speaker: a line of its own, whenever it comes.
  *
@@ -114,7 +116,26 @@ function createTracker() {
   const within = (a, b) => { let shared = 0; for (const pair of a.pairs) if (b.pairs.has(pair)) shared += 1; return a.pairs.size ? shared / a.pairs.size : 0; };
   /** A line that went before its Thai was read through stays this long. 45 ms a letter: slow reading. */
   const need = (thai) => Math.min(1800, Math.max(800, thai.length * 45));
+  // Fewer letters than this wait for a second reading: POLICE on a car that goes by is a line of the game as well.
+  // 10% of the lines met in play are that short, and nearly all words of signs that are lines of the game.
+  const SHORT = 8;
   let rows = [], lines = [], count = 0;
+
+  /** These rows, with those of the line that they belong to: a row that was missed in the first picture of its line comes one picture late. */
+  function whole(some, second) {
+    const early = lines.find((line) => line.gone === null && line.second === second && line.rows.some((row) => rows.includes(row)) && some.every((row) => Math.abs(row.first - line.first) <= 150));
+    return { early, its: [...(early ? early.rows : []), ...some].sort((a, b) => a.y - b.y) };
+  }
+  /** A line of these rows. The line that was made of some of them before starts again, whole. */
+  function begin({ early, its }, now) {
+    if (early) lines = lines.filter((line) => line !== early);
+    const line = { id: ++count, rows: its, second: its[0].second, first: Math.min(...its.map((row) => row.first)), made: now, text: null, thai: null, from: 'none', at: null, swap: null, gone: null, until: null, box: boxOf(its), place: null, moved: false };
+    for (const row of its) row.line = line;
+    lines.push(line);
+    return line;
+  }
+  /** A line with none of its rows there is over, since the last of them was read. */
+  const leave = () => { for (const line of lines) if (!line.rows.some((row) => rows.includes(row))) line.gone ??= Math.max(...line.rows.map((row) => row.last)); };
 
   function see(read, now) {
     const free = new Set(rows), born = [], back = [];
@@ -166,25 +187,23 @@ function createTracker() {
     // asked for in two pieces, the second waits behind the first and its Thai comes a second late.
     // Each speaker apart: grey letters are read with more trouble, and the first speaker's line must not wait for them.
     const ready = (row) => (row.same >= 2 || row.seen >= 5) && (!row.part || now - row.first >= 600);
+    const ask = [], ended = [], peek = [], fresh = [];
     for (const second of [false, true]) {
-      const fresh = rows.filter((row) => !row.line && row.second === second);
-      const sure = fresh.filter((row) => ready(row) && !fresh.some((other) => !ready(other) && other.last === now && Math.abs(other.first - row.first) <= 150));
-      if (!sure.length) continue;
-      // A row that was missed in the first picture of its line comes one picture late. Then the line starts again, whole.
-      const early = lines.find((line) => !line.gone && line.second === second && sure.every((row) => Math.abs(row.first - line.first) <= 150));
-      if (early) lines = lines.filter((line) => line !== early);
-      const its = [...(early ? early.rows : []), ...sure].sort((a, b) => a.y - b.y);
-      const line = { id: ++count, rows: its, second, first: Math.min(...its.map((row) => row.first)), made: now, text: null, thai: null, from: 'none', at: null, swap: null, gone: null, until: null, box: boxOf(its), place: null, moved: false };
-      for (const row of its) row.line = line;
-      lines.push(line);
+      const open = rows.filter((row) => !row.line && row.second === second);
+      const sure = open.filter((row) => ready(row) && !open.some((other) => !ready(other) && other.last === now && Math.abs(other.first - row.first) <= 150));
+      if (sure.length) begin(whole(sure, second), now);
+      // The rest of what this picture has: with a piece among it the line is not read whole, and no words are looked up.
+      const rest = open.filter((row) => !row.line && row.last === now);
+      if (!rest.length || rest.some((row) => row.part)) continue;
+      const one = whole(rest, second), text = one.its.map((row) => row.latest).join(' ');
+      if (letters(text).length >= SHORT) fresh.push({ ...one, text });
     }
-    const ask = [], ended = [], peek = [];
+    leave();
     for (const line of lines) {
       const left = line.rows.filter((row) => rows.includes(row));
       // The place of a line grows and never shrinks: a row that one picture lost, or read narrower, is still there.
       // In the first play through the central server the Thai went up a row and down again each time that happened.
       if (left.length) line.box = line.moved ? boxOf(left) : boxOf([line.box, ...left]);
-      else line.gone ??= Math.max(...line.rows.map((row) => row.last));
       if (line.moved) Object.assign(line, { moved: false, place: null });
       if (line.text === null) { line.text = line.rows.map((row) => row.text).join(' '); line.tried = new Set([line.text]); ask.push({ id: line.id, text: line.text }); }
       // A line is asked for as it was read while it faded in, and a wrong letter then hides a line that is kept. Read
@@ -200,7 +219,15 @@ function createTracker() {
         there: line.at === null || line.until === null ? 0 : Math.max(0, line.until - line.at), letters: (line.thai || '').replace(/[\s\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length });
     }
     lines = lines.filter((line) => line.gone === null || now - line.gone <= 2600);
-    return { ask, ended, peek };
+    return { ask, ended, peek, fresh };
+  }
+
+  /** The Thai of one of the `fresh`, known from what one picture had: a line from now on, and what was in its place is over. */
+  function met(one, thai, from, now) {
+    const line = Object.assign(begin(one, now), { text: one.text, tried: new Set([one.text]) }), last = Math.max(...one.its.map((row) => row.last));
+    rows = rows.filter((row) => row.last === last || !one.its.some((its) => over(its, row)));
+    leave();
+    heard(line.id, thai, from, now);
   }
 
   /** The Thai of a line, all of it. */
@@ -212,7 +239,8 @@ function createTracker() {
       // went, the eye is on the next one, and a change would only be a flicker.
       // Kept Thai is the best there is: what comes later is the answer for the words as they were first read.
       // So is the Thai of the line that a wrong reading must be (`near`), until the line is read right.
-      if (line.gone !== null || thai === line.thai || line.from === 'memory' || (line.from === 'near' && from !== 'memory')) return;
+      if (line.gone !== null || line.from === 'memory' || (line.from === 'near' && from !== 'memory')) return;
+      if (thai === line.thai) { if (from === 'memory') line.from = from; return; }
       line.swap = now;
     }
     Object.assign(line, { thai, from, at: line.at ?? now });
@@ -248,20 +276,83 @@ function createTracker() {
     return out;
   }
 
-  /** Whether a row was seen that is not a line yet: then the next picture is worth reading at once. */
-  const unsure = () => rows.some((row) => !row.line);
+  /** Whether all that was read is known, letter for letter: then there is nothing to read again until the letters change. */
+  const settled = () => rows.every((row) => row.line?.from === 'memory');
 
-  return { see, heard, shown, unsure };
+  /**
+   * The words of a quick reading that no line on the screen has, one text a speaker. None when they are few, or
+   * when a row was read in part: then only a careful reading can tell.
+   */
+  function news(read) {
+    const other = read.filter((one) => !rows.some((row) => row.line && letters(row.text) === letters(one.text))).sort((a, b) => a.y - b.y);
+    const texts = [false, true].map((second) => other.filter((one) => !!one.second === second).map((one) => one.text).join(' ')).filter(Boolean);
+    return read.some(part) || texts.some((text) => letters(text).length < SHORT) ? [] : texts;
+  }
+
+  return { see, met, heard, shown, settled, news };
 }
 
-/** Reads the band of every few pictures of the game's video, and draws the Thai over the lines. `ipc` is Electron's ipcRenderer. */
-function watchSubtitles(ipc) {
-  const tracker = createTracker();
+/** Whether two pictures that soften() made have the same letters. 150 pixels are less than a word of two letters, and a line that stands still changes by fewer in most pictures. */
+function sameLetters(a, b) {
+  let other = 0;
+  for (let j = 0; j < a.length; j++) if (a[j] < 128 !== b[j] < 128 && ++other > 150) return false;
+  return true;
+}
+
+/**
+ * Cuts the band out of a picture of the video on the graphics card, so that only the band has to be fetched: 4.3 ms on
+ * a GTX 1050, where a canvas of the processor took 10.8 and held the page up for as long. Null without a card.
+ */
+function byCard() {
+  const gl = typeof OffscreenCanvas === 'function' && new OffscreenCanvas(BAND.width, BAND.height).getContext('webgl2', { antialias: false, depth: false });
+  const name = gl && gl.getExtension('WEBGL_debug_renderer_info');         // the processor can play a card, and is slower at it: see byCard() in screen.js
+  if (!gl || /SwiftShader|llvmpipe|softpipe|Basic Render/i.test(name ? gl.getParameter(name.UNMASKED_RENDERER_WEBGL) : '')) return null;
+  const program = gl.createProgram();
+  for (const [type, source] of [[gl.VERTEX_SHADER, `#version 300 es
+    out vec2 at;
+    void main() {
+      vec2 p = vec2(gl_VertexID & 1, gl_VertexID >> 1);
+      at = (vec2(${BAND.x}, ${BAND.y}) + p * vec2(${BAND.width}, ${BAND.height})) / vec2(1920, 1080);
+      gl_Position = vec4(p * 2.0 - 1.0, 0, 1);
+    }`], [gl.FRAGMENT_SHADER, `#version 300 es
+    precision highp float;
+    uniform sampler2D picture; in vec2 at; out vec4 color;
+    void main() { color = texture(picture, at); }`]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader, source);
+    gl.compileShader(shader);
+    gl.attachShader(program, shader);
+  }
+  gl.linkProgram(program);
+  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+  gl.useProgram(program);
+  gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+  for (const [name, value] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, name, value);
+  const out = new Uint8Array(BAND.width * BAND.height * 4);
+  return (video) => {
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, video);
+    gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+    gl.readPixels(0, 0, BAND.width, BAND.height, gl.RGBA, gl.UNSIGNED_BYTE, out);
+    return gl.isContextLost() || gl.getError() ? null : out;              // the driver can restart, and take it all with it
+  };
+}
+function byCanvas() {
   const canvas = document.createElement('canvas');
   canvas.width = BAND.width;
   canvas.height = BAND.height;
   const paint = canvas.getContext('2d', { willReadFrequently: true });
-  const grey = new Uint8Array(BAND.width * BAND.height);
+  return (video) => {
+    const u = video.videoWidth / 1920, v = video.videoHeight / 1080;
+    paint.drawImage(video, BAND.x * u, BAND.y * v, BAND.width * u, BAND.height * v, 0, 0, BAND.width, BAND.height);
+    return paint.getImageData(0, 0, BAND.width, BAND.height).data;
+  };
+}
+
+/** Reads the band of the pictures of the game's video, and draws the Thai over the lines. `ipc` is Electron's ipcRenderer. */
+function watchSubtitles(ipc) {
+  const tracker = createTracker();
+  const grey = new Uint8Array(BAND.width * BAND.height), before = new Uint8Array(grey.length);      // the letters now, and those that were read last
+  let cut = null, was = [];                                                                         // `was`: the rows of that reading
   // The reader of Windows needs the picture that soften() makes. The careful reader of macOS reads the game's own
   // picture better: over a lamp or the sky soften() leaves a dark patch behind the letters (see docs/experiments.md).
   const colour = process.platform === 'darwin';
@@ -350,40 +441,60 @@ function watchSubtitles(ipc) {
     drawn.get('note').until = performance.now() + 9000;
   }
 
+  const known = (text) => ipc.invoke('subs:known', text);
+  const hear = (line) => (answer) => { if (answer?.thai) { tracker.heard(line.id, answer.thai, answer.from, performance.now()); draw(); } };
+
+  /** The rows of text of the picture that `grey` was made of, or null when this computer has no reader. */
+  async function read(picture, second) {
+    const rowsOf = ({ rows }) => {
+      for (const row of rows) Object.assign(row, { rest: restOf(row, grey), second: second && row.y + row.h / 2 >= BAND.height / 2 });
+      return rows;
+    };
+    // A Mac reads it quickly first. What is new in that, and known, is enough to go on with. All else needs care,
+    // and so does this picture again once the Thai is there: a row that was missed quickly may be read with care.
+    if (colour && warm) {
+      const rows = rowsOf(await ipc.invoke('subs:read', grey)), news = tracker.news(rows);
+      if (news.length && (await Promise.all(news.map(known))).every((kept) => kept?.thai)) return rows;
+    }
+    const answer = await ipc.invoke('subs:read', colour ? new Uint8Array(picture.buffer) : grey);
+    warm = true;
+    if (answer === null) return null;
+    if (colour) answer.rows = lettered(answer.rows, grey);
+    before.set(grey);
+    return was = rowsOf(answer);
+  }
+
   async function look() {
     const now = performance.now(), of = video;
-    if (busy || now - last < (tracker.unsure() ? 25 : 60) || document.hidden) return;
+    if (busy || now - last < 25 || document.hidden) return;      // each picture of the game: it draws 30 a second
     busy = true;
     last = now;
     try {
-      const u = of.videoWidth / 1920, v = of.videoHeight / 1080;
-      paint.drawImage(of, BAND.x * u, BAND.y * v, BAND.width * u, BAND.height * v, 0, 0, BAND.width, BAND.height);
-      const picture = paint.getImageData(0, 0, BAND.width, BAND.height).data;
+      cut ??= byCard() ?? byCanvas();
+      const picture = cut(of) ?? (cut = byCanvas())(of);
       const { white, second } = soften(picture, grey);
-      // No white letters, no read: most of the game is not talk. The first read starts the reader.
-      const read = !white && warm ? { rows: [] } : await ipc.invoke('subs:read', colour ? new Uint8Array(picture.buffer) : grey);
-      warm = true;
-      if (read === null) { none = true; tell('ซับไทย: เครื่องนี้ไม่มีตัวอ่านข้อความภาษาอังกฤษ'); return; }
+      // No white letters, no read: most of the game is not talk. The first read starts the reader. And nothing to
+      // read while the letters stay and all of them are known: the reader is free when the next line comes.
+      const still = tracker.settled() && sameLetters(grey, before);
+      const rows = !white && warm ? [] : still ? was : await read(picture, second);
+      if (rows === null) { none = true; tell('ซับไทย: เครื่องนี้ไม่มีตัวอ่านข้อความภาษาอังกฤษ'); return; }
       if (of !== video || !on) return;
-      if (colour) read.rows = lettered(read.rows, grey);
       // Numbers only, twice a minute: why a line was not read cannot be seen from the lines that were.
       seen.looks += 1;
-      if (white) seen.reads += 1;
-      if (second) for (const row of read.rows) row.second = row.y + row.h / 2 >= BAND.height / 2;
-      if (read.rows.length) Object.assign(seen, { found: seen.found + 1, second: seen.second + read.rows.some((row) => row.second), low: Math.min(seen.low, white), high: Math.max(seen.high, white) });
+      if (white && !still) seen.reads += 1;
+      if (rows.length) Object.assign(seen, { found: seen.found + 1, second: seen.second + rows.some((row) => row.second), low: Math.min(seen.low, white), high: Math.max(seen.high, white) });
       if (now - told > 30000 && seen.reads) {
         ipc.send('subs:seen', { ...seen, width: of.videoWidth, height: of.videoHeight });
         seen = { looks: 0, reads: 0, found: 0, second: 0, low: 255, high: 0 };
         told = now;
       }
-      for (const row of read.rows) row.rest = restOf(row, grey);
-      const { ask, ended, peek } = tracker.see(read.rows, now);
-      for (const line of peek) ipc.invoke('subs:known', line.text).then((kept) => { if (kept?.thai) tracker.heard(line.id, kept.thai, kept.from, performance.now()); }).catch(() => {});
-      for (const line of ask) {
-        ipc.invoke('subs:translate', line.text, line.id)
-          .then((answer) => { if (answer?.thai) tracker.heard(line.id, answer.thai, answer.from, performance.now()); })
-          .catch(() => {});
+      const { ask, ended, peek, fresh } = tracker.see(rows, now);
+      for (const one of fresh) {
+        const kept = await known(one.text);
+        if (kept?.thai) { tracker.met(one, kept.thai, kept.from, performance.now()); draw(); }      // now, not with the next picture
       }
+      for (const line of peek) known(line.text).then(hear(line)).catch(() => {});
+      for (const line of ask) ipc.invoke('subs:translate', line.text, line.id).then(hear(line)).catch(() => {});
       for (const line of ended) ipc.send('subs:shown', line);
     } catch {
       last = now + 1000;          // a protected stream can disallow reading
@@ -405,9 +516,9 @@ function watchSubtitles(ipc) {
     if (!video || !on) wipe(); else draw();
   }, 500);
   ipc.on('profile:changed', (_e, profile) => { on = !!profile?.mouse?.thaiSubs; if (!on) wipe(); });
-  ipc.on('subs:draft', (_e, id, thai) => tracker.heard(id, typeof thai === 'string' ? thai : '', 'google', performance.now()));
+  ipc.on('subs:draft', (_e, id, thai) => hear({ id })({ thai: typeof thai === 'string' ? thai : '', from: 'google' }));
 }
 
 if (typeof process !== 'undefined' && process.type === 'renderer') {
   if (window.top === window) watchSubtitles(require('electron').ipcRenderer);
-} else module.exports = { BAND, soften, restOf, lettered, createTracker };
+} else module.exports = { BAND, soften, sameLetters, restOf, lettered, createTracker };
