@@ -457,6 +457,30 @@ test('a key of the game while the keys are not taken makes the faint hint clear:
   }
   assert.equal(world.pad()?.buttons.some(({ pressed }) => pressed) ?? false, false, 'and it is still not a key of the game');
 });
+test('the log tells what became of every Escape, and why the keys were given back', async () => {
+  const { world, game } = await play();
+  const said = () => world.notes.splice(0).map((line) => line.replace('[PadBridge] ', ''));
+  assert.deepEqual(said(), ['keys and mouse taken']);
+  world.escape();
+  game.wait(1000);
+  assert.deepEqual(said(), ['Escape from the system: MENU']);
+  world.escape();
+  game.wait(1000);
+  assert.deepEqual(said(), ['Escape from the system: B, menu is open']);
+  world.document.pointerLockElement = null;
+  world.fire('pointerlockchange');
+  assert.deepEqual(said(), ['the mouse came back while playing, which is Escape: asking for it again', 'Escape from the browser: MENU']);
+  world.down('F8');
+  assert.deepEqual(said(), ['keys and mouse given back: the key that stops']);
+  world.fire('keydown', { code: 'Escape' });
+  world.fire('keydown', { code: 'Escape', repeat: true });
+  assert.deepEqual(said(), ['Escape while the keys are not taken: nothing is sent']);
+  world.down('F8');
+  for (let i = 0; i < 5; i++) await null;
+  world.document.focused = false;
+  world.document.exitPointerLock();
+  assert.deepEqual(said(), ['keys and mouse taken', 'keys and mouse given back: the window is not in front']);
+});
 test('losing the mouse with the window in the background is no Escape', async () => {
   const { world, game } = await play();
   world.document.focused = false;
