@@ -152,8 +152,8 @@ const LETTERS = {
   U: '##..##|##..##|##..##|##..##|##..##|##..##|##..##|######|.####.',
   X: '##.##|##.##|####.|.###.|.###.|####.|##.##|##.##|##.##',
 };
-/** A prompt in the bottom right corner: a word, dark around its letters, and a white disc with a B. */
-function prompt(word, { light = 235, behind = 60, noise = 12 } = {}) {
+/** A prompt in the bottom right corner: a word, dark around its letters, and a white disc with a B, or with the circle of a PlayStation. */
+function prompt(word, { light = 235, behind = 60, noise = 12, circle = false } = {}) {
   const random = randomizer(7);
   const grey = Uint8Array.from({ length: 800 }, () => behind + random() * noise);
   const lit = [];
@@ -165,7 +165,10 @@ function prompt(word, { light = 235, behind = 60, noise = 12 } = {}) {
   }
   const inside = '####|#..#|#..#|####|#..#|#..#|####'.split('|');
   for (let j = 1; j <= 13; j++) {
-    for (let i = 36; i <= 49; i++) if (Math.hypot(i - 42.5, j - 7) < 6.9 && inside[j - 4]?.[i - 41] !== '#') lit.push([i, j]);
+    for (let i = 36; i <= 49; i++) {
+      const far = Math.hypot(i - 42, j - 7);
+      if (circle ? far < 6.6 && !(far > 3.3 && far < 4.7) : Math.hypot(i - 42.5, j - 7) < 6.9 && inside[j - 4]?.[i - 41] !== '#') lit.push([i, j]);
+    }
   }
   if (word) {
     for (const [i, j] of lit) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) grey[(j + dy) * 50 + i + dx] = 20;
@@ -195,6 +198,13 @@ test('BACK, EXIT, CLOSE MENU and the NO of a question tell that something is ope
     for (const word of ['DROP', 'TAXI', 'ROPE', 'PUTON', 'ON', 'NOD', 'RUNTO', '']) assert.equal(findExit(prompt(word, { behind })), false, `${word} on ${behind}`);
   }
   assert.equal(findExit(new Uint8Array(800).fill(255)), false);
+});
+
+test('a PlayStation says the same with its circle where an Xbox has the B', () => {
+  for (const behind of [20, 60, 150]) {
+    for (const word of ['BACK', 'EXIT', 'MENU', 'NO']) assert.equal(findExit(prompt(word, { behind, circle: true })), true, `${word} on ${behind}`);
+    for (const word of ['DROP', 'TAXI', 'ROPE', 'ON', 'RUNTO']) assert.equal(findExit(prompt(word, { behind, circle: true })), false, `${word} on ${behind}`);
+  }
 });
 
 test('the weapon wheel: which place is chosen, and which have something in them', () => {

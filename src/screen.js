@@ -214,7 +214,8 @@ function findHud(grey, known) {
 /**
  * Everything that has to be closed again (pause menu, map, phone, lists) says so in the same spot:
  * "BACK", "EXIT", "CLOSE MENU" (a list over the map) or "NO" (to a question) and a round B. A shop that does not
- * let the player out yet, in a mission, ends with "SELECT" and a round A instead. `grey` is 50 x 16 values, half size, from x 1782, y 1022.
+ * let the player out yet, in a mission, ends with "SELECT" and a round A instead. A PlayStation draws its circle
+ * where an Xbox has the B, a little further right. `grey` is 50 x 16 values, half size, from x 1782, y 1022.
  */
 function findExit(grey) {
   // Rows 1-14, columns 3-49.
@@ -289,9 +290,26 @@ function findExit(grey) {
   ];
   // The disc without its letter.
   const DISC = EXIT.map((row, y) => (y > 2 && y < 10 ? `${row.slice(0, 37)}.......${row.slice(44)}` : row));
+  // The circle of a PlayStation: a thin dark ring on a white disc (1080p recording of a PS5, 1 Jan 2027).
+  const CIRCLE = [
+    '.....................................#####.....',
+    '...................................########....',
+    '..................................##.----.##...',
+    '.................................##.-....-.##..',
+    '.................................##-.####.-.#..',
+    '.................................#.-######..##.',
+    '.................................#.-######.-##.',
+    '.................................#.-######..##.',
+    '.................................##-.####.-.#..',
+    '.................................##.-....-.##..',
+    '..................................##.----.##...',
+    '...................................########....',
+    '....................................######.....',
+  ];
   const like = (rows, y, part) => likeness(grey, 50, rows, 3, y, part);
   if (like(SELECT, 2) > 0.72 && like(DISC, 1, { from: 33 }) > 0.6) return true;
-  return Math.max(like(EXIT, 1, { to: 30 }), like(BACK, 2), like(MENU, 2), like(NO, 2)) > 0.72 && like(EXIT, 1, { from: 33 }) > 0.6;
+  // shortcut: SELECT alone with the cross of a PlayStation is not read, no picture of that yet; add its disc here when there is one.
+  return Math.max(like(EXIT, 1, { to: 30 }), like(BACK, 2), like(MENU, 2), like(NO, 2)) > 0.72 && Math.max(like(EXIT, 1, { from: 33 }), like(CIRCLE, 1, { from: 33 })) > 0.6;
 }
 
 /**
