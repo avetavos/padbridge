@@ -373,7 +373,7 @@ function findRing(data) {
 const PARTS = [
   { from: [0, 600, 640, 480], to: [0, 0, 640, 480] },           // small map and card
   { from: [1782, 1022, 100, 32], to: [0, 480, 50, 16] },        // BACK or EXIT
-  { from: [906, 34, 52, 32], to: [60, 480, 52, 32] },           // the tab "MAP"
+  { from: [792, 34, 168, 32], to: [224, 480, 168, 32] },        // the tabs left of the middle: "MAP" is one of them
   { from: [0, 0, 1920, 1080], to: [120, 480, 32, 18] },         // the whole picture
   // Just outside and inside of where the cinematic camera has its black bars. The small map and the
   // prompts can be on the lower one, but not at its very bottom. `exact`: do not blend with what is around.
@@ -718,15 +718,21 @@ function createScan(parts, matcher) {
     if (above[121] < 4 && below[121] < 4) seen.bars = top[64] + bottom[64] > 16 || top[120] + bottom[120] > 40 ? true : null;
 
     if (findExit(cut(0, 480, 50, 16))) {
-      // The active tab is written in pink.
-      let pink = 0;
-      for (let y = 480; y < 512; y++) {
-        for (let x = 60; x < 112; x++) {
-          const i = (y * 640 + x) * 4;
-          if (data[i] > 190 && data[i] - data[i + 1] > 55 && data[i + 2] - data[i + 1] > 10) pink += 1;
+      // The active tab is written in pink. MAP is 42 px wide at 1080p, at 808 among three tabs and at 912 among
+      // four: the story adds one later, and the row stays in the middle. BRIEF beside it is 61 wide, and the tab
+      // of the two of them reaches to the left edge of what is looked at.
+      let pink = 0, first = 168, last = -1;
+      for (let x = 0; x < 168; x++) {
+        let lit = 0;
+        for (let y = 480; y < 512; y++) {
+          const i = (y * 640 + 224 + x) * 4;
+          if (data[i] > 190 && data[i] - data[i + 1] > 55 && data[i + 2] - data[i + 1] > 10) lit += 1;
         }
+        pink += lit;
+        if (lit > 1) { first = Math.min(first, x); last = x; }
       }
-      seen.ui = pink > 52 * 32 * 0.08 ? 'map' : 'list';
+      const wide = last - first + 1;
+      seen.ui = pink > 52 * 32 * 0.08 && first > 4 && wide > 34 && wide < 50 ? 'map' : 'list';
     } else if (!seen.blank) Object.assign(seen, findHud(grey.subarray(0, 640 * 480), known));
 
     if (wantWheel) {
