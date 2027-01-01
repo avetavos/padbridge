@@ -1,9 +1,9 @@
 # Reads the subtitle band of the game with the text reader built into Windows.
 #
-# Without an argument it serves the app. Each line on standard input is one picture:
-#   <id> <width> <height> <grey bytes, one a pixel, in base64>
-# and each answer is "<id> TAB <ms of the read alone> TAB <rows>". A row is x, y, width, height and text,
-# split by U+001F; rows are split by U+001E. It says "ready" first, or "none" when Windows has no reader.
+# Without an argument it serves the app. Standard input is pictures of 1440 by 120, one after the other, one grey
+# byte a pixel and nothing else. Each answer is "<ms of the read alone> TAB <rows>", in the order of the pictures.
+# A row is x, y, width, height and text, split by U+001F; rows are split by U+001E. It says "ready" first, or
+# "none" when Windows has no reader.
 #
 # With a folder it reads every picture in it and prints file name, ms and text. That is for measuring:
 #   powershell -File src\native\subtitle-ocr.ps1 <folder of pictures> > ocr.tsv
@@ -38,20 +38,22 @@ if (!$engine) { if ($Folder) { throw 'Windows has no English text reader install
 if (!$Folder) {
   $read = $asTask.MakeGenericMethod([Windows.Media.Ocr.OcrResult])
   $gap = [string][char]31; $end = [string][char]30
+  $in = [Console]::OpenStandardInput()
+  $bytes = New-Object byte[] (1440 * 120)
+  $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer($bytes)
   $out.WriteLine('ready'); $out.Flush()
-  while ($null -ne ($row = [Console]::In.ReadLine())) {
-    $id, $w, $h, $data = $row.Split(' ')
+  while ($true) {
+    for ($got = 0; $got -lt $bytes.Length; $got += $n) { $n = $in.Read($bytes, $got, $bytes.Length - $got); if ($n -le 0) { exit } }
     $answer = ''; $ms = 0
     try {
-      $buffer = [System.Runtime.InteropServices.WindowsRuntime.WindowsRuntimeBufferExtensions]::AsBuffer([Convert]::FromBase64String($data))
-      $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer($buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8, [int]$w, [int]$h)
+      $bitmap = [Windows.Graphics.Imaging.SoftwareBitmap]::CreateCopyFromBuffer($buffer, [Windows.Graphics.Imaging.BitmapPixelFormat]::Gray8, 1440, 120)
       $watch = [Diagnostics.Stopwatch]::StartNew()
       $task = $read.Invoke($null, @($engine.RecognizeAsync($bitmap))); $task.Wait()
       $ms = $watch.Elapsed.TotalMilliseconds
       $answer = (Rows $task.Result $bitmap.PixelWidth | ForEach-Object { '{0:F0}{5}{1:F0}{5}{2:F0}{5}{3:F0}{5}{4}' -f $_.X, $_.Y, $_.W, $_.H, $_.Text, $gap }) -join $end
       $bitmap.Dispose()
     } catch { }
-    $out.WriteLine(("{0}`t{1:F1}`t{2}" -f $id, $ms, $answer)); $out.Flush()
+    $out.WriteLine(("{0:F1}`t{1}" -f $ms, $answer)); $out.Flush()
   }
   exit
 }
