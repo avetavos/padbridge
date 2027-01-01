@@ -232,6 +232,23 @@ test('an aircraft has its own keys, and a parachute does not count as one', asyn
   game.parachute = true;                        // brings up the map with the scale, but no card
   for (let i = 0; i < 10; i++) { game.wait(1000); assert.equal(game.keys(), 'foot'); }
 });
+test('after an aircraft, a boat or a car that a scene ends in has its own keys', async () => {
+  for (const card of [true, false]) {
+    const { world, game } = await play({ vehicle: 'heli' });
+    const steer = () => { world.down('KeyA'); game.wait(60); const on = world.using().join(); world.up('KeyA'); game.wait(60); return on; };
+    game.tap('KeyF');
+    game.until('vehicle');
+    assert.equal(steer(), 'X', 'the tail');
+    game.scene = true;                          // a story scene, and then the player sits at a wheel
+    game.wait(110000);
+    game.vehicle = 'car';
+    if (card) game.arrive('car'); else game.place = 'car';       // the name of the boat comes up, or nothing does
+    game.scene = false;
+    game.wait(card ? 1500 : 6000);
+    assert.equal(steer(), 'LX', card ? 'its card comes without the scale' : 'no scale: the game is asked');
+    for (let i = 0; i < 12; i++) { game.wait(1000); assert.equal(steer(), 'LX', `still a boat after ${i + 1} s`); }
+  }
+});
 test('starting out with the camera that comes when nobody plays', async () => {
   for (const [place, keys] of [['foot', 'foot'], ['car', 'vehicle']]) {
     for (const destination of [false, true]) {
