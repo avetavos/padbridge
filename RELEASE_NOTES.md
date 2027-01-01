@@ -6,7 +6,7 @@
 |---|---|
 | Mac ชิป Apple | `PadBridge-2.5.1-mac-arm64.dmg` |
 | Windows 64-bit | `PadBridge-2.5.1-win-x64.exe` |
-| Linux 64-bit | ไฟล์ `.AppImage` |
+| Linux 64-bit | ไฟล์ `.AppImage` (บน Ubuntu รุ่นใหม่ต้องมี FUSE 2: `sudo apt install libfuse2t64`) |
 
 แอปยังไม่ได้เซ็นใบรับรอง ครั้งแรกระบบจะเตือน: บน Mac ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway ส่วน Windows กด More info > Run anyway
 
