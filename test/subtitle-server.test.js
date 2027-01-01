@@ -1,7 +1,9 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { DatabaseSync } = require('node:sqlite');
 const { codeOf, rules, second } = require('../src/subtitle-text');
@@ -158,4 +160,18 @@ test('the second look from the owner\'s computer writes a line into its question
   const nasty = "it's'); DROP TABLE kept; -- ? \u0000\"";
   db.exec(`${fill('INSERT INTO kept (english, at) VALUES (?, ?)', [nasty, 7])};\n${fill('INSERT INTO kept (english, at) VALUES (?, ?)', ['?', 8])}`);
   assert.deepEqual(db.prepare('SELECT english, at FROM kept ORDER BY at').all().map((row) => [row.english, row.at]), [[nasty.replace('\u0000', ''), 7], ['?', 8]]);
+});
+
+test('the server does not go up from a folder that lacks the list of the whole game', (t) => {
+  const { build } = JSON.parse(fs.readFileSync(path.join(__dirname, '../server/wrangler.jsonc'), 'utf8').replace(/^\s*\/\/.*$/gm, '')), dir = fs.mkdtempSync(path.join(os.tmpdir(), 'padbridge-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const put = (what, cwd = dir) => spawnSync(build.command, { shell: true, cwd, env: { ...process.env, WRANGLER_COMMAND: what }, encoding: 'utf8' });
+  const refused = put('deploy');
+  assert.notEqual(refused.status, 0);
+  assert.match(refused.stderr, /server\/public\/subtitles-all\.gz/);                         // and it says which file
+  assert.equal(put('dev').status, 0);                                                     // on this computer alone nobody loses it
+  fs.mkdirSync(path.join(dir, 'server/public'), { recursive: true });
+  fs.writeFileSync(path.join(dir, 'server/public/subtitles-all.gz'), '');
+  assert.equal(put('deploy').status, 0);
+  assert.equal(put('deploy', path.join(dir, 'server')).status, 0);                        // as `npm run subs:server` does
 });
