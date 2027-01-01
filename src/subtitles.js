@@ -141,13 +141,16 @@ function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900 })
     const thai = await first;
     return thai ? { thai, from: 'google' } : null;
   }
-  return function translate(text, draft) {
+  function translate(text, draft) {
     if (keyOf(text).length < 2) return null;
     const key = codeOf(text);
     if (known.has(key) || once.has(key)) return { thai: known.get(key) ?? once.get(key), from: 'memory' };
     if (!asking.has(key)) asking.set(key, ask(text, key, draft).finally(() => asking.delete(key)));
     return asking.get(key);
-  };
+  }
+  /** The kept Thai of a line, or null: nobody is asked. For the later readings of a line that was asked for already. */
+  translate.known = (text) => { const key = codeOf(text); return known.get(key) ?? once.get(key) ?? null; };
+  return translate;
 }
 
 /**
@@ -196,6 +199,7 @@ function start({ ipcMain, from, on, folder, relay, log, vision }) {
   ipcMain.handle('subs:translate', (e, text, id) => (from(e) && on() && typeof text === 'string'
     ? translate(text.slice(0, 300), (thai) => { if (!e.sender.isDestroyed()) e.sender.send('subs:draft', id, thai); }) : null));
   // No words of the game in the log: only how long the Thai took and where it came from.
+  ipcMain.handle('subs:known', (e, text) => (from(e) && on() && typeof text === 'string' ? translate.known(text.slice(0, 300)) : null));
   ipcMain.on('subs:shown', (e, line) => {
     if (from(e) && ['memory', 'relay', 'google', 'none'].includes(line?.from)) log('subs', `${line.from}${line.second ? ', second speaker' : ''}: read for certain after ${Math.round(line.sure) || 0} ms, Thai after ${Math.round(line.ms) || 0}, the model's in its place ${Math.round(line.swap) || 0}, on screen ${Math.round(line.life) || 0}, the Thai there for ${Math.round(line.there) || 0}, ${Math.round(line.letters) || 0} letters`);
   });
