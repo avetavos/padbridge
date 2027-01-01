@@ -9,7 +9,7 @@ const { APP_ACTIONS, COMMANDS, commandsOf, sanitize } = require('../src/config')
 const preload = readFileSync(require.resolve('../src/preload'), 'utf8');
 
 // Drive the installed Gamepad API through browser events, with a manual clock.
-function page({ lowLatency = false, tester = false, realPads = [], videos = [], Peer } = {}) {
+function page({ lowLatency = false, tester = false, realPads = [], videos = [], Peer, ps } = {}) {
   let now = 100;
   const window = new EventTarget();
   window.RTCPeerConnection = Peer;
@@ -44,7 +44,8 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
   const initial = sanitize().profiles.gta6;
   initial.mouse.lowLatency = lowLatency;
   const ipcRenderer = {
-    sendSync: (type) => type === 'profile:get' ? initial : { keys: require('../src/keynames'), commands: COMMANDS, appActions: APP_ACTIONS },
+    sendSync: (type) => type === 'profile:get' ? initial : { keys: require('../src/keynames'), commands: COMMANDS, appActions: APP_ACTIONS, console: ps ? 'PlayStation' : 'Xbox' },
+    invoke: async (type) => (type === 'ps:ping' ? ps.ping : undefined),
     send() {},
     on(type, fn) { if (type === 'profile:changed') onProfile = fn; },
   };
@@ -52,7 +53,7 @@ function page({ lowLatency = false, tester = false, realPads = [], videos = [], 
   runInNewContext(preload, {
     watchScreen: (pad) => { eyes = pad; return Object.assign((mode, labels) => { prompts = { mode, labels }; }, { press: (names) => { pressed = names; }, key: (name) => `[${name}]` }); },
     require: () => ({ contextBridge, ipcRenderer }),
-    location: tester ? { protocol: 'file:' } : { protocol: 'https:', hostname: 'www.xbox.com' },
+    location: ps ? { protocol: 'file:', pathname: '/app/src/playstation/index.html' } : tester ? { protocol: 'file:' } : { protocol: 'https:', hostname: 'www.xbox.com' },
     window, document, navigator, Navigator, Gamepad: class {}, HTMLElement: class {},
     Event, CustomEvent, performance: { now: () => now }, setTimeout, clearTimeout,
     CSSStyleSheet: class { replaceSync() {} }, requestAnimationFrame() {},
@@ -230,6 +231,33 @@ test('holding T and an arrow rotates the stick at a fixed speed and releasing th
     p.down('ArrowLeft');
     assert.equal(p.poll()[0].buttons[14].pressed, true);
   }
+});
+
+test('the ping of a PlayStation is the one its bridge measured to the console, not that of the pair inside this computer', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  let reads = 0;
+  class Peer extends EventTarget {
+    connect() { this.connectionState = 'connected'; this.dispatchEvent(new Event('connectionstatechange')); }
+    async getStats() {
+      reads++;
+      return new Map([
+        ['transport', { type: 'transport', selectedCandidatePairId: 'selected' }],
+        ['selected', { type: 'candidate-pair', id: 'selected', currentRoundTripTime: 0.0002 }],
+        ['stream', { type: 'inbound-rtp', kind: 'video', id: 'v1', framesPerSecond: 60, packetsLost: reads, packetsReceived: reads * 99 }],
+      ]);
+    }
+  }
+  const ps = { ping: null };
+  const p = page({ Peer, ps });
+  p.capture();
+  new p.window.RTCPeerConnection().connect();
+  await setImmediate();
+  const box = p.elements.div;
+  assert.equal(box.textContent, 'เดินเท้า   60 fps', 'not measured yet: no number, not a 0 that is not true');
+  ps.ping = 10;
+  t.mock.timers.tick(1000);
+  await setImmediate();
+  assert.equal(box.textContent, 'เดินเท้า   Ping 10 ms (ตอนเชื่อมต่อ)   60 fps', 'and no lost packets: those are counted inside this computer too');
 });
 
 test('stats follow the selected pair and pause when hidden or disconnected', async (t) => {

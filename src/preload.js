@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}, drawKey = (name) => name) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}, drawKey = (name) => name, toConsole = async () => null) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
@@ -1865,21 +1865,29 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         codec = reports.get(incoming.codecId)?.mimeType?.split('/').pop();
       }
     }
+    // The picture of a PlayStation comes from a program on this computer, so that pair says 0 ms and no loss, truly and
+    // of no use: the way to the console is what the bridge measured when it connected.
+    const inside = ps && ping !== null;
+    if (inside) {
+      ping = await toConsole().catch(() => null) ?? null;
+      if (run !== statsRun) return;
+    }
     statsText = '';
-    if (ping !== null) {
-      statsText = `Ping ${ping} ms`;
-      statsColor = ping <= 30 ? GOOD : ping <= 70 ? '#ffd479' : '#ff9a8a';
+    if (ping !== null || inside) {
+      if (ping !== null) statsText = `Ping ${ping} ms${inside ? ' (ตอนเชื่อมต่อ)' : ''}`;
+      statsColor = ping === null ? '' : ping <= 30 ? GOOD : ping <= 70 ? '#ffd479' : '#ff9a8a';
       if (video) {
         if (video.framesPerSecond) statsText += `   ${Math.round(video.framesPerSecond)} fps`;
         const previous = run.previous;
         if (previous && video.id === previous.id) {
           const lost = Math.max(0, video.packetsLost - previous.packetsLost);
           const received = video.packetsReceived - previous.packetsReceived;
-          if (received + lost > 0) statsText += `   แพ็กเก็ตหาย ${((100 * lost) / (received + lost)).toFixed(1)}%`;
+          if (received + lost > 0 && !inside) statsText += `   แพ็กเก็ตหาย ${((100 * lost) / (received + lost)).toFixed(1)}%`;
           if (showStats === 2) statsText += details(video, previous, codec, run);
         }
       }
     }
+    statsText = statsText.trim();
     polls = moves = 0;
     run.wait = run.peak = run.samples = 0;
     run.frame?.cancel();
@@ -2275,6 +2283,7 @@ if (isSettings || isPlay) {
       (mode, labels) => updatePrompts(mode, labels),
       (names) => updatePrompts.press?.(names),
       (name) => updatePrompts.key?.(name) ?? name,
+      () => ipcRenderer.invoke('ps:ping'),
     ],
   });
 }

@@ -198,6 +198,25 @@ function findConsoles({ wanted = '', ms = 1500, to = everywhere() } = {}) {
   });
 }
 
+// Where chiaki-ng keeps the log of each try, written line by line. What it prints is held back until it ends.
+const LOGS = path.join(os.homedir(), 'Library/Application Support/Chiaki/Chiaki/log');
+/**
+ * Round trip to the console in ms, as chiaki-ng measured it when the try that began at `from` connected; null
+ * until then. The newest log is that try's: the time is in the name. Only the number leaves the log.
+ */
+function measuredPing(dir, from) {
+  try {
+    const file = path.join(dir, fs.readdirSync(dir).filter((name) => /^chiaki_session_.*\.log$/.test(name)).sort().pop());
+    if (fs.statSync(file).mtimeMs < from) return null;
+    // It is measured before the picture starts, so near the top: a log that never gets there is not read to its end.
+    const fd = fs.openSync(file, 'r'), top = Buffer.alloc(1 << 18);
+    const text = top.toString('latin1', 0, fs.readSync(fd, top));
+    fs.closeSync(fd);
+    const found = /average RTT = ([\d.]+) ms/.exec(text);
+    return found ? Math.round(+found[1]) : null;
+  } catch { return null; }                                      // no log, or none yet
+}
+
 /**
  * The number that wakes the console called `name`, or '' when there is none: from the settings of chiaki-ng
  * as `defaults export` prints them, where the key of a registration is text of hex digits filled up with zeros.
@@ -243,6 +262,7 @@ function endProgram(child, grace = 8000) {
 function createBridge(dir, log, say) {
   const MISSING = () => (process.platform === 'darwin' ? 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README' : 'ตอนนี้เล่น PlayStation ได้บน Mac เท่านั้น');
   let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null, ending = null;
+  let began = 0, ping = null;               // when chiaki-ng was started, and what it measured to the console since
   // The consoles of the account as last asked: the play window only names one of these.
   let known = [], signIn = null;
   // What the last try through PSN came to, by the id of the console, and the id of the one being reached that way now.
@@ -351,8 +371,13 @@ function createBridge(dir, log, say) {
       why = '';
       // The play window shows H.264 only, and chiaki-ng asks a PS5 for HEVC until its settings say otherwise.
       for (const key of ['codec_local_ps5', 'codec_remote_ps5']) await new Promise((done) => { execFile('defaults', ['write', SETTINGS, `settings.${key}`, 'h264'], done); });
+      // Over the internet chiaki-ng asks for 720p, which is soft on a full screen: 1080p, unless its settings hold a choice.
+      const far = [SETTINGS, 'settings.resolution_remote_ps5'];
+      await new Promise((done) => { execFile('defaults', ['read', ...far], (unset) => { if (unset) execFile('defaults', ['write', ...far, '1080p'], done); else done(); }); });
       if (!wanted || client) return '';
       // SDL_AUDIODRIVER: the play window plays the sound, so chiaki-ng must not play it as well.
+      began = Date.now();
+      ping = null;
       const mine = client = run('chiaki', found.chiaki, streamArgs(chosen, host), {
         CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy', PADBRIDGE_NO_WINDOW: '1',
         CHIAKI_STREAM_OUT_URL: `rtsp://${USER}:${secret}@127.0.0.1:${PORTS.rtsp}/console`,
@@ -369,6 +394,8 @@ function createBridge(dir, log, say) {
   }
   return {
     stop,
+    /** Round trip to the console in ms, once chiaki-ng has measured it for the try that runs; null before. */
+    ping: () => (client ? ping ??= measuredPing(LOGS, began) : null),
     /**
      * One at a time: a try asked for before this one has started, or was given up, first. With `fresh`, what is left
      * of the last try ends first: a program of it may still run, with nowhere to send the picture. Either way the
@@ -428,4 +455,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, endProgram, createBridge };
+module.exports = { measuredPing, PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, endProgram, createBridge };

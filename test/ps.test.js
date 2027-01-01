@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS, profileOf, endProgram } = require('../src/ps');
+const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS, profileOf, endProgram, measuredPing } = require('../src/ps');
 const { sanitize, changes, PS_MODELS } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -416,4 +416,19 @@ test('the bridge is found where the build script leaves it, and not when a part 
     fs.writeFileSync(mediamtx, '');
     assert.deepEqual(findBridge(dir), { chiaki, mediamtx });
   } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('the way to the console is read from the log of the try that runs, where chiaki-ng wrote what it measured', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'padbridge-ping-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  assert.equal(measuredPing(dir, 0), null, 'no log yet');
+  assert.equal(measuredPing(path.join(dir, 'missing'), 0), null);
+  const line = (ms) => `[2027-01-01 13:03:27:256256] [I] Senkusha determined average RTT = ${ms} ms\n`;
+  fs.writeFileSync(path.join(dir, 'chiaki_session_2027-01-01_11-02-38-858858.log'), line('48.500'));
+  fs.writeFileSync(path.join(dir, 'chiaki_session_2027-01-01_13-02-50-862862.log'), '[2027-01-01 13:03:26:895895] [I] Starting Senkusha\n');
+  fs.writeFileSync(path.join(dir, 'other.log'), line('3.000'));
+  assert.equal(measuredPing(dir, 0), null, 'the newest try has not measured yet, and an older one says nothing about it');
+  fs.appendFileSync(path.join(dir, 'chiaki_session_2027-01-01_13-02-50-862862.log'), line('10.114'));
+  assert.equal(measuredPing(dir, 0), 10);
+  assert.equal(measuredPing(dir, Date.now() + 60000), null, 'a log from before this try began is not its own');
 });

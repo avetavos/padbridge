@@ -318,6 +318,7 @@ ipcMain.handle('ps:offer', async (e, sdp) => {
   return answer;
 });
 ipcMain.on('ps:input', (e, axes, buttons) => { if (fromPS(e)) bridge.input(axes, buttons); });
+ipcMain.handle('ps:ping', (e) => (fromPS(e) ? bridge.ping() : null));
 ipcMain.on('input:captured', (e, on) => {
   if (playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame) { if (on === 'again') recapture(); else setCaptured(on === true); }
 });
