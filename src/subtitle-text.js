@@ -25,8 +25,9 @@ const soFar = (thai) => typeof thai === 'string' && !OTHER.test(thai) && !thai.i
 function thaiOnly(thai, english) {
   if (typeof thai !== 'string' || !thai.trim() || OTHER.test(thai) || thai.length > 4 * english.length + 40) return false;
   // Now and then the model goes on talking after the Thai (2 of 684 real answers): an emoji, or words the line
-  // does not have. A name stays as the line has it, so every Latin word of a good answer is in the line.
-  if (/\p{Emoji_Presentation}/u.test(thai) || (thai.match(/[A-Za-z]{2,}/g) ?? []).some((word) => !keyOf(english).includes(keyOf(word)))) return false;
+  // does not have. A name stays as the line has it, so every Latin word of a good answer is in the line, or is a
+  // short form that Thai has too: FBI for the feds, MV for a music video.
+  if (/\p{Emoji_Presentation}/u.test(thai) || (thai.match(/[A-Za-z]{2,}/g) ?? []).some((word) => !/^[A-Z]{2,4}$/.test(word) && !keyOf(english).includes(keyOf(word)))) return false;
   const words = english.trim().toLowerCase().split(/\s+/);
   if (words.length <= 3) return true;
   return /[\u0E01-\u0E3A\u0E40-\u0E4E]/.test(thai) && !thai.toLowerCase().includes(words.slice(0, 4).join(' '));

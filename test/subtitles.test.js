@@ -398,6 +398,8 @@ test('a line is the same line however it was read, and an answer must be Thai', 
   assert.equal(thaiOnly('รีบไปกันเถอะ 👿', 'Come on, we have to go now.'), false);
   assert.equal(thaiOnly('Marty ไปกันได้แล้ว', 'M arty, it is time to go now.'), true);                 // a name the reader broke in two
   assert.equal(thaiOnly('Iris โทรมาเรื่อง FBI', 'lris called about the FBI again.'), true);          // a name read with the wrong letter
+  assert.equal(thaiOnly('พวกนั้นเป็น FBI รึไง เอาลง MV เลย', 'Are they the feds? Put it in my music video.'), true);      // short forms that Thai has too
+  assert.equal(thaiOnly('ไปกันเถอะ HURRY UP', 'Come on, we have to go now.'), false);
   // An answer that ends in a letter of a script nobody asked for, or in signs that are no writing.
   assert.equal(thaiOnly('รู้ไหมว่ามาทำไม\u0AC7\u0AA3', 'Do you know why you came here today?'), false);      // Gujarati
   assert.equal(thaiOnly('พอดังขึ้นมาหน่อย\u2640\u2640', 'As soon as you get a little famous'), false);
