@@ -73,6 +73,10 @@ test('mouse values are clamped', () => {
   const { mouse } = read({ mouse: { cm360: 999, smoothing: -1, dpi: NaN } });
   assert.deepEqual([mouse.cm360, mouse.smoothing, mouse.dpi], [100, 0, 800]);
 });
+test('the mouse can be set twice as fast as the 8 cm for a turn that it stopped at, and no faster', () => {
+  assert.equal(read({ mouse: { cm360: 4 } }).mouse.cm360, 4);
+  assert.equal(read({ mouse: { cm360: 1 } }).mouse.cm360, 4);
+});
 test('automatic Break In detection is on until the player turns it off, and stays off in a saved profile', () => {
   for (const autoBreakIn of [undefined, 'false', 0, null, {}]) {
     assert.equal(read({ mouse: { autoBreakIn } }).mouse.autoBreakIn, true);

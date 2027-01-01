@@ -367,7 +367,7 @@ const MOUSE = {
 };
 const LIMITS = {
   driveScale: [0.25, 3], flyScale: [0.25, 3],
-  dpi: [100, 12800], cm360: [8, 100], vertical: [0.3, 3], adsScale: [0.2, 2], smoothing: [0, 0.8],
+  dpi: [100, 12800], cm360: [4, 100], vertical: [0.3, 3], adsScale: [0.2, 2], smoothing: [0, 0.8],
   deadzone: [0, 0.5], maxTurn: [40, 1500], curve: [0.5, 4], adsTurn: [10, 1500], verticalTurn: [0.2, 3], fps: [20, 120],
 };
 
