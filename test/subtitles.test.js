@@ -73,6 +73,24 @@ test('over a restless background the fifth reading has to do, with the text read
   assert.deepEqual(lines.see([row('Hold tight, okay7')], 120).ask, [{ id: 1, text: 'Hold tight, okay?' }]);
 });
 
+test('a line asked for as it faded in is looked up again as it is read afterwards, and kept Thai stays', () => {
+  const lines = createTracker();
+  // Five pictures of a line that fades in, each read with another wrong letter: the fifth has to do.
+  const blurred = ['Hold it rjght there.', 'Hold it right tnere.', 'Hold lt right there,', 'Hold it riqht there.', 'Hold it right thare.'];
+  let told = null;
+  blurred.forEach((text, i) => { told = lines.see([row(text)], i * 60); });
+  assert.deepEqual(told.ask, [{ id: 1, text: 'Hold it rjght there.' }]);
+  assert.deepEqual(told.peek, [{ id: 1, text: 'Hold it right thare.' }]);      // the reading of this picture is not the one asked for
+  // Read right afterwards: those words are looked up, once. Words that were lost are not looked up.
+  assert.deepEqual(lines.see([row('Hold it right there.')], 300).peek, [{ id: 1, text: 'Hold it right there.' }]);
+  assert.deepEqual(lines.see([row('Hold it right there.')], 360).peek, []);
+  assert.deepEqual(lines.see([row('Hold it there.')], 420).peek, []);
+  lines.heard(1, 'หยุดอยู่ตรงนั้น', 'memory', 430);
+  lines.heard(1, 'ถือไว้ตรงนั้น', 'relay', 900);           // the answer for the words as they were first read
+  assert.equal(lines.shown(910)[0].thai, 'หยุดอยู่ตรงนั้น');
+  assert.deepEqual(lines.see([row('Hold it right there!')], 960).peek, []);   // a line with kept Thai is looked up no more
+});
+
 test('rows that come together are one line, and the next speaker under it is another', () => {
   const lines = createTracker();
   const two = [row('Same old story, every single day.', 20), row('Say, that pump still giving you trouble?', 70)];
@@ -326,6 +344,8 @@ test('Thai comes from what was translated before, or from the relay with Google 
   // The model's Thai is given whole, not piece by piece. Google's line waited for it, and is not told at all.
   assert.deepEqual(drafts, []);
   assert.deepEqual(await translate('forget marty'), { thai: 'ช่างแม่ง Marty', from: 'memory' });
+  assert.equal(translate.known('FORGET, MARTY'), 'ช่างแม่ง Marty');     // kept Thai alone: nobody is asked
+  assert.equal(translate.known('Never said before.'), null);
   relayUp = false;
   assert.deepEqual(await translate('Forget Marty, we are done here.'), { thai: 'ลืมมาร์ตี้', from: 'google' });
   assert.deepEqual(asked, ['google', 'relay Forget Marty.', 'google', 'relay Forget Marty, we are done here.']);
