@@ -284,6 +284,38 @@ test('a console that wants the login passcode of its user gets it from the playe
   assert.match(page, /failed\.hidden = pin\.hidden = true;/);
 });
 
+test('the picture of a PlayStation takes the whole screen when it comes, and the window is as before when the stream is over', () => {
+  const main = read('src/main.js');
+  // Worked through as the main process does it, with a window that only remembers what it was told.
+  const [, body] = /\n(let psScreen = '';[\s\S]*?\n)ipcMain\.handle\('ps:consoles'/.exec(main);
+  const play = (full) => {
+    const told = [];
+    const playWindow = { full, isFullScreen() { return this.full; }, setFullScreen(on) { told.push(on); this.full = on; } };
+    return { playWindow, told, ...new Function('playWindow', `${body}; return { fillScreen, leaveScreen, wait() { psScreen = 'wait'; } };`)(playWindow) };
+  };
+  // A try, its picture, and its end.
+  let one = play(false);
+  one.fillScreen();
+  assert.deepEqual(one.told, [], 'no try is on: a picture that is asked for again later changes nothing');
+  one.wait(); one.fillScreen(); one.fillScreen();
+  assert.deepEqual(one.told, [true], 'once for a try: the picture asked for again after F11 leaves the window alone');
+  one.leaveScreen(); one.leaveScreen();
+  assert.deepEqual(one.told, [true, false]);
+  // The player left the whole screen with F11 meanwhile: nothing to give back.
+  one = play(false);
+  one.wait(); one.fillScreen(); one.playWindow.full = false; one.leaveScreen();
+  assert.deepEqual(one.told, [true]);
+  // The window was on the whole screen before: it stays there.
+  one = play(true);
+  one.wait(); one.fillScreen(); one.leaveScreen();
+  assert.deepEqual(one.told, [true]);
+  // Where it happens: a try starts, MediaMTX has a picture to give, the stream ends, the player chooses again.
+  assert.match(main, /psScreen = 'wait';\s*return bridge\.start\(/);
+  assert.match(main, /if \(answer && playWindow\) \{ .*fillScreen\(\); \}/);
+  assert.match(main, /if \(over === true\) leaveScreen\(\);/);
+  assert.match(main, /if \(!fromPS\(e\)\) return null;\s*leaveScreen\(\);/);
+});
+
 test('the PlayStation pages wear the dark of the PS App, and each window opens in that colour', () => {
   const style = read('src/playstation/style.css'), main = read('src/main.js');
   // Measured from the owner's pictures of the PS App: the page, and the card on it.

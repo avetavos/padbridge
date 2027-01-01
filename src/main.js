@@ -283,8 +283,21 @@ ipcMain.handle('game:ocr', (e, pixels) => {
 ipcMain.on('keys:get', (e) => { e.returnValue = OVER_GAME.file; });
 // ── PlayStation: only its own page in the play window may start the programs, ask for the picture or press buttons ──
 const fromPS = (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === PS_URL;
+// The picture of a PlayStation takes the whole screen when it comes, as the page of Xbox does with its own. Once
+// for a try: F11 still leaves it. The window gets its size back when the stream is over, unless it was full before.
+let psScreen = '';   // 'wait': a try is on and has no picture yet; 'ours': its picture came and we filled the screen
+const fillScreen = () => {
+  if (psScreen !== 'wait' || !playWindow) return;
+  psScreen = playWindow.isFullScreen() ? '' : 'ours';
+  playWindow.setFullScreen(true);
+};
+const leaveScreen = () => {
+  if (psScreen === 'ours' && playWindow?.isFullScreen()) playWindow.setFullScreen(false);
+  psScreen = '';
+};
 ipcMain.handle('ps:consoles', async (e) => {
   if (!fromPS(e)) return null;
+  leaveScreen();                                                // the player is choosing again
   const answer = await bridge.consoles();
   for (const one of answer.consoles ?? []) one.model = Object.hasOwn(config.psModels, one.name) ? config.psModels[one.name] : PS_MODELS[0];
   return answer;
@@ -292,12 +305,16 @@ ipcMain.handle('ps:consoles', async (e) => {
 // The player says which model a console is, for its picture. What is not a model or a name does not get past sanitize().
 ipcMain.handle('ps:model', (e, name, model) => { if (fromPS(e)) setConfig({ ...config, psModels: { ...config.psModels, [String(name)]: model } }); });
 ipcMain.handle('ps:signin', (e, fresh) => (fromPS(e) ? signInToPSN(fresh === true) : false));
-ipcMain.handle('ps:start', (e, name, fresh) => (fromPS(e) ? bridge.start(String(name), fresh === true) : null));
+ipcMain.handle('ps:start', (e, name, fresh) => {
+  if (!fromPS(e)) return null;
+  psScreen = 'wait';
+  return bridge.start(String(name), fresh === true);
+});
 ipcMain.handle('ps:pin', (e, digits) => { if (fromPS(e)) bridge.pin(String(digits)); });
 ipcMain.handle('ps:offer', async (e, sdp) => {
   const answer = fromPS(e) ? await bridge.offer(fetch, sdp) : null;
   // There is a picture, so chiaki-ng has put its own window over ours.
-  if (answer && playWindow) { app.focus({ steal: true }); playWindow.focus(); }
+  if (answer && playWindow) { app.focus({ steal: true }); playWindow.focus(); fillScreen(); }
   return answer;
 });
 ipcMain.on('ps:input', (e, axes, buttons) => { if (fromPS(e)) bridge.input(axes, buttons); });
@@ -420,7 +437,10 @@ if (!app.requestSingleInstanceLock()) {
       // The session of the PlayStation loads nothing but our own page.
       session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });
     }
-    bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => playWindow?.webContents.send('ps:status', text, over === 'pin' ? over : over === true));
+    bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => {
+      if (over === true) leaveScreen();                           // the stream is over, or never came
+      playWindow?.webContents.send('ps:status', text, over === 'pin' ? over : over === true);
+    });
     for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION), session.fromPartition(PS_PARTITION)]) {
       s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
     }
