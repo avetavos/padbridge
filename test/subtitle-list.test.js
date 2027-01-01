@@ -21,10 +21,12 @@ test('a line of the list is found however it was read, and of two rows that are 
   assert.equal(list.find('...'), null);
 });
 
-test('a line read with wrong letters is found by its start or its end, when only one line can be meant', () => {
-  assert.deepEqual(list.find('Meet me by the old ligntnouse at nlnc.'), { thai: 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', near: true });
+test('a line read with wrong letters is found, when one line is clearly the one that is meant', () => {
+  assert.deepEqual(list.find('Meet me by the old ligntnouse at nine.'), { thai: 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', near: true });
   assert.deepEqual(list.find('Mcet me by thc old lighthouse at nine.'), { thai: 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', near: true });
-  assert.equal(list.find('The ferry leaves from the narth pier.'), null);              // north or south: not told
+  assert.deepEqual(list.find('The ferry leaves from the narth pier.'), { thai: 'เรือข้ามฟากออกจากท่าเหนือ', near: true });
+  assert.equal(list.find('The ferry leaves from the xxxxx pier.'), null);              // north or south: not told
+  assert.equal(list.find('Everybody left the old lighthouse at nine.'), null);         // it only ends like one
   assert.equal(list.find('Meet me by the old'), null);                                 // a piece of a line is not the line
   assert.equal(list.find('Yap.'), null);                                               // too short to be sure
   assert.equal(list.find('Nobody said this one before.'), null);

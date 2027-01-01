@@ -239,7 +239,8 @@ function createTracker() {
       // went, the eye is on the next one, and a change would only be a flicker.
       // Kept Thai is the best there is: what comes later is the answer for the words as they were first read.
       // So is the Thai of the line that a wrong reading must be (`near`), until the line is read right.
-      if (line.gone !== null || thai === line.thai || line.from === 'memory' || (line.from === 'near' && from !== 'memory')) return;
+      if (line.gone !== null || line.from === 'memory' || (line.from === 'near' && from !== 'memory')) return;
+      if (thai === line.thai) { if (from === 'memory') line.from = from; return; }
       line.swap = now;
     }
     Object.assign(line, { thai, from, at: line.at ?? now });
@@ -275,8 +276,8 @@ function createTracker() {
     return out;
   }
 
-  /** Whether all that was read is known: then there is nothing to read again until the letters change. */
-  const settled = () => rows.every((row) => row.line && (row.line.from === 'memory' || row.line.from === 'near'));
+  /** Whether all that was read is known, letter for letter: then there is nothing to read again until the letters change. */
+  const settled = () => rows.every((row) => row.line?.from === 'memory');
 
   /**
    * The words of a quick reading that no line on the screen has, one text a speaker. None when they are few, or
