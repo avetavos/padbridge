@@ -111,10 +111,10 @@ function createMatcher(ps) {
     ],
     UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'), LR: arrows('LEFT RIGHT'),
   };
-  // A PlayStation, as large as in the corner of a 720p picture. From a 1080p recording of a PS5 (1 Jan 2027), but for
-  // Y, RT and LS: no picture of those yet, so the triangle is drawn, and R2 and L3 are put together from the letters of
-  // the others. Of the arrows only the arm that is meant is white, the others are grey in a dark outline. The one that
-  // shows down was seen: the other three are that one, turned.
+  // A PlayStation, as large as in the corner of a 720p picture. From 1080p recordings of a PS5 (1 Jan 2027), but for
+  // Y and LS: the triangle is drawn after the other three signs, and L3 is put together from the letters of the others.
+  // Both fit the real ones seen since. Of the arrows only the arm that is meant is white, the others are grey in a dark
+  // outline. The one that shows down was seen: the other three are that one, turned.
   const playstation = {
     A: [
       '.......--------......', '.....--........-.....', '....-...######..--...', '...-..#########...-..', '..-..############.-..', '.-..#...#####...#..-.',
@@ -156,11 +156,13 @@ function createMatcher(ps) {
       '-.#.--..###.--..##.-', '-.#.-----..-----.#.-', '-.#..............#.-', '-.################.-', '-.################.-', '-.################.-',
       '-.################.-', '--................-.', '..----------------..',
     ],
+    // R2 from the page of the control scheme (1 Jan 2027). The one before was put together from L2 and the letter of R1,
+    // and the real one fell just short of it: 0.86 within, where 0.87 is asked.
     RT: [
-      '......---------.....', '...---.........--...', '..-..##########..-..', '.-..############..-.', '.-.##############.-.', '-.#......###...###.-',
-      '-..------.#.---.##.-', '-..--...-..-----.#.-', '-..--...-..-...-.#.-', '-..------.#.##.-.#.-', '-..-----.####.--.#.-', '-..--..--.##.--.##.-',
-      '-..--..--.#.--..##.-', '-.#..##.-..-----.#.-', '-.######.##.....##.-', '-.################.-', '-.################.-', '-.################.-',
-      '-.################.-', '--................-.', '..----------------..',
+      '......---------......', '....--.........--....', '...-..#########..-...', '..-.#############.-..', '.-.###############.-.', '.-.###############.-.',
+      '-.#.----.###.---.##.-', '-..------.#.-----.#.-', '-..--...--#.-...-.#.-', '-..--...--#..##.-.#.-', '-..------.####.--.#.-', '-..-----.####.--.##.-',
+      '-..--..--###.--..##.-', '-..--.#--.#.----..#.-', '-.#..##.-...-----...-', '-.#################.-', '-.#################.-', '-.#################.-',
+      '-.#################.-', '-..................-.', '.------------------..',
     ],
     LS: [
       '......-------.......', '....--.......--.....', '...-..########.--...', '..-.###########..-..', '..-.############.-..', '.-.#....###....##.-.',
@@ -201,6 +203,21 @@ function createMatcher(ps) {
       '-------.----......', '.......--..--.....', '......--.++.-.....', '......--+++.-.....', '......--+++.-.....', '......--.++.-.....',
       '......-------.....', '.......------.....',
     ],
+    // Up and down both white, to zoom: the middle of 38 pictures of it in binoculars (1 Jan 2027). All around it is black
+    // there, so its outline is put where that of the others was seen: right around a grey arm.
+    UD: [
+      '........####........', '........####........', '........####........', '.........###........', '..........#.........', '-------.......------',
+      '..+++.--.....-..++.-', '..++++.-....-.+++++.', '..+++++-....-.+++++.', '..++++.-....-.+++++.', '-.....-......-.....-', '.-----........-----.',
+      '........-##.........', '.......-####........', '.......-####........', '.......-####........', '........-###........',
+    ],
+    // Options, which pauses: a slanted white bar under three thin lines. At 720p the stream blurs those into one grey, =.
+    // The middle of 23 pictures of the page of the control scheme (1 Jan 2027).
+    MENU: [
+      '...------.', '....====.-', '.-.======-', '.--=====.-', '.-.======-', '.--=====.-',
+      '.-.======-', '..-.===..-', '..--.....-', '..-.####.-', '..-.####.-', '.-.#####.-',
+      '.-.#####.-', '.-.#####.-', '...#####.-', '-.#####...', '-.#####.-.', '-..####.-.',
+      '--..##..-.', '.......-..', '...----...',
+    ],
   };
   const shapes = Object.entries(ps ? playstation : drawings).map(([button, rows]) => {
     // The search starts from a lit point with the outline to its left, in the middle of the left edge.
@@ -209,14 +226,14 @@ function createMatcher(ps) {
     // The wide top of a stick is three rows, and one can be lost between two of the picture: what is under it is higher.
     const edge = edges[0].length > 3 ? edges[0] : edges.reduce((best, other) => (other.length > best.length ? other : best));
     const from = edge[edge.length >> 1];
-    const level = { '#': 1, '+': 0.41, '-': 0 }, base = level[rows[from.y][from.x]];
+    const level = { '#': 1, '=': 0.65, '+': 0.41, '-': 0 }, base = level[rows[from.y][from.x]];
     // Points that follow one another are far apart, so that a few of them are enough to rule a place out.
     const points = rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '.' ? [] : [{ x: x - from.x, y: y - from.y, want: level[c] }])))
       .map((p, i) => [(i * 0.618034) % 1, p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
     const n = points.length;
     // Not the outline, which takes on what is behind the button: what is lit, and a letter between lit points.
     // Of an arrow of a PlayStation: all but its white arm, which any white dot is like. The grey arms in their outlines tell.
-    const cross = !!ps && /^(UP|DOWN|LEFT|RIGHT)$/.test(button);
+    const cross = !!ps && /^(UP|DOWN|LEFT|RIGHT|UD)$/.test(button);
     const inside = points.map(({ x, y, want }) => { const row = rows[y + from.y], at = x + from.x; return cross ? want < 1 : want > 0 || (row.slice(0, at).includes('#') && row.slice(at).includes('#')); });
     const weigh = (levels) => {
       const mean = levels.reduce((sum, level) => sum + level, 0) / n;
@@ -397,7 +414,7 @@ function createMatcher(ps) {
         // the same disc came to 0.87 and 0.91, and the corner of a QR code to 0.81 and 0.88. The grey arms of an arrow
         // came to 0.73 and all of it to 0.93; bright things in 3,124 pictures of the game to 0.60 and 0.90. The pad to
         // touch, which has nothing inside, came to 0.98, and white boxes in the phone to 0.954.
-        // shortcut: the triangle is drawn after the other three and was never seen, so less is asked of it; ask as much once there is a picture of one.
+        // shortcut: the triangle is drawn, not taken from a picture, so less is asked of it. One page of the game had it since (0.96 and 0.98); ask as much once it is seen to pass in play.
         const sign = told ? filling(drawing, left + dx, top + dy, scale) : score;
         if (ps) {
           const [within, whole] = cross ? [0.65, 0.915] : button === 'Y' ? [0.75, 0.85] : button === 'VIEW' ? [0, 0.965] : [0.87, 0.92];

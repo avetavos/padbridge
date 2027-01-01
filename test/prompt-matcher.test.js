@@ -624,7 +624,7 @@ test('the arrows of a PlayStation: the white arm among three grey ones tells whi
     for (const [name, turn] of Object.entries(arms)) {
       const [a, c] = turn(x / by, y / by), deep = arm(a, c);
       if (a < 1 || deep < -0.6) continue;
-      if (name === lit) return deep > 0.45 ? white : undefined;
+      if (lit.split(' ').includes(name)) return deep > 0.45 ? white : undefined;
       return deep > 0.6 ? grey : EDGE;
     }
     return undefined;
@@ -639,6 +639,14 @@ test('the arrows of a PlayStation: the white arm among three grey ones tells whi
       assert.deepEqual(onPlayStation((x, y) => (cross(name, by)(x, y) === 250 ? 250 : undefined), behind), [], 'the white arm without the grey ones');
     }
     assert.deepEqual(onPlayStation((x, y) => (Math.abs(y) < 7 && (x + 55) % 9 < 3 ? 250 : undefined), behind), [], 'letters');
+  }
+  // Up and down both white is ZOOM, seen in the corner only: the wheel zooms there, and that sign brings it up.
+  // In binoculars all around it is black, and the grey arms were 110 there (720p): they let through less than half.
+  for (const behind of [[0, 0, 0], ...BEHIND]) {
+    const grey = behind[0] ? undefined : [1, 110];
+    assert.deepEqual(onPlayStation(cross('UP DOWN', 1, 250, grey), behind).map((hit) => hit.button), ['UD'], `up and down on ${behind}`);
+    assert.deepEqual(onPlayStation(cross('DOWN', 1, 250, grey), behind).map((hit) => hit.button), ['DOWN'], `down alone on ${behind}`);
+    assert.deepEqual(onPlayStation(cross('LEFT RIGHT', 1, 250, grey), behind), [], 'left and right, which no sign of the game is');
   }
 });
 
@@ -655,16 +663,35 @@ test('the pad to touch of a PlayStation is a white box with nothing on it, told 
   }
 });
 
+test('Options of a PlayStation, which pauses, is a white bar that leans under three thin lines: it takes both', () => {
+  // At 720p the stream blurs the lines into rows of grey, 150 and 185 by turns, as wide as the bar and a little to its right.
+  const options = ({ lines = 185, bar = true } = {}, by = 1) => (x, y) => {
+    const u = x / by / 1.08, v = y / by / 1.08;
+    const inBar = Math.min(2.5 - Math.abs(u + (v - 4) * 0.24), 5 - Math.abs(v - 4));
+    const inLines = Math.min(3 - Math.abs(u - 0.5), 3.2 - Math.abs(v + 5.3));
+    if (bar && inBar > 0) return 250;
+    if (lines && inLines > 0) return Math.round(v + 8.8) % 2 ? lines : lines - 35;
+    return (bar && inBar > -1.1) || (lines && inLines > -1.1) ? EDGE : undefined;
+  };
+  for (const behind of BEHIND) {
+    for (const by of SIZES) assert.deepEqual(onPlayStation(options({}, by), behind).map(({ button, dim }) => [button, dim]), [['MENU', false]], `of ${by} on ${behind}`);
+    assert.deepEqual(onPlayStation(options({ lines: 0 }), behind), [], 'the bar alone');
+    assert.deepEqual(onPlayStation(options({ bar: false }), behind), [], 'the lines alone');
+    assert.deepEqual(onPlayStation(options({ lines: 250 }), behind), [], 'a white shape as large as both');
+  }
+});
+
 test('every button of a PlayStation is told from every other: L1 from R1, L2 from R2, L3 from R3', () => {
   // Nobody draws those letters by formula. The points that the matcher itself keeps are painted here, in its order.
-  const names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'LS', 'RS', 'VIEW', 'UP', 'DOWN', 'LEFT', 'RIGHT'];
+  const names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'LS', 'RS', 'VIEW', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'UD', 'MENU'];
   const { fits, long, shapes, ps } = playstation.sieve;
   assert.equal(ps, true);
   assert.equal(shapes.length / 3, names.length);
   for (const [row, name] of names.entries()) {
     const points = Array.from({ length: shapes[3 * row] }, (_, i) => [...fits.subarray(4 * (row * long + i), 4 * (row * long + i) + 3)]);
     const levels = [...new Set(points.map(([, , level]) => level))].sort((a, b) => a - b);      // dark, grey if there is any, lit
-    const known = new Map(points.map(([x, y, level]) => [`${x} ${y}`, level === levels.at(-1) ? 250 : level === levels[0] ? 20 : 103]));
+    // What is neither: the grey arms of an arrow come to 103, the thin lines of Options to 163.
+    const known = new Map(points.map(([x, y, level]) => [`${x} ${y}`, level === levels.at(-1) ? 250 : level === levels[0] ? 20 : Math.round(250 * (level - levels[0]) / (levels.at(-1) - levels[0]))]));
     // What is between two points is between them in brightness too: the soft edge of a letter.
     const at = (x, y) => {
       if (known.has(`${x} ${y}`)) return known.get(`${x} ${y}`);
