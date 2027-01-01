@@ -266,7 +266,19 @@ function watchSubtitles(ipc) {
     for (const { node } of drawn.values()) node.remove();
     drawn.clear();
   }
-  /** Thai where the English is: letters as big as the game's, 36 in a 1080p picture, on a blur that hides the line under it. */
+  // Thai letters as tall as the game's: its tall letters are 23 px and its small ones 16 to 17 in a 1080p picture, and
+  // its rows are 47 px apart (84 rows of two recordings). Fonts differ: for that height Leelawadee UI of Windows needs
+  // 33 px and Thonburi of macOS 30 px, so the tall letter of the font this computer draws with is measured once.
+  const FONT = '"Leelawadee UI","Noto Sans Thai",Thonburi,sans-serif';
+  let letter = 0;
+  function letterSize() {
+    if (letter) return letter;
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = `100px ${FONT}`;
+    const tall = pen.measureText('ป').actualBoundingBoxAscent;
+    return letter = tall > 40 && tall < 120 ? 2300 / tall : 33;         // a font with no Thai in it: the size for Windows
+  }
+  /** Thai where the English is: letters as big as the game's, on a blur that hides the line under it. */
   function put(id, thai, box, note, second) {
     const rect = video.getBoundingClientRect();
     let sx = rect.width / 1920, sy = rect.height / 1080;
@@ -279,7 +291,7 @@ function watchSubtitles(ipc) {
     if (!one) {
       const node = document.createElement('div'), plate = document.createElement('div'), words = document.createElement('div');
       node.style.cssText = 'position:absolute;translate:-50% 0;display:flex;align-items:center;justify-content:center;box-sizing:border-box;' +
-        'text-align:center;text-wrap:balance;color:#fff;font-family:"Leelawadee UI","Noto Sans Thai",Thonburi,sans-serif;line-height:1.3;' +
+        `text-align:center;text-wrap:balance;color:#fff;font-family:${FONT};` +
         'text-shadow:0 0 3px #000,0 1px 2px #000,0 0 8px rgb(0 0 0/.6)';
       plate.style.cssText = 'position:absolute;inset:0';
       words.style.cssText = 'position:relative';
@@ -304,7 +316,8 @@ function watchSubtitles(ipc) {
     style.maxWidth = `${BAND.width * sx}px`;
     style.minHeight = `${(box.h + 16) * sy}px`;
     style.padding = `${4 * sy}px ${75 * sx}px`;
-    style.fontSize = `${(note ? 26 : 36) * sy}px`;
+    style.fontSize = `${(note ? 26 : letterSize()) * sy}px`;
+    style.lineHeight = `${(note ? 34 : 47) * sy}px`;
     one.plate.style.backdropFilter = `blur(${16 * sy}px) brightness(.5)`;
     // The edges fade out: a plate with a hard edge looks like a sticker on the game. The fade ends before the first letter of the line under it.
     one.plate.style.maskImage = `linear-gradient(90deg,transparent,#000 ${55 * sx}px,#000 calc(100% - ${55 * sx}px),transparent)`;
