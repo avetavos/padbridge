@@ -2,14 +2,17 @@
 <html lang="th">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src blob:; style-src 'self'; img-src 'self' data: blob:; media-src mediastream:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src blob:; style-src 'self'; img-src 'self' data: blob: https://*.playstation.net https://*.playstation.com; media-src mediastream:">
   <title>PlayStation Remote Play</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body class="choosing">
   <video autoplay playsinline></video>
   <main id="pick" hidden>
-    <h1>เลือกเครื่อง PlayStation</h1>
+    <header>
+      <h1>เลือกเครื่อง PlayStation</h1>
+      <div id="me" hidden><img alt="" width="44" height="44"><span></span></div>
+    </header>
     <div id="consoles"></div>
     <p><button id="again">ค้นหาอีกครั้ง</button> <button id="other">เปลี่ยนบัญชี</button></p>
   </main>

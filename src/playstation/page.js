@@ -63,6 +63,8 @@ setInterval(() => {
 }, 4);
 
 const pick = document.querySelector('#pick'), list = document.querySelector('#consoles'), signin = document.querySelector('#signin');
+const me = document.querySelector('#me'), face = me.querySelector('img');
+face.onerror = () => { face.hidden = true; };   // the name alone will do
 // The pictures there are, and the name of each on its card. Nothing says which model a console is: the player does.
 const MODELS = { disc: 'รุ่นใส่แผ่น', digital: 'รุ่นดิจิทัล', pro: 'PS5 Pro' };
 const element = (tag, text, className = '') => Object.assign(document.createElement(tag), { textContent: text, className });
@@ -103,7 +105,7 @@ async function signIn(fresh) {
 async function choose() {
   pick.hidden = signin.hidden = true;
   say('กำลังค้นหาเครื่อง PlayStation ของบัญชีนี้');
-  const { consoles, signedOut, problem } = await api.consoles();
+  const { consoles, signedOut, problem, me: who } = await api.consoles();
   if (signedOut) { signIn(false); return; }
   if (!consoles) { say(problem); signin.hidden = false; return; }
   say(consoles.length ? '' : 'ไม่พบเครื่อง PS5 ในบัญชีนี้ ลงชื่อเข้าใช้บนเครื่อง PS5 ด้วยบัญชีเดียวกันก่อน แล้วค้นหาอีกครั้ง');
@@ -129,6 +131,11 @@ async function choose() {
     card.append(button, chip);
     return card;
   }));
+  // Who is signed in, as the PS App has it on its first page: the picture comes straight from Sony (see the policy of the page).
+  me.hidden = !who;
+  me.querySelector('span').textContent = who?.name ?? '';
+  face.hidden = !who?.picture;
+  if (who?.picture) face.src = who.picture;
   pick.hidden = false;
   list.querySelector('button:enabled')?.focus();
 }

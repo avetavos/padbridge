@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS } = require('../src/ps');
+const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS, profileOf } = require('../src/ps');
 const { sanitize, changes, PS_MODELS } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -176,6 +176,27 @@ test('while a console is being reached the page says so by its name and somethin
   // The owner wants the light behind the words and nothing else: no bar, no spinner.
   assert.doesNotMatch(style, /#note::(before|after)/);
   assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*body:is\(\.waiting, \.failed\)::before, body:is\(\.waiting, \.failed\)::after \{ animation: breathe [\d.]+s [^;}]*infinite/);
+});
+
+test('the page of consoles says who is signed in, with the picture of the profile when it is on one of Sony\'s hosts', () => {
+  const avatar = 'static-resource.np.community.playstation.net/avatar/default/DefaultAvatar.png';
+  // PSN still hands out http addresses for avatars: the page asks the same host by https.
+  assert.deepEqual(profileOf({ name: ' Player One ', picture: `http://${avatar}` }), { name: 'Player One', picture: `https://${avatar}` });
+  // A picture from anywhere else is not asked for. The name alone will do.
+  for (const picture of ['https://example.com/a.png', 'https://playstation.net.example.com/a.png', 'https://playstation.net/a.png', 'file:///a.png', 'javascript:0', 'no address', undefined, 7]) {
+    assert.deepEqual(profileOf({ name: 'Player One', picture }), { name: 'Player One', picture: '' }, String(picture));
+  }
+  for (const nobody of [undefined, null, {}, { name: '' }, { name: '  ' }, { name: 7 }]) assert.equal(profileOf(nobody), null);
+  assert.equal(profileOf({ name: 'x'.repeat(100) }).name.length, 64);
+  // The page may load pictures from those hosts, and from no other place on the internet.
+  const html = read('src/playstation/index.html'), page = read('src/playstation/page.js');
+  assert.match(html, /img-src 'self' data: blob: https:\/\/\*\.playstation\.net https:\/\/\*\.playstation\.com;/);
+  assert.match(html, /<div id="me" hidden><img alt="" width="44" height="44"><span><\/span><\/div>/);
+  // chiaki-ng answers the name and the address with the list, the bridge hands them on checked, and the page shows them.
+  assert.match(read('scripts/chiaki/padbridge.cpp'), /object\["me"\] = QJsonObject\{\{"name", name\}, \{"picture", picture\}\};/);
+  assert.match(read('src/ps.js'), /me: profileOf\(answer\.me\)/);
+  assert.match(page, /me\.hidden = !who;/);
+  assert.match(page, /face\.onerror = \(\) => \{ face\.hidden = true; \};/);
 });
 
 test('the PlayStation pages wear the dark of the PS App, and each window opens in that colour', () => {

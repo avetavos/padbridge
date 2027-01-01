@@ -29,6 +29,7 @@ test('nothing private is in the repo: pictures of the game, places on a computer
   catch { t.skip('not a git checkout'); return; }
   assert.deepEqual(files.filter((file) => /\.(png|jpe?g|webp|gif|heic|mp4|mov|webm|raw|bin)$/i.test(file)), ['build/icon.png']);
   for (const file of files.filter((name) => !/\.png$|^package-lock\.json$/.test(name))) {
-    assert.equal(/\/Users\/\w+|\/home\/\w+|\w:\\Users|[\w.+-]+@[\w-]+\.[a-z]{2,}/i.exec(read(file))?.[0], undefined, file);
+    // The one exception is Sony's address for the profile of who is signed in (scripts/chiaki/padbridge.cpp): no place on a computer.
+    assert.equal(/\/Users\/(?!me\/profile2)\w+|\/home\/\w+|\w:\\Users|[\w.+-]+@[\w-]+\.[a-z]{2,}/i.exec(read(file))?.[0], undefined, file);
   }
 });

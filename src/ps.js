@@ -83,6 +83,19 @@ function padAnswer(stdout) {
   } catch { return {}; }
 }
 
+/** Who is signed in, for the page: a name, and the address of the picture only when it is on one of Sony's hosts. */
+function profileOf(me) {
+  const name = typeof me?.name === 'string' ? me.name.trim().slice(0, 64) : '';
+  if (!name) return null;
+  try {
+    const url = new URL(me.picture);
+    url.protocol = 'https:';   // PSN still hands out http addresses for avatars; the same host answers by https
+    return { name, picture: url.protocol === 'https:' && /\.playstation\.(net|com)$/.test(url.hostname) ? url.href : '' };
+  } catch {
+    return { name, picture: '' };
+  }
+}
+
 /**
  * The consoles to choose from: those of the PSN account, each with where it answered on this network.
  * `awake` is null and `host` empty for one that did not answer. Names and ids come from outside and
@@ -361,7 +374,7 @@ function createBridge(dir, log, say) {
       signIn = typeof answer.signin === 'string' && typeof answer.back === 'string' ? { url: answer.signin, back: answer.back } : signIn;
       if (!Array.isArray(answer.consoles)) return answer.error ? { problem: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง หรือลงชื่อเข้าใช้ใหม่' } : { signedOut: true };
       known = consoleList(answer.consoles, found);
-      return { consoles: known.map((one) => ({ name: one.name, ...consoleCard(one, lost.get(one.duid)) })) };
+      return { consoles: known.map((one) => ({ name: one.name, ...consoleCard(one, lost.get(one.duid)) })), me: profileOf(answer.me) };
     },
     /** Where the player signs in to PSN and the address Sony sends the browser to afterwards, as chiaki-ng gives them. */
     async signInPage() {
@@ -384,4 +397,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, createBridge };
+module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, createBridge };

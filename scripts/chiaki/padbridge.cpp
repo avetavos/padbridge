@@ -4,7 +4,7 @@
 // file into chiaki-ng. With these, PadBridge signs the player in to PSN, lists the consoles of the
 // account, registers one and plays on one that is not on this network, without the window of chiaki-ng:
 //
-//   chiaki padbridge consoles          the PS5 consoles of the account, and where to sign in
+//   chiaki padbridge consoles          the PS5 consoles of the account, who is signed in, and where to sign in
 //   chiaki padbridge signin            takes the address Sony sent the browser back to, on stdin
 //   chiaki padbridge register <duid>   registers that console with this computer, through PSN
 //   chiaki padbridge stream <duid>     plays on that console through PSN, wherever it is, until the stream ends
@@ -12,6 +12,7 @@
 // The answer is one line on stdout: PADBRIDGE and JSON. No answer carries a token or a key.
 // stream answers only when it cannot play.
 
+#include "jsonrequester.h"
 #include "psnaccountid.h"
 #include "psntoken.h"
 #include "qmlbackend.h"
@@ -39,6 +40,10 @@
 #include <unistd.h>
 
 namespace {
+
+// Who is signed in: the name PSN knows the account by, and its pictures. The name of the person is not asked for.
+// Of Sony's addresses for a profile, this old one is the one that takes the token of Remote Play.
+const char *PROFILE = "https://us-prof.np.community.playstation.net/userProfile/v1/users/me/profile2?fields=onlineId,avatarUrls,personalDetail(profilePictureUrls)&avatarSizes=xl&profilePictureSizes=xl";
 
 int answer(const QJsonObject &object)
 {
@@ -92,6 +97,19 @@ int consoles(Settings *settings)
 	QString psn = token(settings, signedOut);
 	if(psn.isEmpty())
 		return answer(signedOut ? signIn() : failed("psn"));
+	// Who is signed in is asked while the list is: the request leaves now, and its answer is taken after the list.
+	QJsonObject me;
+	bool answered = false;
+	QEventLoop asked;
+	JsonRequester profile;
+	QObject::connect(&profile, &JsonRequester::requestFinished, &asked, [&](const QString &, const QJsonDocument &document) {
+		me = document.object()["profile"].toObject();
+		answered = true;
+		asked.quit();
+	});
+	QObject::connect(&profile, &JsonRequester::requestError, &asked, [&] { answered = true; asked.quit(); });
+	profile.makeGetRequest(PROFILE, JsonRequester::generateBearerAuthHeader(psn));
+	QCoreApplication::processEvents();
 	ChiakiLog log;
 	chiaki_log_init(&log, CHIAKI_LOG_ERROR, chiaki_log_cb_print, nullptr);
 	ChiakiHolepunchDeviceInfo *devices = nullptr;
@@ -115,6 +133,18 @@ int consoles(Settings *settings)
 	chiaki_holepunch_free_device_list(&devices);
 	QJsonObject object = signIn();   // also with the list: the player may want to sign in as somebody else
 	object["consoles"] = list;
+	// The list is good without the profile, so that one is not waited for long.
+	if(!answered)
+	{
+		QTimer::singleShot(3000, &asked, &QEventLoop::quit);
+		asked.exec();
+	}
+	// The player's own picture before the avatar, as the PS App chooses.
+	QString name = me["onlineId"].toString();
+	QString picture = me["personalDetail"].toObject()["profilePictureUrls"].toArray().at(0).toObject()["profilePictureUrl"].toString();
+	if(picture.isEmpty())
+		picture = me["avatarUrls"].toArray().at(0).toObject()["avatarUrl"].toString();
+	object["me"] = QJsonObject{{"name", name}, {"picture", picture}};
 	return answer(object);
 }
 
