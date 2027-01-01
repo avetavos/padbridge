@@ -6,6 +6,8 @@
 	// The Thai of the whole game, which every app takes when it opens (createList() in src/subtitles.js). `npm run subs:list`
 	// writes it there; it is not in the repo. A file is sent without running the server, and costs nothing. At most 25 MiB.
 	"assets": { "directory": "public" },
+	// Put up without that file, the server would have no list for anybody, so a deploy stops here. For a server of your own, with no list, take this out.
+	"build": { "command": "node -e \"const { existsSync } = require('fs'); if (process.env.WRANGLER_COMMAND === 'deploy' && !existsSync('public/subtitles-all.gz') && !existsSync('server/public/subtitles-all.gz')) throw Error('server/public/subtitles-all.gz is not here: every player would lose the list of the whole game')\"" },
 	"d1_databases": [
 		{
 			"binding": "DB",
