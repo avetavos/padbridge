@@ -1344,6 +1344,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const caps = e.code === 'CapsLock' ? CAPS_TAP_MS : 0;
     // The tester lights up keys even before capture starts, without blocking the page.
     if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) { report(e.code); press(e.code, caps); }
+    // A key of the game does nothing while the keys are not taken, and the hint that says why is faint over a game.
+    // Of any set: what is on the screen is not known then, and it can be a menu.
+    if (!active && !isTester && !e.repeat && !e.metaKey && !isTyping(e.target) && (e.code === 'Escape' || Object.values(tables).some((keys) => keys.has(e.code)))) remind();
     if (!active || e.metaKey) return;
     if (!e.repeat && stillHere()) { swallow(e); return; }
     if (calibration || measuring) {
@@ -1659,6 +1662,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // While playing the mouse is captured, so the button could not be clicked anyway.
     overlayButton.hidden = active;
     if (overlayButton.parentNode !== parent) parent.appendChild(overlayButton);
+  }
+
+  /** The hint at full strength for a while: the player pressed a key that it is about. */
+  function remind() {
+    if (!hud || lost || calibration) return;
+    fadeHud(1);
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => { if (!active) fadeHud(seeThrough()); }, 2500);
   }
 
   function renderHud() {
