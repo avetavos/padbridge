@@ -280,6 +280,8 @@ function createBridge(dir, log, say) {
           // Of the program of this try only: one that was told to end says so as a failure.
           if (AWAY[error] && child === client) { why = AWAY[error]; if (reaching) lost.set(reaching, error); }
           // chiaki-ng would ask in its window, which nobody sees. The page asks, and pin() takes the answer back.
+          // The log says that it was asked, so that a try can be read afterwards; what was typed is in no log.
+          if (pin) log(name, pin === 'wrong' ? 'the console did not take the login passcode' : 'the console asks for the login passcode');
           if (pin) say(pin === 'wrong' ? 'รหัสผ่านไม่ถูกต้อง ใส่รหัสผ่านเข้าสู่ระบบ PS5 ของผู้ใช้นี้อีกครั้ง' : 'ใส่รหัสผ่านเข้าสู่ระบบ PS5 ของผู้ใช้นี้ (ตัวเลข 4 หลัก)', 'pin');
         }
       });
@@ -407,7 +409,11 @@ function createBridge(dir, log, say) {
     /** chiaki-ng forgets who is signed in. */
     signOut: () => ask(['signout']),
     /** The login passcode the console asked for, as the player typed it. Handed on and nothing else: it is theirs. */
-    pin(digits) { if (/^\d{4}$/.test(digits) && client?.stdin.writable) client.stdin.write(`${digits}\n`); },
+    pin(digits) {
+      if (!/^\d{4}$/.test(digits) || !client?.stdin.writable) return;
+      client.stdin.write(`${digits}\n`);
+      log('chiaki', 'a login passcode was handed to the console');
+    },
     /** The state of the pad. chiaki-ng lets every button go when it hears nothing for half a second. */
     input(axes, buttons) { if (client) socket?.send(toChiaki(axes, buttons), PORTS.input, '127.0.0.1'); },
     /** WHEP: the play window's offer for the answer of MediaMTX; null while there is no picture to give. */

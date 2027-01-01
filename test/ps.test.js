@@ -268,7 +268,10 @@ test('a console that wants the login passcode of its user gets it from the playe
   assert.match(read('scripts/ps-bridge.sh'), /PadBridgeWatch\(app, main_window\)/);
   // The bridge hands the question to the page, and only four digits back to chiaki-ng. They are a secret: never logged, never kept.
   assert.match(bridge, /if \(pin\) say\(pin === 'wrong' \? '[^']+' : '[^']+', 'pin'\);/);
-  assert.match(bridge, /pin\(digits\) \{ if \(\/\^\\d\{4\}\$\/\.test\(digits\) && client\?\.stdin\.writable\) client\.stdin\.write\(`\$\{digits\}\\n`\); \}/);
+  assert.match(bridge, /pin\(digits\) \{\s*if \(!\/\^\\d\{4\}\$\/\.test\(digits\) \|\| !client\?\.stdin\.writable\) return;\s*client\.stdin\.write\(`\$\{digits\}\\n`\);/);
+  // The log tells that the console asked and that an answer went, so a try can be read afterwards. Never the digits.
+  assert.match(bridge, /if \(pin\) log\(name, pin === 'wrong' \? '[^']+' : '[^']+'\);/);
+  assert.match(bridge, /log\('chiaki', 'a login passcode was handed to the console'\);/);
   assert.match(bridge, /stdio: \[name === 'chiaki' \? 'pipe' : 'ignore', 'pipe', 'pipe'\]/);
   assert.doesNotMatch(bridge, /log\([^)]*digits/);
   const main = read('src/main.js');
