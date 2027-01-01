@@ -342,19 +342,32 @@ test('back on the road from a repair shop, where neither map nor card is seen fo
 });
 test('where a route ends the game can take the player out of the car by itself: the keys follow', async () => {
   // As at the house: out 3.5 s after the distance left the map. And slower, when the first answer is still the car's.
-  for (const [out, asks] of [[3500, 1], [9000, 2]]) {
+  // With the compass on the distance is not there, and the pink dot goes once the player stands outside. Where the
+  // distance is on the map, shops close to the house are as pink as that.
+  for (const [compass, out, asks, limit] of [[false, 3500, 1, 3000], [false, 9000, 2, 6500], [true, 0, 1, 3500], [true, 9000, 2, 6500]]) {
     const { game } = await play({ place: 'car', destination: true });
-    game.route = true;
+    Object.assign(game, { compass, route: true, shops: !compass });
     game.wait(15000);
+    if (compass) { game.route = 'pink'; game.wait(17000); }          // close by there is only the dot
     assert.equal(game.keys(), 'vehicle');
+    if (compass) { game.route = false; game.wait(1200); game.route = 'pink'; game.wait(3000); }        // as in a recording
     game.done.length = 0;
     game.park(out);
     game.wait(out);
-    assert.ok(game.until('foot') < (asks === 1 ? 3000 : 6500), `standing beside the car after ${out} ms`);
+    assert.ok(game.until('foot') < limit, `standing beside the car after ${out} ms${compass ? ', with the compass' : ''}`);
     game.wait(20000);
     assert.equal(game.keys(), 'foot');
     assert.deepEqual(game.done, Array(asks).fill('ask'), 'F was never pressed');
   }
+});
+test('driving past shops, which are as pink on the map as a route, asks nothing', async () => {
+  const { game } = await play({ place: 'car', destination: true });
+  game.compass = true;
+  game.wait(15000);
+  game.done.length = 0;
+  for (let i = 0; i < 6; i++) { game.shops = !game.shops; game.wait(8000); }
+  assert.deepEqual(game.done, []);
+  assert.equal(game.keys(), 'vehicle');
 });
 test('the end of a route asks the game twice at most, and only in a vehicle', async () => {
   const { world, game } = await play({ place: 'car', destination: true });
