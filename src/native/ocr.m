@@ -9,6 +9,7 @@
     napi_async_work work;
     napi_deferred deferred;
     size_t width, height;
+    bool quick;
     NSData *pixels;
     NSArray<NSDictionary *> *lines;
 }
@@ -30,7 +31,7 @@ static void scan(napi_env env, void *context) {
         @try {
             VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
             request.preferBackgroundProcessing = YES;  // Give stream rendering priority.
-            request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+            request.recognitionLevel = job->quick ? VNRequestTextRecognitionLevelFast : VNRequestTextRecognitionLevelAccurate;
             request.recognitionLanguages = @[@"en-US"];
             request.usesLanguageCorrection = NO;
             VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image options:@{}];
@@ -87,17 +88,19 @@ static void complete(napi_env env, napi_status status, void *context) {
 }
 
 static napi_value recognize(napi_env env, napi_callback_info info) {
-    size_t count = 3, length;
-    napi_value args[3], promise, name;
+    size_t count = 4, length;
+    napi_value args[4], promise, name;
     napi_typedarray_type type;
     double width, height;
     void *pixels;
-    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 3 ||
+    bool quick = false;             // the fourth argument, and it may be left out
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count < 3 ||
         napi_get_typedarray_info(env, args[0], &type, &length, &pixels, NULL, NULL) != napi_ok ||
         type != napi_uint8_array ||
         napi_get_value_double(env, args[1], &width) != napi_ok ||
-        napi_get_value_double(env, args[2], &height) != napi_ok) {
-        napi_throw_type_error(env, NULL, "Expected an RGBA Buffer, width and height");
+        napi_get_value_double(env, args[2], &height) != napi_ok ||
+        (count > 3 && napi_get_value_bool(env, args[3], &quick) != napi_ok)) {
+        napi_throw_type_error(env, NULL, "Expected an RGBA Buffer, width, height and whether to read quickly");
         return NULL;
     }
     if (!(width >= 1 && width <= 4096 && height >= 1 && height <= 4096) ||
@@ -110,6 +113,7 @@ static napi_value recognize(napi_env env, napi_callback_info info) {
     PadBridgeOCRJob *job = [PadBridgeOCRJob new];
     job->width = (size_t)width;
     job->height = (size_t)height;
+    job->quick = quick;
     job->pixels = [[NSData alloc] initWithBytes:pixels length:length];
     void *context = (__bridge_retained void *)job;
     if (napi_create_promise(env, &job->deferred, &promise) != napi_ok ||

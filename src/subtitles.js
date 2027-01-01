@@ -17,16 +17,17 @@ const GOOGLE = 'https://translate.googleapis.com/translate_a/single?client=gtx&s
 /**
  * The reader of Windows, started when first asked. `read(grey)` gives `{ ms, rows }`, a row being
  * `{ x, y, w, h, text }` in pixels of the band, or null when this computer has no reader of English.
+ * It is sent the bytes of a picture and nothing else, and answers in order. As a line of base64 a picture took
+ * 14.5 ms there and back on an i5-7300HQ, as its bytes 9.1, of which the reading is 5.6.
  */
 function createReader(script, log = () => {}) {
-  let child = null, dead = false, buffer = '', count = 0;
-  const waiting = new Map();
+  let child = null, dead = false, buffer = '', waiting = [];
   const stop = (why) => {
     if (dead) return;
     dead = true;
     log(why);
-    for (const done of waiting.values()) done(null);
-    waiting.clear();
+    for (const done of waiting) done(null);
+    waiting = [];
   };
   function start() {
     // The script is inside the app's archive, where PowerShell cannot open it: it goes as the command itself.
@@ -40,13 +41,12 @@ function createReader(script, log = () => {}) {
       for (const answer of answers) {
         if (answer === 'ready') { log('reader ready'); continue; }
         if (answer === 'none') { stop('Windows has no reader of English text'); continue; }
-        const [id, ms, text = ''] = answer.split('\t');
+        const [ms, text = ''] = answer.split('\t');
         const rows = text ? text.split('\u001e').map((row) => {
           const [x, y, w, h, words = ''] = row.split('\u001f');
           return { x: +x, y: +y, w: +w, h: +h, text: words };
         }) : [];
-        waiting.get(+id)?.({ ms: +ms, rows });
-        waiting.delete(+id);
+        waiting.shift()?.({ ms: +ms, rows });
       }
     });
     child.on('error', () => stop('the reader did not start'));
@@ -55,11 +55,11 @@ function createReader(script, log = () => {}) {
   }
   const read = (grey) => {
     if (dead) return null;
-    if (!(grey instanceof Uint8Array) || grey.length !== BAND || waiting.size > 2) return { ms: 0, rows: [] };
+    if (!(grey instanceof Uint8Array) || grey.length !== BAND || waiting.length > 2) return { ms: 0, rows: [] };
     if (!child) start();
     return new Promise((done) => {
-      waiting.set(++count, done);
-      child.stdin.write(`${count} 1440 120 ${Buffer.from(grey.buffer, grey.byteOffset, grey.byteLength).toString('base64')}\n`);
+      waiting.push(done);
+      child.stdin.write(grey);
     });
   };
   read.stop = () => child?.kill();
@@ -162,19 +162,21 @@ function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900, l
 }
 
 /**
- * The reader of macOS: the helper that reads the HUD (Vision), given the band as the game draws it, in colour.
- * 40 to 49 ms a picture on an M-series Mac. Its fast mode took 12 ms on the picture that soften() makes, and read
- * a letter wrong in 27 of 64 lines of two recordings, this one in 5; over a bright scene the fast mode read the
- * row right in 8 of 588 pictures, and this one in 335 (1 Jan 2027). It answers as the reader of Windows does.
+ * The reader of macOS: the helper that reads the HUD (Vision). Given the band as the game draws it, in colour, it
+ * reads with care: 40 to 49 ms a picture on an M-series Mac. Given the picture that soften() makes, it reads
+ * quickly: 7 ms, and that is not to be trusted alone: it read a letter wrong in 27 of 64 lines of two recordings,
+ * the careful way in 5; over a bright scene it read the row right in 8 of 588 pictures, the careful way in 335
+ * (1 Jan 2027). It answers as the reader of Windows does.
  */
 function createMacReader(vision, log = () => {}) {
   let busy = 0, ready = false;
   const read = async (picture) => {
-    if (!(picture instanceof Uint8Array) || picture.length !== BAND * 4 || busy > 2) return { ms: 0, rows: [] };
+    if (!(picture instanceof Uint8Array) || ![BAND, BAND * 4].includes(picture.length) || busy > 2) return { ms: 0, rows: [] };
     busy += 1;
-    const from = performance.now();
+    const from = performance.now(), quick = picture.length === BAND, wide = new Uint32Array(quick ? BAND : 0);
+    for (let i = 0; i < wide.length; i++) wide[i] = 0xff000000 | picture[i] * 0x10101;        // grey to RGBA
     try {
-      const lines = await vision.recognize(picture, 1440, 120);
+      const lines = await vision.recognize(quick ? new Uint8Array(wide.buffer) : picture, 1440, 120, quick);
       if (!ready) { ready = true; log('reader ready'); }
       // Subtitles are centred. Text off centre is the map clock or the HUD. Places come as parts of the picture, from the middle of a row.
       const rows = lines.filter((line) => Math.abs(line.x - 0.5) < 0.15).map((line) => ({
