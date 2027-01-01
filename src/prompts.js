@@ -176,6 +176,14 @@ function createMatcher(ps) {
       '-.#.-.#--..-----##.-', '-.....#.....---.#.-.', '.-.##########.###.-.', '..-.############.-..', '..-..##########.-...', '...--..######..-....',
       '.....-.......--.....', '......-------.......',
     ],
+    // The left stick pulled back, as TAKE OFF has it: an arrow under the L, which is moved up for it. The middle of 34
+    // pictures of a sea plane on the water, at 720p (1 Jan 2027).
+    LS_DOWN: [
+      '......---....--.......', '.....-...#####..-.....', '...--.##########.--...', '..--.############.--..', '..-.##############.-..', '.-.################.-.',
+      '.-.#####...########.-.', '-.######.-.#########..', '-.######.-.#########.-', '-.######.-.#########.-', '-.######.-.#########.-', '-.######.-.#########.-',
+      '-.######.-.#########.-', '-.######.-....######..', '.-######......#####.-.', '.-.######....######.-.', '..-.####.----.####.-..', '..-..###..--.####.--..',
+      '...--.###...####.--...', '....--..######..--....', '......--.....---......',
+    ],
     VIEW: [
       '......-----------....', '.-----...........---.', '-...#############...-', '-.#################.-', '-.#################-.', '.-.###############.-.',
       '.-.###############.-.', '.-.###############.-.', '.-.###############.-.', '.-.###############-..', '..-.#############.-..', '..-...............-..',
@@ -418,7 +426,10 @@ function createMatcher(ps) {
         const sign = told ? filling(drawing, left + dx, top + dy, scale) : score;
         if (ps) {
           const [within, whole] = cross ? [0.65, 0.915] : button === 'Y' ? [0.75, 0.85] : button === 'VIEW' ? [0, 0.965] : [0.87, 0.92];
-          if (sign < within || score < whole) continue;
+          // On something bright, as the arm of a man in a fight, the thin outline is lost and all of it fits less: 0.897 and 0.905
+          // for the square to press there, with 0.92 and 0.94 inside (two pictures at 720p, 1 Jan 2027). What is inside then tells alone.
+          const bare = /^[ABX]$/.test(button) && sign >= 0.91 && score >= 0.88;
+          if ((sign < within || score < whole) && !bare) continue;
         }
         add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: (cross ? score : sign) + 1 });
       }

@@ -681,9 +681,35 @@ test('Options of a PlayStation, which pauses, is a white bar that leans under th
   }
 });
 
+test('in a fight the square to press lies on an arm in the light, where its thin outline is nearly lost: it is still told', () => {
+  const square = (u, v) => Math.abs(Math.max(Math.abs(u), Math.abs(v)) - 4.5) < 0.85;
+  const disc = (sign, by) => (x, y) => { const u = x / by, v = y / by, r = Math.hypot(u, v); return r < 9 ? (sign(u, v) ? 20 : 250) : r < 10.1 ? EDGE : undefined; };
+  const skin = [205, 187, 183];                                  // as beside the button in a 1080p recording of a PS5 (1 Jan 2027)
+  for (const by of SIZES) {
+    assert.deepEqual(onPlayStation(disc(square, by), skin).map((hit) => hit.button), ['X'], `of ${by}`);
+    assert.deepEqual(onPlayStation(disc(() => false, by), skin), [], 'the white disc that comes up before its sign');
+  }
+});
+
+test('the left stick of a PlayStation pulled back, to take off: an arrow under its L, and the whole stick is not that', () => {
+  // The L is thin: its stem is dark, its foot so thin that the stream leaves it grey. On a disc of 19, where the whole stick is one of 16.
+  const letter = (u, v) => (Math.abs(u + 1.4) < 1.05 && v > -3.8 && v < 3 ? 20 : u > -1.4 && u < 3.3 && Math.abs(v - 3.4) < 0.75 ? 85 : undefined);
+  const arrow = (u, v) => v > 5.2 && v < 7.8 && Math.abs(u) < (7.8 - v) * 0.85;
+  const stick = ({ down = true, size = 9.2 } = {}, by = 1) => (x, y) => {
+    const u = x / by, v = y / by, r = Math.hypot(u, v);
+    if (r >= size) return r < size + 1.1 ? EDGE : undefined;
+    return letter(u, v) ?? (down && arrow(u, v) ? 20 : 250);
+  };
+  for (const behind of BEHIND) for (const by of SIZES) {
+    assert.deepEqual(onPlayStation(stick({}, by), behind).map(({ button, dim }) => [button, dim]), [['LS_DOWN', false]], `of ${by} on ${behind}`);
+    assert.deepEqual(onPlayStation(stick({ down: false }, by), behind), [], 'the same without its arrow');
+    assert.deepEqual(onPlayStation(stick({ down: false, size: 8 }, by), behind), [], 'the whole stick, which moves');
+  }
+});
+
 test('every button of a PlayStation is told from every other: L1 from R1, L2 from R2, L3 from R3', () => {
   // Nobody draws those letters by formula. The points that the matcher itself keeps are painted here, in its order.
-  const names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'LS', 'RS', 'VIEW', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'UD', 'MENU'];
+  const names = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'LS', 'RS', 'LS_DOWN', 'VIEW', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'UD', 'MENU'];
   const { fits, long, shapes, ps } = playstation.sieve;
   assert.equal(ps, true);
   assert.equal(shapes.length / 3, names.length);
