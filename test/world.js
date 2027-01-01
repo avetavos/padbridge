@@ -19,6 +19,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   Object.assign(profile.mouse, mouse);
   let now = 1000;
   const listeners = {};
+  const notes = [];                         // what the page writes for the log of the app
   const on = (type, fn) => { (listeners[type] ??= []).push(fn); };
   const fire = (type, props = {}) => {
     const event = { type, timeStamp: now, target: document.body, preventDefault() {}, stopImmediatePropagation() {}, ...props };
@@ -28,8 +29,9 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
     style: {}, dataset: {}, classList: { toggle() {} }, append() {}, addEventListener() {}, remove() {}, blur() {}, setAttribute() {},
     querySelectorAll: () => [], appendChild(child) { child.parentNode = this; },
   });
+  const made = [];                          // what the page put on itself: its hint, its labels
   const document = {
-    body: element(), documentElement: element(), fullscreenElement: null, pointerLockElement: null, addEventListener: on, createElement: element, querySelectorAll: () => [],
+    body: element(), documentElement: element(), fullscreenElement: null, pointerLockElement: null, addEventListener: on, createElement: () => made[made.push(element()) - 1], querySelectorAll: () => [],
     hasFocus: () => document.focused !== false, exitPointerLock() { this.pointerLockElement = null; fire('pointerlockchange'); },
   };
   document.body.requestPointerLock = async () => { document.pointerLockElement = document.body; fire('pointerlockchange'); };
@@ -39,15 +41,17 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   class Gamepad {}
   class Event { constructor(type) { this.type = type; } }
   // The page's connection to the console. Only what comes in on its "message" channel matters here.
-  let hear;
+  let hear, peer;
   class RTCPeerConnection {
-    addEventListener() {}
+    constructor() { peer = this; this.heard = {}; }
+    addEventListener(type, fn) { this.heard[type] = fn; }
     createDataChannel() { return { addEventListener(type, fn) { if (type === 'message') hear = fn; } }; }
   }
   const window = { addEventListener: on, dispatchEvent() {}, RTCPeerConnection };
   const globals = {
     window, document, navigator, Navigator, HTMLElement, Gamepad, Event, performance: { now: () => now }, location: { hostname: '' },
     requestAnimationFrame() {}, setTimeout() {}, clearTimeout() {}, setInterval() {},
+    console: { warn: (...said) => { notes.push(said.join(' ')); }, error() {} },
   };
   const install = new Function(...Object.keys(globals), `return (${load('installVirtualPad')})`)(...Object.values(globals));
   const nothing = () => {};
@@ -58,8 +62,12 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {} } = {}) {
   new window.RTCPeerConnection().createDataChannel('message');
 
   const world = {
-    api, fire, document, navigator, reported,
+    api, fire, document, navigator, reported, notes,
     escape: () => escape(),
+    /** The picture of the console comes. */
+    stream() { peer.connectionState = 'connected'; peer.heard.connectionstatechange(); },
+    /** The button at the bottom that says how to start. */
+    hint: () => made.find(({ textContent }) => /F8/.test(textContent ?? '')),
     /** The console says which title is in front. */
     message: (title) => hear({ data: JSON.stringify({ target: '/streaming/properties/titleinfo', content: JSON.stringify(title) }) }),
     /** The names on the labels, by pad button. */

@@ -1108,20 +1108,34 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     else navigator.keyboard?.unlock?.();
   }
   /** Without a mouse to give back there is no event either. */
-  function stopCapture() {
+  function stopCapture(cause = 'the key that stops') {
     wantLock = false;
+    gaveBack = cause;
     document.exitPointerLock();
     updateCapture();
   }
+  /**
+   * For the log of the app, which takes the warnings of the page: what became of Escape, and why the keys were
+   * taken or given back. A player does these by hand, so the lines are few.
+   */
+  const note = (text) => { if (!isTester) console.warn(`[PadBridge] ${text}`); };
+  let gaveBack = '';
   let pageButton = null;
   function updateCapture() {
     if (!document.pointerLockElement && wantLock) {
       // The browser gives the mouse back on Escape when the system did not hand us the key. Only F8 is to stop.
-      if (active && !isTester && document.hasFocus()) { escape(true); reportCapture('again'); return; }
+      if (active && !isTester && document.hasFocus()) {
+        note('the mouse came back while playing, which is Escape: asking for it again');
+        escape(true);
+        reportCapture('again');
+        return;
+      }
       wantLock = false;
+      gaveBack = 'the window is not in front';
     }
     if (active === wantLock) return;
     active = wantLock;
+    note(active ? 'keys and mouse taken' : `keys and mouse given back: ${gaveBack}`);
     rawMouse = false;
     calibration = measuring = null;
     pinned = false;
@@ -1152,11 +1166,13 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (!active || (late && now - escaped < 150)) return;
     escaped = now;
     if (calibration || measuring) { stopCalibration(); return; }
-    if (alone()) return;
+    if (alone()) { note('Escape while the steps of a key run: nothing is sent'); return; }
     // The system only tells that Escape went down, so where the game wants B held, hold it until that is gone.
     const leaves = open && !outside && exit?.ring;
+    const button = open || outside || lifting(now) || working(now) ? 'B' : 'MENU';
+    note(`Escape from the ${late ? 'browser' : 'system'}: ${button}${open ? `, ${open} is open` : ''}${outside ? ', pages of the console' : ''}`);
     const wait = open ? startClosing(now, 'B') : 0;
-    taps.push({ buttons: [open || outside || lifting(now) || working(now) ? 'B' : 'MENU'], until: now + wait + (leaves ? LEAVE_MS : 100), leaves });
+    taps.push({ buttons: [button], until: now + wait + (leaves ? LEAVE_MS : 100), leaves });
     used.key = now;
     setRing(false);
     if (!open) used.phone = -Infinity;
@@ -1344,6 +1360,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const caps = e.code === 'CapsLock' ? CAPS_TAP_MS : 0;
     // The tester lights up keys even before capture starts, without blocking the page.
     if (isTester && !active && !e.metaKey && !isTyping(e.target) && !action && !e.repeat) { report(e.code); press(e.code, caps); }
+    if (!active && !isTester && !e.repeat && e.code === 'Escape') note('Escape while the keys are not taken: nothing is sent');
+    // A key of the game does nothing while the keys are not taken, and the hint that says why is faint over a game.
+    // Of any set: what is on the screen is not known then, and it can be a menu.
+    if (!active && !isTester && !e.repeat && !e.metaKey && !isTyping(e.target) && (e.code === 'Escape' || Object.values(tables).some((keys) => keys.has(e.code)))) remind();
     if (!active || e.metaKey) return;
     if (!e.repeat && stillHere()) { swallow(e); return; }
     if (calibration || measuring) {
@@ -1661,6 +1681,14 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (overlayButton.parentNode !== parent) parent.appendChild(overlayButton);
   }
 
+  /** The hint at full strength for a while: the player pressed a key that it is about. */
+  function remind() {
+    if (!hud || lost || calibration) return;
+    fadeHud(1);
+    clearTimeout(hudTimer);
+    hudTimer = setTimeout(() => { if (!active) fadeHud(seeThrough()); }, 2500);
+  }
+
   function renderHud() {
     renderOverlay();
     syncPrompts();
@@ -1788,7 +1816,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         // Not when the player went back to the list of consoles.
         if (!document.querySelector('video') && !/\/remoteplay\/./.test(location.pathname)) return;
         lost = true;
-        if (wantLock) stopCapture();                 // F5 is a key of the game until then
+        if (wantLock) stopCapture('the stream was lost');                 // F5 is a key of the game until then
         renderHud();
       }, LOST_MS);
     }
