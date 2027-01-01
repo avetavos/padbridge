@@ -1,5 +1,6 @@
 node_modules/
 dist/
+server/public/*.gz
 .DS_Store
 src/native/*.node
 .shadow/

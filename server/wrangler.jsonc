@@ -3,6 +3,9 @@
 	"name": "padbridge-subtitles",
 	"main": "subtitles.mjs",
 	"compatibility_date": "2026-12-22",
+	// The Thai of the whole game, which every app takes when it opens (createList() in src/subtitles.js). `npm run subs:list`
+	// writes it there; it is not in the repo. A file is sent without running the server, and costs nothing. At most 25 MiB.
+	"assets": { "directory": "public" },
 	"d1_databases": [
 		{
 			"binding": "DB",

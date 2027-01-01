@@ -1,9 +1,10 @@
 'use strict';
 
 // Makes the list of the whole game's Thai that the app opens, from the file of subtitles and the Thai that
-// subtitle-all.js has made so far: dist/subs-all/subtitles-all.gz. To use it, put it in the app's data folder.
+// subtitle-all.js has made so far. It goes up with the server, and every app takes it at its next start.
 //
 //   npm run subs:list -- <translated.csv>
+//   cd server && npx wrangler@4 deploy
 //
 // A line that has no new Thai yet goes in with the Thai of the shared store, or else with the file's own draft, unless
 // the draft says กู, มึง or ข้า: that is another voice than the rest. Such a line goes in without Thai, and the live
@@ -54,7 +55,7 @@ async function main() {
   const folder = path.join(__dirname, '..', 'dist', 'subs-all'), rows = readCsv(fs.readFileSync(process.argv[2], 'utf8'));
   const done = new Map(fs.readFileSync(path.join(folder, 'done.tsv'), 'utf8').split('\n').filter(Boolean).map((line) => line.split('\t')));
   const stored = await inStore(), pairs = screens(rows, done, stored), packed = packList(pairs);
-  fs.writeFileSync(path.join(folder, 'subtitles-all.gz'), packed);
+  fs.writeFileSync(path.join(__dirname, '../server/public/subtitles-all.gz'), packed);
   console.log(`${pairs.length} screens, ${pairs.filter(([, thai]) => thai).length} of them with Thai, ${done.size} rows with new Thai, ${stored.size} lines in the shared store: ${(packed.length / 1e6).toFixed(1)} MB`);
 }
 if (require.main === module) main();

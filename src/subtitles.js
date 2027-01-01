@@ -163,6 +163,35 @@ function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900, l
 }
 
 /**
+ * The Thai of the whole game: what this computer has is opened, and then the server is asked whether there is a newer one
+ * (14 MB). The tag it came with is kept beside it, so the same one is not sent again. What does not open takes nobody's
+ * place. It is got when it is first asked for. The list so far is given at once, or null.
+ * It takes 50 MB once open. It is read and unzipped beside the game; what is left holds the app up for 0.06 s, once.
+ */
+function createList({ file, relay, fetch = globalThis.fetch, log = () => {} }) {
+  let all = null, getting = null;
+  const open = async (packed, how = '') => { all = openList(await promisify(zlib.gunzip)(packed)); log(`list of ${all.size} lines${how}`); };
+  async function get() {
+    let tag = '';
+    try {
+      await open(await fs.promises.readFile(file));
+      tag = await fs.promises.readFile(`${file}.tag`, 'utf8');
+    } catch (error) { if (error.code !== 'ENOENT') log(`list not opened: ${error.message}`); }
+    if (!relay) return;
+    try {
+      const from = performance.now(), res = await fetch(`${relay.replace(/\/+$/, '')}/subtitles-all.gz`, { headers: tag ? { 'if-none-match': tag } : {} });
+      if (res.status === 304) return;
+      if (!res.ok) throw new Error(String(res.status));
+      const packed = Buffer.from(await res.arrayBuffer());
+      await open(packed, `, fetched in ${((performance.now() - from) / 1000).toFixed(1)} s`);
+      await fs.promises.writeFile(file, packed);
+      await fs.promises.writeFile(`${file}.tag`, res.headers.get('etag') || '');
+    } catch (error) { log(`list not fetched: ${error.message}`); }
+  }
+  return () => { getting ||= get(); return all; };
+}
+
+/**
  * The reader of macOS: the helper that reads the HUD (Vision). Given the band as the game draws it, in colour, it
  * reads with care: 40 to 49 ms a picture on an M-series Mac. Given the picture that soften() makes, it reads
  * quickly: 7 ms, and that is not to be trusted alone: it read a letter wrong in 27 of 64 lines of two recordings,
@@ -205,16 +234,10 @@ function start({ ipcMain, from, on, folder, relay, log, vision }) {
   // The first read an app ever makes on a Mac has macOS prepare the reader: 7 s on an idle M-series Mac, 40 s beside
   // a playing video, once for each version of macOS. So it is made as the app starts, before there is a game to read.
   if (vision && on()) read(new Uint8Array(BAND * 4));
-  // The Thai of the whole game, if this computer has it. Opened when the player wants Thai, not before: it takes 50 MB.
-  // It is read and unzipped beside the game; what is left holds the app up for 0.06 s, once.
-  let all = null, opening = null;
-  const list = () => {
-    opening ||= fs.promises.readFile(path.join(folder, 'subtitles-all.gz')).then(promisify(zlib.gunzip)).then((raw) => { all = openList(raw); say(`list of ${all.size} lines`); })
-      .catch((error) => { if (error.code !== 'ENOENT') say(`list not opened: ${error.message}`); });
-    return all;
-  };
+  const server = /^https?:\/\//.test(relay || '') ? relay : null, list = createList({ file: path.join(folder, 'subtitles-all.gz'), relay: server, log: say });
+  // As the app opens, before there is a stream to share the line with. A player who wants no Thai gets no list.
   if (on()) list();
-  const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: /^https?:\/\//.test(relay || '') ? relay : null, list });
+  const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: server, list });
   ipcMain.handle('subs:read', (e, grey) => (from(e) && on() ? read(grey) : { ms: 0, rows: [] }));
   ipcMain.handle('subs:translate', (e, text, id) => (from(e) && on() && typeof text === 'string'
     ? translate(text.slice(0, 300), (thai) => { if (!e.sender.isDestroyed()) e.sender.send('subs:draft', id, thai); }) : null));
@@ -230,4 +253,4 @@ function start({ ipcMain, from, on, folder, relay, log, vision }) {
   return read;
 }
 
-module.exports = { SERVER, keyOf, thaiOnly, soFar, createReader, createMacReader, createTranslator, start };
+module.exports = { SERVER, keyOf, thaiOnly, soFar, createReader, createMacReader, createTranslator, createList, start };

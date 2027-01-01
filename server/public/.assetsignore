@@ -1,0 +1,3 @@
+# What goes up with the server for every app to take: the list of the whole game that `npm run subs:list` writes here, and nothing else.
+*
+!subtitles-all.gz
