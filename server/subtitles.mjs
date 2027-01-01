@@ -17,6 +17,11 @@ import text from '../src/subtitle-text.js';
 const { keyOf, codeOf, soFar, thaiOnly, rules, second } = text;
 // The quickest of 15 models that kept the meaning of slang: first word after 0.57 s, 0.003 baht a line (docs/experiments.md).
 const MODEL = 'openai/gpt-6-luna';
+// Its maker's quick channel first, the ordinary one when that is down: the same model 0.12 s sooner for a short line and
+// 0.22 s for a long one, later than 0.9 s for 1 line of 96 where the ordinary one was for 10 of 96 (asked straight at
+// OpenRouter, 1 Jan 2027), at twice the price. Through this server 9 of 32 were still later than 0.9 s, cause not known.
+// The owner chose it. The channels of three other firms were slower than the ordinary one.
+const QUICK = { order: ['openai/fast', 'openai'] };
 // The model of the second look. With the lines around in view it put right all 16 of 87 real lines whose quick
 // Thai was wrong; Claude Haiku 5.5 and GPT-6 Luna, given the same, left 6 and 3 wrong. 0.026 baht a line.
 const SECOND = 'anthropic/claude-sonnet-5.6';
@@ -129,7 +134,7 @@ export default {
       headers: { 'content-type': 'application/json', authorization: `Bearer ${env.SUB_KEY}` },
       // Not to think first: a line is on the screen for a second. No lines before it: they made the Thai no better
       // and the answer 2.5 times the price, and Thai that is kept must be right whoever asks.
-      body: JSON.stringify({ model: MODEL, stream: true, max_tokens: 200, reasoning: { enabled: false }, messages: [{ role: 'system', content: rules(game) }, { role: 'user', content: `<line>${line}</line>` }] }),
+      body: JSON.stringify({ model: MODEL, provider: QUICK, stream: true, max_tokens: 200, reasoning: { enabled: false }, messages: [{ role: 'system', content: rules(game) }, { role: 'user', content: `<line>${line}</line>` }] }),
     }).catch(() => null);
     if (!asked?.ok) return new Response(null, { status: 502 });
     const { readable, writable } = new TransformStream();
