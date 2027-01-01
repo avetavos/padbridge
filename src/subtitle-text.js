@@ -65,7 +65,10 @@ const second = (context) => 'You edit the Thai subtitles of a crime game. You ge
   'end particles that Thai does not need. Translate slang and idioms by what they mean, never word by word. Match the register of the line: ' +
   'street talk stays street talk with swearing as strong as the original, formal speech stays formal, and a line without swearing gets ' +
   `none. ${NAMES} A piece of a sentence is translated as that piece only. No full stop at the end. ` +
-  'Use the lines around a line to know who speaks to whom, what a word points at, and what it means here. Change a line only when its ' +
+  'Use the lines around a line to know who speaks to whom, what a word points at, and what it means here. But the Thai of a line is ' +
+  'kept, and shown again whenever the same English words are said in another scene: a short line that is said in many scenes, like ' +
+  '"Yep.", "What?", "Come on." or "No, you won\'t.", gets Thai that is right in any of them, not what it means in this scene only. ' +
+  'Change a line only when its ' +
   'meaning is wrong, when a Thai speaker would not say it so, or when it can be shorter with nothing lost. ' +
   'Answer with JSON only, with the lines you change and no others: {"lines":[[number,"Thai"],...]}' +
   (context ? ` About the game: ${context}` : '');
