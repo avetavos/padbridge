@@ -11,6 +11,7 @@ const zlib = require('node:zlib');
 const { keyOf, codeOf, soFar, thaiOnly } = require('./subtitle-text');
 const { openList } = require('./subtitle-list');
 
+const SERVER = 'https://padbridge-subtitles.avetavos.workers.dev';       // server/subtitles.mjs, on the owner's account
 const BAND = 1440 * 120;                // pixels of the band, one grey byte each
 const GOOGLE = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&dt=t&q=';
 
@@ -229,4 +230,4 @@ function start({ ipcMain, from, on, folder, relay, log, vision }) {
   return read;
 }
 
-module.exports = { keyOf, thaiOnly, soFar, createReader, createMacReader, createTranslator, start };
+module.exports = { SERVER, keyOf, thaiOnly, soFar, createReader, createMacReader, createTranslator, start };

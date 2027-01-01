@@ -315,7 +315,7 @@ if (!app.requestSingleInstanceLock()) {
     fs.writeFileSync(logPath(), `PadBridge ${app.getVersion()} ${process.platform} ${process.arch}\n`);
     // Thai subtitles ask the central server (server/subtitles.mjs). The variable names another one, to try things out.
     subtitles?.start({
-      ipcMain, log, folder: app.getPath('userData'), relay: process.env.PADBRIDGE_SUBS_RELAY || 'https://padbridge-subtitles.avetavos.workers.dev',
+      ipcMain, log, folder: app.getPath('userData'), relay: process.env.PADBRIDGE_SUBS_RELAY || subtitles.SERVER,
       from: (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame,
       on: () => activeProfile().mouse.thaiSubs, vision,
     });
