@@ -310,7 +310,7 @@ document.addEventListener('pointerlockchange', requestTick);
 // ── Wiring ──
 function show(view) {
   if (listening) cancelListening();
-  for (const id of ['home', 'keys', 'mouse']) $(`#${id}`).hidden = id !== view;
+  for (const id of ['home', 'keys', 'mouse', 'subs']) $(`#${id}`)?.toggleAttribute('hidden', id !== view);
   for (const button of document.querySelectorAll('nav [data-view]')) {
     button.toggleAttribute('aria-current', button.dataset.view === view);
   }
@@ -323,6 +323,9 @@ async function main() {
   else $('#nativeMouse').remove();
   if (meta.nativeOCR) $('#hudOCR').hidden = false;
   else $('#hudOCR').remove();
+  // The page of the translation is there only on a computer that can read the game's lines. Its option is one of the mouse's in the stored settings, from when it was on that page.
+  if (meta.thaiSubs) $('nav [data-view=subs]').hidden = false;
+  else for (const part of document.querySelectorAll('#subs, nav [data-view=subs]')) part.remove();
   mouseInputs = document.querySelectorAll('[data-m]');
 
   $('.pad').innerHTML = meta.drawing;

@@ -10,6 +10,8 @@ const { layout, createRecognizer } = require('./recognition');
 const { createPresence } = require('./presence');
 const { findUpdate } = require('./update');
 const { createBridge, findBridge } = require('./ps');
+// Thai subtitles read the game's lines with the text reader of Windows, or with the helper of macOS that reads the HUD.
+let subtitles = ['win32', 'darwin'].includes(process.platform) ? require('./subtitles') : null;
 const readPresence = createPresence(process.env);
 delete process.env.PADBRIDGE_HA_TOKEN;
 const collectClips = !app.isPackaged && process.argv.includes('--collect-clips');
@@ -346,7 +348,7 @@ function handle(channel, fn) {
 }
 handle('settings:init', () => ({
   config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
-  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, psBridge: !!findBridge(),
+  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, thaiSubs: !!subtitles, psBridge: !!findBridge(),
 }));
 handle('settings:save', (next) => setConfig(next));
 handle('settings:reset', (id) => {
@@ -401,15 +403,24 @@ if (!app.requestSingleInstanceLock()) {
   if (process.platform === 'win32') app.commandLine.appendSwitch('force_high_performance_gpu');
   app.whenReady().then(() => {
     config = loadConfig();
-    if (!skipLocalOCR && process.platform === 'darwin' && fs.existsSync(path.join(__dirname, 'native/ocr.node'))) {
-      try { recognize = createRecognizer(require('./native/ocr.node')); }
+    let vision = null;
+    if (process.platform === 'darwin' && fs.existsSync(path.join(__dirname, 'native/ocr.node'))) {
+      try { vision = require('./native/ocr.node'); }
       catch { console.warn('Apple Vision OCR unavailable'); }
     }
+    if (vision && !skipLocalOCR) recognize = createRecognizer(vision);
+    if (process.platform === 'darwin' && !vision) subtitles = null;      // a Mac without the helper has nothing to read with
     if (process.platform === 'darwin' && fs.existsSync(path.join(__dirname, 'native/mouse.node'))) {
       try { nativeMouse = require('./native/mouse.node'); }
       catch (err) { console.warn('AppKit mouse option unavailable:', err.message); }
     }
     fs.writeFileSync(logPath(), `PadBridge ${app.getVersion()} ${process.platform} ${process.arch}\n`);
+    // Thai subtitles ask the central server (server/subtitles.mjs). The variable names another one, to try things out.
+    subtitles?.start({
+      ipcMain, log, folder: app.getPath('userData'), relay: process.env.PADBRIDGE_SUBS_RELAY || 'https://padbridge-subtitles.avetavos.workers.dev',
+      from: (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame,
+      on: () => activeProfile().mouse.thaiSubs, vision,
+    });
     if (cloudMode || collectClips) {
       const provider = process.argv.find((arg) => arg.startsWith('--provider='))?.slice('--provider='.length);
       const channel = collectClips ? 'clips' : 'cloud';
@@ -432,11 +443,11 @@ if (!app.requestSingleInstanceLock()) {
 
     const granted = ['pointerLock', 'fullscreen', 'keyboardLock', 'storage-access', 'top-level-storage-access'];
     // These two run before preload.js and hand it their functions; see watchScreen().
-    for (const file of ['prompts.js', 'screen.js']) {
+    for (const file of ['prompts.js', 'screen.js', ...(subtitles ? ['subtitles-page.js'] : [])]) {
       const filePath = path.join(__dirname, file);
       session.fromPartition(PLAY_PARTITION).registerPreloadScript({ type: 'frame', matches: ['https://*.xbox.com/*'], filePath });
-      // The session of the PlayStation loads nothing but our own page.
-      session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });
+      // The session of the PlayStation loads nothing but our own page. Thai subtitles are not there yet.
+      if (file !== 'subtitles-page.js') session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });
     }
     bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => {
       if (over === true) leaveScreen();                           // the stream is over, or never came

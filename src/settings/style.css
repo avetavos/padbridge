@@ -64,8 +64,10 @@ select { font: inherit; color: inherit; background: var(--key); border: 1px soli
 
 /* Mouse and test */
 #mouse { display: grid; grid-template-columns: minmax(340px, 420px) minmax(400px, 1fr); min-height: 0; }
-#mouse > section { overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
-#mouse h1 { font-size: 24px; }
+:is(#mouse, #subs) > section { overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+:is(#mouse, #subs) h1 { font-size: 24px; }
+#subs { display: grid; grid-template-columns: minmax(340px, 520px); min-height: 0; }
+#subs p { margin: 0; color: var(--muted); }
 .options { background: var(--panel); border-right: 1px solid var(--line); }
 .testbar { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .testbar > button { flex: none; }
@@ -96,9 +98,9 @@ select { font: inherit; color: inherit; background: var(--key); border: 1px soli
 .pad .on :is(.icon, .ring) { stroke: var(--on-ink); }
 .pad .on { opacity: 1; filter: drop-shadow(0 0 7px rgb(69 212 131 / .55)); }
 
-#mouse label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-#mouse .check { justify-content: flex-start; }
-#mouse input { accent-color: var(--on); font: inherit; }
+:is(#mouse, #subs) label { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+:is(#mouse, #subs) .check { justify-content: flex-start; }
+:is(#mouse, #subs) input { accent-color: var(--on); font: inherit; }
 #mouse input[type=range] { width: 110px; margin-left: auto; }
 #mouse input[type=number] { width: 84px; background: var(--key); color: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px; }
 #mouse summary { cursor: pointer; color: var(--muted); }

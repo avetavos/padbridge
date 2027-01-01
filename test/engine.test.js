@@ -36,6 +36,19 @@ for (const fps of [30, 60]) {
     });
   }
 }
+test('at 4 cm for a turn the same hand turns the camera twice as far as at 8 cm, and no faster than the game can', async () => {
+  const model = { deadzone: 0.1, maxTurn: 220, curve: 3 };
+  const far = {};
+  for (const cm360 of [8, 4]) {
+    for (const speed of [20, 400]) {                              // what the hand would turn in a second at 30 cm
+      const world = await makeWorld({ ...model, dpi: 800, cm360, fps: 30 });
+      far[`${cm360} ${speed}`] = turn(world, { fps: 30, ms: 1500, speed, model }).camera;
+    }
+  }
+  assert.ok(Math.abs(far['8 20'] / (20 * (30 / 8) * 1.5) - 1) < 0.03, `at 8 cm ${far['8 20']}`);
+  assert.ok(Math.abs(far['4 20'] / far['8 20'] - 2) < 0.06, `at 4 cm ${far['4 20']}, at 8 cm ${far['8 20']}`);
+  for (const cm360 of [8, 4]) assert.ok(Math.abs(far[`${cm360} 400`] / (220 * 1.5) - 1) < 0.06, `a fast hand at ${cm360} cm: ${far[`${cm360} 400`]}`);
+});
 test('movement the game cannot follow is dropped: the camera turns as long as the hand moves', async () => {
   const model = { deadzone: 0, maxTurn: 200, curve: 2 };
   const world = await makeWorld({ ...model, dpi: 800, cm360: 30, fps: 60 });

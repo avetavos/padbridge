@@ -1,0 +1,23 @@
+{
+	// The central translating server of Thai subtitles. How to put it up is in docs/design.md.
+	"name": "padbridge-subtitles",
+	"main": "subtitles.mjs",
+	"compatibility_date": "2026-12-22",
+	"d1_databases": [
+		{
+			"binding": "DB",
+			// No id here: the first `wrangler deploy` makes a database of this name in the account it is signed in to.
+			"database_name": "padbridge-subtitles"
+		}
+	],
+	// New lines one player may ask in a minute. Dense talk in the game was 41 lines a minute; lines that are kept do not count.
+	// The second look at the lines that wait (look() in subtitles.mjs). A turn with nothing waiting asks the database once.
+	"triggers": { "crons": ["* * * * *"] },
+	"ratelimits": [
+		{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 90, "period": 60 } }
+	],
+	"vars": {
+		// What the model should know of the game. The key of the model is a secret: `npx wrangler secret put SUB_KEY`.
+		"GAME": "it is set in the state of Leonida, a made-up Florida: Vice City, the Leonida Keys (\"the Keys\"), Grassrivers, Port Gellhorn, Ambrosia, Mount Kalaga. People: Jason Duval (a man, was in the army, works for smugglers), Lucia Caminos (a woman, just out of Leonida Penitentiary), Cal Hampton (Jason's friend), Boobie Ike (a man who owns a club and a studio in Vice City), Dre'Quan Priest (a music producer), Real Dimez (two women who rap), Raul Bautista (a bank robber), Brian Heder (runs drugs by boat in the Keys). These are names: never translate them. People talk American street talk with some Spanish."
+	}
+}

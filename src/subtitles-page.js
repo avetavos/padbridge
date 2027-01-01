@@ -1,0 +1,373 @@
+'use strict';
+
+// Thai subtitles over the game's own, the part that runs in the page of the game. It sends the band where the
+// game writes what is said to the main process, follows the lines that come back, and covers each with its
+// Thai. All positions are those in a 1080p picture; the band is 1440 by 120 from (240, 885).
+const BAND = { x: 240, y: 885, width: 1440, height: 120 };
+
+/**
+ * Keeps what is as white as the letters of a subtitle, as dark letters on white in `grey`, and tells how white
+ * the letters are, 0 to 255: 0 when nothing in the band is white enough to be letters, and there is nothing to read.
+ * `second` tells that the lower half was kept as the grey row of a second speaker, see below.
+ *
+ * The white of the letters is not the same in every stream: 248 to 253 in recorded play, 228 to 240 in a live
+ * stream of 1440p. With 250 fixed the lines of a dark scene of the live game were not read at all (1 Jan 2027).
+ * So it is measured in each picture:
+ * the level that the 150 brightest pixels reach. 5 below it is a letter and 65 below it is background, which is
+ * 250 and 190 on the 1080p pictures of recorded play. One hard cut made the letters too thin: an m was read as rn.
+ *
+ * When two speak at once the game writes the second one's row in grey under the white row of the first: 139 under
+ * 235 in a live stream, 150 to 160 under 245 to 253 in recorded play, 0.6 of the white. So when nothing in the
+ * lower half is as white as the letters, what is that grey is kept there, and darker and lighter both go: the
+ * background can be either. On 37 such pictures of the game the row was read right in 29 and never missed.
+ */
+function soften(rgba, grey) {
+  const levels = new Uint32Array(256);
+  for (let i = 0, j = 0; j < grey.length; i += 4, j++) {
+    const light = (rgba[i] * 77 + rgba[i + 1] * 150 + rgba[i + 2] * 29) >> 8;
+    grey[j] = light;
+    levels[light] += 1;
+  }
+  let white = 255;
+  for (let above = levels[255]; above < 150 && white > 0;) above += levels[--white];
+  if (white < 170) return { white: 0, second: false };      // 228 was the least in the live stream; this leaves room for a darker one
+  const low = white - 65, high = white - 5, half = grey.length >> 1;
+  let under = 0;                             // pixels of the lower half that are as white as the letters
+  for (let j = half; j < grey.length && under < 150; j++) if (grey[j] > low) under += 1;
+  const second = under < 150, end = second ? half : grey.length, mid = white * 0.61;
+  for (let j = 0; j < end; j++) {
+    const light = grey[j];
+    grey[j] = light <= low ? 255 : light >= high ? 0 : 255 - (((light - low) * 255 / 60) | 0);
+  }
+  for (let j = end; j < grey.length; j++) {
+    const off = Math.abs(grey[j] - mid);
+    grey[j] = off <= 14 ? 0 : off >= 34 ? 255 : ((off - 14) * 255 / 20) | 0;
+  }
+  return { white, second };
+}
+
+/**
+ * How much of the place where the rest of a row would be, were it a row of the game read in part, is as white as
+ * letters: 0 to 1, in the picture that `soften` made. The game centres its rows, so a row that is off the middle
+ * by some pixels has twice that many more on its short side. A row read in part has its other letters there, or
+ * the white thing that hid them: 0.09 to 0.42 on 202 of 203 such readings of two recordings, with both readers
+ * (0.003 on one). Words that are all there and not in the middle are not a subtitle: a notice of the console
+ * sits 40 pixels off on its own dark plate, 0 on all 17 readings of one.
+ */
+function restOf(row, grey) {
+  const off = row.x + row.w / 2 - BAND.width / 2;
+  const from = Math.max(0, Math.round(off > 0 ? BAND.width - row.x - row.w : row.x + row.w)), to = Math.min(BAND.width, Math.round(off > 0 ? row.x : BAND.width - row.x));
+  const top = Math.max(0, Math.round(row.y)), bottom = Math.min(BAND.height, Math.round(row.y + row.h));
+  if (to <= from || bottom <= top) return 1;                 // no room to look at: then it may be a piece
+  let white = 0;
+  for (let y = top; y < bottom; y++) for (let j = y * BAND.width + from, end = y * BAND.width + to; j < end; j++) if (grey[j] < 128) white += 1;
+  return white / ((to - from) * (bottom - top));
+}
+
+/**
+ * Follows the lines of the game from one reading of the band to the next. `see(rows, now)` takes the rows of
+ * text of a picture, and gives the lines to translate now and those that are over; `heard` takes the Thai of
+ * a line; `shown(now)` gives the Thai to draw, and where. Times are in ms.
+ *
+ * A line counts once two readings have it: one blurred picture reads as anything. Rows that come in the same
+ * picture are one line, wrapped. A row that joins an older one is the next speaker: the game stacks the two.
+ * A row with `second` is the grey one of a second speaker: a line of its own, whenever it comes.
+ *
+ * The game centres every row, and both readers put a row that they read whole within 4 pixels of the middle
+ * (4,580 of 4,799 readings of two recordings; 12 off with a stray mark read at one end). A row more than 16 off
+ * the middle is a piece: over a bright or restless picture a reader loses some of the words. In the first play through the central server (1 Jan 2027)
+ * each piece was a line of its own: the Thai of a line gave way to the Thai of three of its words, and came back.
+ * So a piece of a row that is there says only that the row is still there. A piece of nothing known waits 0.6 s
+ * for a reading of the whole row, and is a line after that: some rows are never read whole. `rest` of a row is
+ * what `restOf` gives: with nothing white where the rest would be, a row off the middle is no subtitle.
+ */
+function createTracker() {
+  const letters = (text) => text.toLowerCase().replace(/[^a-z]/g, '');
+  const pairsOf = (text) => { const s = letters(text); return new Set(Array.from({ length: Math.max(0, s.length - 1) }, (_, i) => s.slice(i, i + 2))); };
+  /** How much two readings are the same row, 0 to 1. A short one has too few pairs of letters to compare: then all of it counts. */
+  const alike = (a, b) => {
+    if (a.pairs.size < 4 || b.pairs.size < 4) return letters(a.text) === letters(b.text) ? 1 : 0;
+    let shared = 0;
+    for (const pair of a.pairs) if (b.pairs.has(pair)) shared += 1;
+    return shared / (a.pairs.size + b.pairs.size - shared);
+  };
+  /** The place of some rows. The game centres its lines, so a row that was read only in part still reaches as far to the other side. */
+  const boxOf = (rows) => {
+    const y = Math.min(...rows.map((row) => row.y)), middle = BAND.width / 2;
+    const half = Math.max(...rows.map((row) => Math.max(middle - row.x, row.x + row.w - middle)));
+    return { x: middle - half, y, w: 2 * half, h: Math.max(...rows.map((row) => row.y + row.h)) - y };
+  };
+  const over = (a, b) => a.y < b.y + b.h && b.y < a.y + a.h;      // in the same row of the screen
+  const part = (row) => Math.abs(row.x + row.w / 2 - BAND.width / 2) > 16;
+  /** How much of a reading is in another, 0 to 1: a piece of a row has its pairs of letters, and few others. */
+  const within = (a, b) => { let shared = 0; for (const pair of a.pairs) if (b.pairs.has(pair)) shared += 1; return a.pairs.size ? shared / a.pairs.size : 0; };
+  /** A line that went before its Thai was read through stays this long. 45 ms a letter: slow reading. */
+  const need = (thai) => Math.min(1800, Math.max(800, thai.length * 45));
+  let rows = [], lines = [], count = 0;
+
+  function see(read, now) {
+    const free = new Set(rows), born = [], back = [];
+    for (const one of read) {
+      const text = String(one.text || '').trim();
+      // Letters of a subtitle are 26 to 44 pixels high with their tails. Smaller or bigger is a sign in the world.
+      if (letters(text).length < 2 || one.h < 20 || one.h > 56) continue;
+      const piece = part(one);
+      if (piece && one.rest < 0.03) continue;             // all there and not in the middle: not a subtitle
+      const next = { text, pairs: pairsOf(text) };
+      // Rows of the lines that are still followed, which the reader has lost for now: with their words read again
+      // in their place, the line goes on.
+      const lost = () => lines.flatMap((line) => line.rows.filter((old) => !rows.includes(old) && !back.includes(old) && over(one, line.place ?? line.box)));
+      const again = (old) => { back.push(old); if (old.line.gone !== null) Object.assign(old.line, { gone: null, hid: false }); };
+      // A piece of a row that was read whole tells that the row is still there, and that is all it tells. One picture can
+      // hold two pieces of the same row, with the word between them lost.
+      const inside = (old) => !old.part && over(one, old) && within(next, old) >= 0.6;
+      const home = piece && (rows.find(inside) || lost().find(inside));
+      if (home) { if (!rows.includes(home)) again(home); home.last = now; free.delete(home); continue; }
+      let row = null, best = 0.5;
+      for (const old of free) { const like = alike(old, next); if (like >= best) { row = old; best = like; } }
+      // The whole of a piece that still waits to be a line is that piece's row.
+      if (!row && !piece) row = [...free].find((old) => old.part && !old.line && over(one, old) && within(old, next) >= 0.6) ?? null;
+      if (!row) {
+        for (const old of lost()) { const like = alike(old, next); if (like >= best) { row = old; best = like; } }
+        if (row) again(row);
+      }
+      if (!row) { born.push({ ...next, x: one.x, y: one.y, w: one.w, h: one.h, second: !!one.second, part: piece, first: now, last: now, seen: 1, same: 1, latest: text, votes: new Map([[text, 1]]), line: null }); continue; }
+      free.delete(row);
+      // The first whole reading of a row that was known by a piece of it: its words are these, not the piece's.
+      if (!piece && row.part) { if (!row.line) Object.assign(row, next, { votes: new Map(), same: 0, latest: '' }); row.part = false; }
+      // A row that went up to make room for the next speaker, 57 pixels, takes the place of its line along.
+      if (row.line && Math.abs(one.y - row.y) > 30) row.line.moved = true;
+      Object.assign(row, { x: one.x, y: one.y, w: one.w, h: one.h, last: now, seen: row.seen + 1, same: text === row.latest ? row.same + 1 : 1, latest: text });
+      // The reading seen most often is the text: one blurred picture must not decide it.
+      const votes = (row.votes.get(text) || 0) + 1;
+      row.votes.set(text, votes);
+      if (votes > row.votes.get(row.text)) Object.assign(row, next);
+    }
+    // A line lives through a few blurred pictures. But with other words read twice in its place it is gone at once:
+    // its Thai must not sit in the old place while the next line is wider or has a row more. One reading is not
+    // enough: a blurred picture gives other words too, and the line would be asked for again as a new one.
+    const there = rows.filter((row) => !free.has(row) && row.seen >= 2 && !row.part);
+    rows = [...rows.filter((row) => now - row.last <= 300 && !(free.has(row) && there.some((one) => one.first > row.first && over(one, row)))), ...back, ...born];
+
+    // A line fades in over a few pictures, and is read wrong while it does. Two readings the same, letter for letter,
+    // are the line. Over a restless background that may never happen: then the fifth reading has to do.
+    // Rows that came together are one line. It waits for the row that is still read differently in each picture:
+    // asked for in two pieces, the second waits behind the first and its Thai comes a second late.
+    // Each speaker apart: grey letters are read with more trouble, and the first speaker's line must not wait for them.
+    const ready = (row) => (row.same >= 2 || row.seen >= 5) && (!row.part || now - row.first >= 600);
+    for (const second of [false, true]) {
+      const fresh = rows.filter((row) => !row.line && row.second === second);
+      const sure = fresh.filter((row) => ready(row) && !fresh.some((other) => !ready(other) && other.last === now && Math.abs(other.first - row.first) <= 150));
+      if (!sure.length) continue;
+      // A row that was missed in the first picture of its line comes one picture late. Then the line starts again, whole.
+      const early = lines.find((line) => !line.gone && line.second === second && sure.every((row) => Math.abs(row.first - line.first) <= 150));
+      if (early) lines = lines.filter((line) => line !== early);
+      const its = [...(early ? early.rows : []), ...sure].sort((a, b) => a.y - b.y);
+      const line = { id: ++count, rows: its, second, first: Math.min(...its.map((row) => row.first)), made: now, text: null, thai: null, from: 'none', at: null, swap: null, gone: null, until: null, box: boxOf(its), place: null, moved: false };
+      for (const row of its) row.line = line;
+      lines.push(line);
+    }
+    const ask = [], ended = [];
+    for (const line of lines) {
+      const left = line.rows.filter((row) => rows.includes(row));
+      // The place of a line grows and never shrinks: a row that one picture lost, or read narrower, is still there.
+      // In the first play through the central server the Thai went up a row and down again each time that happened.
+      if (left.length) line.box = line.moved ? boxOf(left) : boxOf([line.box, ...left]);
+      else line.gone ??= Math.max(...line.rows.map((row) => row.last));
+      if (line.moved) Object.assign(line, { moved: false, place: null });
+      if (line.text === null) { line.text = line.rows.map((row) => row.text).join(' '); ask.push({ id: line.id, text: line.text }); }
+      if (line.gone !== null && now - line.gone > 2600) ended.push({ text: line.text, thai: line.thai, from: line.from, second: line.second, sure: line.made - line.first, swap: line.swap === null ? 0 : line.swap - line.first, ms: line.at === null ? 0 : line.at - line.first, life: line.gone - line.first,
+        // What the reader was asked to do: how long the Thai was there, and how many letters it has (marks over and under a letter are not counted).
+        there: line.at === null || line.until === null ? 0 : Math.max(0, line.until - line.at), letters: (line.thai || '').replace(/[\s\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length });
+    }
+    lines = lines.filter((line) => line.gone === null || now - line.gone <= 2600);
+    return { ask, ended };
+  }
+
+  /** The Thai of a line, all of it. */
+  function heard(id, thai, from, now) {
+    const line = lines.find((one) => one.id === id);
+    if (!line || !thai) return;
+    if (line.thai !== null) {
+      // Better Thai for a line that has Thai: it takes its place while the line is there. Over a line that
+      // went, the eye is on the next one, and a change would only be a flicker.
+      if (line.gone !== null || thai === line.thai) return;
+      line.swap = now;
+    }
+    Object.assign(line, { thai, from, at: line.at ?? now });
+  }
+
+  /**
+   * Where the Thai of a line goes: over all that is to be covered, and once it is there it stays. It grows when
+   * something comes out from under it by more than 6 pixels (the plate reaches 8 past the rows above and below,
+   * and 75 at the sides), and it does not shrink back: Thai that moves while it is read is hard to read. With the
+   * place taken new from every reading, the Thai of 19 of 33 lines of a recording moved, 130 times in all.
+   */
+  function placeOf(line, cover) {
+    const want = boxOf([line.box, ...cover]), has = line.place;
+    const fits = has && want.x >= has.x - 6 && want.y >= has.y - 6 && want.x + want.w <= has.x + has.w + 6 && want.y + want.h <= has.y + has.h + 6;
+    return line.place = fits ? has : boxOf(has ? [has, want] : [want]);
+  }
+
+  function shown(now) {
+    const live = lines.filter((line) => line.gone === null), out = [];
+    // Other words in the place of a line are covered from their first picture, before they are read for certain.
+    const fresh = rows.filter((row) => !row.line && row.last >= now - 100);
+    for (const line of lines) {
+      if (!line.thai) continue;
+      if (line.gone === null) { line.until = now; out.push({ id: line.id, thai: line.thai, box: placeOf(line, fresh.filter((row) => over(row, line.box))), second: line.second }); continue; }
+      if (line.hid || line.gone - line.first < 250 || line.at - line.gone > 1500) continue;      // went from the screen, read by mistake, or too late to matter
+      const next = live.filter((other) => over(other.box, line.box));
+      // Thai that came late stays long enough to read. While the next line waits for its own, it stays over that
+      // one, all of it covered: Thai a line behind reads better than English and Thai in turns. Once it went it
+      // stays away: in the live game it came back over a line that started 0.4 s later, as if it were that line's.
+      line.hid = next.some((other) => other.thai) || !(now - line.at < need(line.thai) || (next.length && now - line.gone < 2500));
+      if (!line.hid) { line.until = now; out.push({ id: line.id, thai: line.thai, box: placeOf(line, [...next.map((other) => other.box), ...fresh]), second: line.second }); }
+    }
+    return out;
+  }
+
+  /** Whether a row was seen that is not a line yet: then the next picture is worth reading at once. */
+  const unsure = () => rows.some((row) => !row.line);
+
+  return { see, heard, shown, unsure };
+}
+
+/** Reads the band of every few pictures of the game's video, and draws the Thai over the lines. `ipc` is Electron's ipcRenderer. */
+function watchSubtitles(ipc) {
+  const tracker = createTracker();
+  const canvas = document.createElement('canvas');
+  canvas.width = BAND.width;
+  canvas.height = BAND.height;
+  const paint = canvas.getContext('2d', { willReadFrequently: true });
+  const grey = new Uint8Array(BAND.width * BAND.height);
+  const layer = document.createElement('div');
+  layer.style.cssText = 'position:fixed;inset:0;z-index:2147483645;pointer-events:none';
+  const drawn = new Map();                                        // id of a line -> what is on the screen for it
+  let on = !!ipc.sendSync('profile:get')?.mouse?.thaiSubs;
+  let video = null, busy = false, last = 0, warm = false, none = false;      // none: this computer has no reader
+  let seen = { looks: 0, reads: 0, found: 0, second: 0, low: 255, high: 0 }, told = 0;      // what the reading did, for the log
+
+  function wipe() {
+    for (const { node } of drawn.values()) node.remove();
+    drawn.clear();
+  }
+  /** Thai where the English is: letters as big as the game's, 36 in a 1080p picture, on a blur that hides the line under it. */
+  function put(id, thai, box, note, second) {
+    const rect = video.getBoundingClientRect();
+    let sx = rect.width / 1920, sy = rect.height / 1080;
+    const fit = getComputedStyle(video).objectFit;
+    if (fit === 'contain' || fit === 'cover') sx = sy = fit === 'cover' ? Math.max(sx, sy) : Math.min(sx, sy);
+    const left = rect.left + (rect.width - 1920 * sx) / 2 + (BAND.x + box.x) * sx;
+    const top = rect.top + (rect.height - 1080 * sy) / 2 + (BAND.y + box.y) * sy;
+    const where = [left + box.w * sx / 2, innerHeight - top - (box.h + 8) * sy, box.w * sx, box.h * sy, sy].map((v) => Math.round(v * 10) / 10).join(' ');
+    let one = drawn.get(id);
+    if (!one) {
+      const node = document.createElement('div'), plate = document.createElement('div'), words = document.createElement('div');
+      node.style.cssText = 'position:absolute;translate:-50% 0;display:flex;align-items:center;justify-content:center;box-sizing:border-box;' +
+        'text-align:center;text-wrap:balance;color:#fff;font-family:"Leelawadee UI","Noto Sans Thai",Thonburi,sans-serif;line-height:1.3;' +
+        'text-shadow:0 0 3px #000,0 1px 2px #000,0 0 8px rgb(0 0 0/.6)';
+      plate.style.cssText = 'position:absolute;inset:0';
+      words.style.cssText = 'position:relative';
+      if (second) node.style.color = '#b0b0b0';           // grey as the game has the second speaker, to tell the two apart
+      node.append(plate, words);
+      layer.append(node);
+      one = { node, plate, words, where: '', thai: '' };
+      drawn.set(id, one);
+    }
+    if (one.thai !== thai) {
+      // Other words for the same line come in softly: a hard change in the middle of reading pulls the eye.
+      if (one.thai) one.words.animate([{ opacity: 0.3 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
+      one.thai = thai;
+      one.words.textContent = thai;
+    }
+    if (one.where === where) return;
+    one.where = where;
+    const { style } = one.node;
+    style.left = `${left + box.w * sx / 2}px`;
+    style.bottom = `${innerHeight - top - (box.h + 8) * sy}px`;
+    style.minWidth = `${(box.w + 150) * sx}px`;
+    style.maxWidth = `${BAND.width * sx}px`;
+    style.minHeight = `${(box.h + 16) * sy}px`;
+    style.padding = `${4 * sy}px ${75 * sx}px`;
+    style.fontSize = `${(note ? 26 : 36) * sy}px`;
+    one.plate.style.backdropFilter = `blur(${16 * sy}px) brightness(.5)`;
+    // The edges fade out: a plate with a hard edge looks like a sticker on the game. The fade ends before the first letter of the line under it.
+    one.plate.style.maskImage = `linear-gradient(90deg,transparent,#000 ${55 * sx}px,#000 calc(100% - ${55 * sx}px),transparent)`;
+  }
+  function draw() {
+    const parent = document.fullscreenElement || document.body;
+    if (parent && layer.parentNode !== parent) parent.appendChild(layer);
+    const now = performance.now(), lines = video ? tracker.shown(now) : [];
+    for (const [id, { node, until }] of drawn) {
+      if (until ? now < until && video : lines.some((line) => line.id === id)) continue;
+      node.remove();
+      drawn.delete(id);
+    }
+    for (const { id, thai, box, second } of lines) put(id, thai, box, false, second);
+  }
+  /** Says once, where the subtitles are, why there will be no Thai. */
+  function tell(text) {
+    if (!video) return;
+    put('note', text, { x: 420, y: 60, w: 600, h: 40 }, true);
+    drawn.get('note').until = performance.now() + 9000;
+  }
+
+  async function look() {
+    const now = performance.now(), of = video;
+    if (busy || now - last < (tracker.unsure() ? 25 : 60) || document.hidden) return;
+    busy = true;
+    last = now;
+    try {
+      const u = of.videoWidth / 1920, v = of.videoHeight / 1080;
+      paint.drawImage(of, BAND.x * u, BAND.y * v, BAND.width * u, BAND.height * v, 0, 0, BAND.width, BAND.height);
+      const { white, second } = soften(paint.getImageData(0, 0, BAND.width, BAND.height).data, grey);
+      // No white letters, no read: most of the game is not talk. The first read starts the reader.
+      const read = !white && warm ? { rows: [] } : await ipc.invoke('subs:read', grey);
+      warm = true;
+      if (read === null) { none = true; tell('ซับไทย: เครื่องนี้ไม่มีตัวอ่านข้อความภาษาอังกฤษ'); return; }
+      if (of !== video || !on) return;
+      // Numbers only, twice a minute: why a line was not read cannot be seen from the lines that were.
+      seen.looks += 1;
+      if (white) seen.reads += 1;
+      if (second) for (const row of read.rows) row.second = row.y + row.h / 2 >= BAND.height / 2;
+      if (read.rows.length) Object.assign(seen, { found: seen.found + 1, second: seen.second + read.rows.some((row) => row.second), low: Math.min(seen.low, white), high: Math.max(seen.high, white) });
+      if (now - told > 30000 && seen.reads) {
+        ipc.send('subs:seen', { ...seen, width: of.videoWidth, height: of.videoHeight });
+        seen = { looks: 0, reads: 0, found: 0, second: 0, low: 255, high: 0 };
+        told = now;
+      }
+      for (const row of read.rows) row.rest = restOf(row, grey);
+      const { ask, ended } = tracker.see(read.rows, now);
+      for (const line of ask) {
+        ipc.invoke('subs:translate', line.text, line.id)
+          .then((answer) => { if (answer?.thai) tracker.heard(line.id, answer.thai, answer.from, performance.now()); })
+          .catch(() => {});
+      }
+      for (const line of ended) ipc.send('subs:shown', line);
+    } catch {
+      last = now + 1000;          // a protected stream can disallow reading
+    } finally {
+      busy = false;
+    }
+  }
+  function frame() {
+    if (!video) return;
+    const of = video;
+    of.requestVideoFrameCallback(() => { if (of === video) frame(); });
+    if (!on) return;
+    if (!none) look();
+    draw();
+  }
+  setInterval(() => {
+    const next = [...document.querySelectorAll('video')].find((v) => v.videoWidth && !v.paused) ?? null;
+    if (next !== video) { video = next; frame(); }
+    if (!video || !on) wipe(); else draw();
+  }, 500);
+  ipc.on('profile:changed', (_e, profile) => { on = !!profile?.mouse?.thaiSubs; if (!on) wipe(); });
+  ipc.on('subs:draft', (_e, id, thai) => tracker.heard(id, typeof thai === 'string' ? thai : '', 'google', performance.now()));
+}
+
+if (typeof process !== 'undefined' && process.type === 'renderer') {
+  if (window.top === window) watchSubtitles(require('electron').ipcRenderer);
+} else module.exports = { BAND, soften, restOf, createTracker };

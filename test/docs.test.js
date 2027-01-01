@@ -10,13 +10,13 @@ const read = (file) => readFileSync(path.join(root, file), 'utf8');
 
 test('the docs speak of files, functions and commands that exist', () => {
   const { scripts } = JSON.parse(read('package.json'));
-  const code = ['src', 'src/settings', 'scripts', 'test'].flatMap((dir) => readdirSync(path.join(root, dir)).filter((name) => name.endsWith('.js')).map((name) => read(`${dir}/${name}`))).join('\n');
+  const code = ['src', 'src/settings', 'scripts', 'test', 'server'].flatMap((dir) => readdirSync(path.join(root, dir)).filter((name) => /\.m?js$/.test(name)).map((name) => read(`${dir}/${name}`))).join('\n');
   for (const doc of ['README.md', 'AGENTS.md', ...readdirSync(path.join(root, 'docs')).map((name) => `docs/${name}`)]) {
     const text = read(doc);
     const all = (pattern) => Array.from(text.matchAll(pattern), ([, found]) => found);
     assert.deepEqual([
       ...all(/\]\((?!https?:|#)([^)#]+)/g).filter((to) => !existsSync(path.join(root, path.dirname(doc), to))),
-      ...all(/`((?:src|test|scripts|docs|build)\/[\w./-]*)`/g).filter((file) => !existsSync(path.join(root, file))),
+      ...all(/`((?:src|test|scripts|docs|build|server)\/[\w./-]*)`/g).filter((file) => !existsSync(path.join(root, file))),
       ...all(/`(\w+)\(\)`/g).filter((name) => !code.includes(`${name}(`)),
       ...all(/npm run ([\w:]+)/g).filter((name) => !scripts[name]),
     ], [], `${doc} speaks of what is gone`);

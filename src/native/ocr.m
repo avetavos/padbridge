@@ -9,6 +9,7 @@
     napi_async_work work;
     napi_deferred deferred;
     size_t width, height;
+    bool fast;
     NSData *pixels;
     NSArray<NSDictionary *> *lines;
 }
@@ -30,7 +31,8 @@ static void scan(napi_env env, void *context) {
         @try {
             VNRecognizeTextRequest *request = [VNRecognizeTextRequest new];
             request.preferBackgroundProcessing = YES;  // Give stream rendering priority.
-            request.recognitionLevel = VNRequestTextRecognitionLevelAccurate;
+            // Subtitles are read many times a second: the fast reader has to do. The HUD is read now and then, with care.
+            request.recognitionLevel = job->fast ? VNRequestTextRecognitionLevelFast : VNRequestTextRecognitionLevelAccurate;
             request.recognitionLanguages = @[@"en-US"];
             request.usesLanguageCorrection = NO;
             VNImageRequestHandler *handler = [[VNImageRequestHandler alloc] initWithCGImage:image options:@{}];
@@ -45,6 +47,7 @@ static void scan(napi_env env, void *context) {
                     @"text": line.string, @"confidence": @(line.confidence),
                     @"x": @(fmin(1, fmax(0, CGRectGetMidX(box)))),
                     @"y": @(fmin(1, fmax(0, 1 - CGRectGetMidY(box)))),
+                    @"w": @(CGRectGetWidth(box)), @"h": @(CGRectGetHeight(box)),
                 }];
             }
             job->lines = lines;
@@ -75,7 +78,7 @@ static void complete(napi_env env, napi_status status, void *context) {
             napi_create_object(env, &item);
             napi_create_string_utf8(env, [line[@"text"] UTF8String], NAPI_AUTO_LENGTH, &text);
             napi_set_named_property(env, item, "text", text);
-            for (NSString *key in @[@"confidence", @"x", @"y"]) {
+            for (NSString *key in @[@"confidence", @"x", @"y", @"w", @"h"]) {
                 napi_create_double(env, [line[key] doubleValue], &value);
                 napi_set_named_property(env, item, key.UTF8String, value);
             }
@@ -86,12 +89,13 @@ static void complete(napi_env env, napi_status status, void *context) {
 }
 
 static napi_value recognize(napi_env env, napi_callback_info info) {
-    size_t count = 3, length;
-    napi_value args[3], promise, name;
+    size_t count = 4, length;
+    napi_value args[4], promise, name;
+    bool fast = false;
     napi_typedarray_type type;
     double width, height;
     void *pixels;
-    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 3 ||
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count < 3 ||
         napi_get_typedarray_info(env, args[0], &type, &length, &pixels, NULL, NULL) != napi_ok ||
         type != napi_uint8_array ||
         napi_get_value_double(env, args[1], &width) != napi_ok ||
@@ -99,6 +103,7 @@ static napi_value recognize(napi_env env, napi_callback_info info) {
         napi_throw_type_error(env, NULL, "Expected an RGBA Buffer, width and height");
         return NULL;
     }
+    if (count > 3) napi_get_value_bool(env, args[3], &fast);      // anything but true or false leaves it at false
     if (!(width >= 1 && width <= 4096 && height >= 1 && height <= 4096) ||
         width != floor(width) || height != floor(height) || width * height > 1024 * 768 ||
         !pixels || length != width * height * 4) {
@@ -109,6 +114,7 @@ static napi_value recognize(napi_env env, napi_callback_info info) {
     PadBridgeOCRJob *job = [PadBridgeOCRJob new];
     job->width = (size_t)width;
     job->height = (size_t)height;
+    job->fast = fast;
     job->pixels = [[NSData alloc] initWithBytes:pixels length:length];
     void *context = (__bridge_retained void *)job;
     if (napi_create_promise(env, &job->deferred, &promise) != napi_ok ||
