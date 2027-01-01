@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS, profileOf, endProgram, measuredPing } = require('../src/ps');
+const { toChiaki, mediamtxConfig, places, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, PORTS, profileOf, endProgram, measuredPing, createBridge } = require('../src/ps');
 const { sanitize, changes, PS_MODELS } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -104,33 +104,6 @@ test('the consoles on the network are found without an address', async (t) => {
   assert.ok(Date.now() - from < 1500, 'no more waiting once the wanted one has answered');
   await new Promise((done) => { fake.close(done); });
   assert.deepEqual(await findConsoles({ to, ms: 150 }), [], 'nobody there');
-});
-
-test('the key that wakes a console is read from what chiaki-ng keeps, for that console only', () => {
-  // The settings of chiaki-ng as macOS exports them: the key is text of hex digits, filled up with zeros.
-  const data = (hex) => Buffer.from(hex.padEnd(16, '\0'), 'latin1').toString('base64');
-  const settings = `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0">\n<dict>
-	<key>registered_hosts.1.rp_regist_key</key>\n\t<data>\n\t${data('1a2b3c4d')}\n\t</data>
-	<key>registered_hosts.1.server_nickname</key>\n\t<string>Tom &amp; Ann's PS5</string>
-	<key>registered_hosts.2.rp_regist_key</key>\n\t<data>${data('00ff00ff')}</data>
-	<key>registered_hosts.2.server_nickname</key>\n\t<string>PS5-123</string>
-	<key>registered_hosts.3.rp_regist_key</key>\n\t<data>${data('not hex')}</data>
-	<key>registered_hosts.3.server_nickname</key>\n\t<string>PS5-456</string>\n</dict>\n</plist>\n`;
-  assert.equal(wakeCredential(settings, "Tom & Ann's PS5"), String(0x1a2b3c4d));
-  assert.equal(wakeCredential(settings, 'PS5-123'), String(0x00ff00ff));
-  assert.equal(wakeCredential(settings, 'PS5-456'), '', 'a key that is not one');
-  assert.equal(wakeCredential(settings, 'PS5-789'), '', 'not registered');
-  assert.equal(wakeCredential('', 'PS5-123'), '');
-  assert.equal(wakeCredential(undefined, 'PS5-123'), '');
-});
-
-test('a console that is asleep is told to wake up, with the key of its registration', async (t) => {
-  const fake = dgram.createSocket('udp4');
-  t.after(() => fake.close());
-  await new Promise((done) => { fake.bind(0, '127.0.0.1', done); });
-  const heard = new Promise((done) => { fake.once('message', (text) => done(String(text))); });
-  wake({ host: '127.0.0.1', type: 'PS5' }, '439041101', fake.address().port);
-  assert.equal(await heard, 'WAKEUP * HTTP/1.1\nclient-type:vr\nauth-type:R\nmodel:w\napp-type:r\nuser-credential:439041101\ndevice-discovery-protocol-version:00030010\n');
 });
 
 const read = (file) => fs.readFileSync(path.join(__dirname, '..', file), 'utf8');
@@ -250,7 +223,7 @@ test('a program of the bridge is gone when the bridge stops, also one that takes
   // The next try starts when the programs of the last one are gone, and with them their hold on the ports.
   assert.match(bridge, /if \(fresh\) stop\(\);\s*const mine = stops;\s*await ending;\s*if \(mine !== stops\) return '';/);
   // The list is asked for when the player is choosing: a try that is still on ends there, and is not mistaken for the next one.
-  assert.match(bridge, /async consoles\(\) \{\s*if \(!findBridge\(\)\) return \{ problem: MISSING\(\) \};\s*stop\(\);/);
+  assert.match(bridge, /async consoles\(\) \{\s*if \(!findBridge\(\)\) return \{ problem: MISSING \};\s*stop\(\);/);
   // What a program says after it was told to end is not what the try came to.
   assert.match(bridge, /if \(AWAY\[error\] && child === client\)/);
 });
@@ -261,11 +234,11 @@ test('a console that wants the login passcode of its user gets it from the playe
   assert.match(cpp, /&QmlBackend::sessionPinDialogRequested, &app, \[\] \{ answer\(\{\{"pin", given \? "wrong" : "wanted"\}\}\); \}/);
   assert.match(cpp, /given = true;\s*backend->enterPin\(/);
   // The end of stdin is the word to stop: the console is told, and the program ends whatever comes of that.
-  assert.match(cpp, /backend->psnCancel\(false\);\s*else\s*backend->stopSession\(false\);\s*\/\/[^\n]*\n\s*std::thread\(\[\] \{ sleep\(\d\); _exit\(0\); \}\)\.detach\(\);/);
+  assert.match(cpp, /backend->psnCancel\(false\);\s*else\s*backend->stopSession\(false\);\s*\}\);\s*\/\/[^\n]*\n\s*std::this_thread::sleep_for\(std::chrono::seconds\(\d\)\);\s*std::_Exit\(0\);/);
   // Both ways to a console are watched: the one through PSN in our file, the one at home by a line in chiaki-ng's main.cpp.
   assert.match(cpp, /\nvoid PadBridgeWatch\(QCoreApplication &app, QmlMainWindow &window\)\n\{/);
   assert.match(cpp, /QmlMainWindow window\(info\);[^\n]*\n\tPadBridgeWatch\(app, window\);/);
-  assert.match(read('scripts/ps-bridge.sh'), /PadBridgeWatch\(app, main_window\)/);
+  assert.match(read('scripts/chiaki/sources.sh'), /PadBridgeWatch\(app, main_window\)/);
   // The bridge hands the question to the page, and only four digits back to chiaki-ng. They are a secret: never logged, never kept.
   assert.match(bridge, /if \(pin\) say\(pin === 'wrong' \? '[^']+' : '[^']+', 'pin'\);/);
   assert.match(bridge, /pin\(digits\) \{\s*if \(!\/\^\\d\{4\}\$\/\.test\(digits\) \|\| !client\?\.stdin\.writable\) return;\s*client\.stdin\.write\(`\$\{digits\}\\n`\);/);
@@ -286,31 +259,23 @@ test('a console that wants the login passcode of its user gets it from the playe
 
 test('the picture of a PlayStation takes the whole screen when it comes, and the window is as before when the stream is over', () => {
   const main = read('src/main.js');
-  // Worked through as the main process does it, with a window that only remembers what it was told.
-  const [, body] = /\n(let psScreen = '';[\s\S]*?\n)ipcMain\.handle\('ps:consoles'/.exec(main);
-  const play = (full) => {
-    const told = [];
-    const playWindow = { full, isFullScreen() { return this.full; }, setFullScreen(on) { told.push(on); this.full = on; } };
-    return { playWindow, told, ...new Function('playWindow', `${body}; return { fillScreen, leaveScreen, wait() { psScreen = 'wait'; } };`)(playWindow) };
-  };
-  // A try, its picture, and its end.
-  let one = play(false);
-  one.fillScreen();
-  assert.deepEqual(one.told, [], 'no try is on: a picture that is asked for again later changes nothing');
-  one.wait(); one.fillScreen(); one.fillScreen();
-  assert.deepEqual(one.told, [true], 'once for a try: the picture asked for again after F11 leaves the window alone');
-  one.leaveScreen(); one.leaveScreen();
-  assert.deepEqual(one.told, [true, false]);
-  // The player left the whole screen with F11 meanwhile: nothing to give back.
-  one = play(false);
-  one.wait(); one.fillScreen(); one.playWindow.full = false; one.leaveScreen();
-  assert.deepEqual(one.told, [true]);
-  // The window was on the whole screen before: it stays there.
-  one = play(true);
-  one.wait(); one.fillScreen(); one.leaveScreen();
-  assert.deepEqual(one.told, [true]);
+  // Worked through as the main process does it, with a page that only remembers what it was told.
+  const [, body] = /\n(let psScreen = false;[\s\S]*?\n)ipcMain\.handle\('ps:consoles'/.exec(main);
+  const told = [];
+  const playWindow = { webContents: { async executeJavaScript(code, gesture) { told.push([code, gesture]); } } };
+  const { fillScreen, leaveScreen, wait } = new Function('playWindow', `${body}; return { fillScreen, leaveScreen, wait() { psScreen = true; } };`)(playWindow);
+  const fill = ['document.documentElement.requestFullscreen()', true], leave = ['document.fullscreenElement && document.exitFullscreen()', true];
+  fillScreen();
+  assert.deepEqual(told, [], 'no try is on: a picture that is asked for again later changes nothing');
+  wait(); fillScreen(); fillScreen();
+  // The page fills the screen, not the window: only then does the browser leave Escape to keepEscape(), as on the Xbox
+  // page. And it knows by itself how the window was before, so that one already on the whole screen stays there.
+  assert.deepEqual(told, [fill], 'once for a try: the picture asked for again after F11 leaves the window alone');
+  leaveScreen();
+  assert.deepEqual(told, [fill, leave]);
+  assert.doesNotMatch(body, /setFullScreen/);
   // Where it happens: a try starts, MediaMTX has a picture to give, the stream ends, the player chooses again.
-  assert.match(main, /psScreen = 'wait';\s*return bridge\.start\(/);
+  assert.match(main, /psScreen = true;\s*return bridge\.start\(/);
   assert.match(main, /if \(answer && playWindow\) \{ .*fillScreen\(\); \}/);
   assert.match(main, /if \(over === true\) leaveScreen\(\);/);
   assert.match(main, /if \(!fromPS\(e\)\) return null;\s*leaveScreen\(\);/);
@@ -348,7 +313,7 @@ test('a try that failed leaves the light where it was, and offers the same conso
   // A try that failed must take its session on PSN away before the program ends: while it is there, PSN makes no new
   // one, and the same console again fails at once. chiaki-ng deletes it when it deletes its own session, so that comes first.
   const cpp = read('scripts/chiaki/padbridge.cpp');
-  assert.match(cpp, /void leave\(int code\)\n\{\n\tQCoreApplication::sendPostedEvents\(nullptr, QEvent::DeferredDelete\);\n\t_exit\(code\);\n\}/);
+  assert.match(cpp, /void leave\(int code\)\n\{\n\tQCoreApplication::sendPostedEvents\(nullptr, QEvent::DeferredDelete\);\n\tstd::_Exit\(code\);\n\}/);
   assert.match(cpp, /answer\(\{\{"error", error\}\}\);[^}]*\{ leave\(1\); \}, Qt::QueuedConnection\);/);
   // A stream that is over ends the same way, with no window of chiaki-ng taken apart.
   assert.match(cpp, /&QmlBackend::sessionChanged, &app, \[\]\(StreamSession \*session\) \{ if\(!session\) leave\(0\); \}\);/);
@@ -385,12 +350,22 @@ test('chiaki-ng is asked only for commands that our file in it has, and the buil
   assert.deepEqual(streamArgs(one, '192.168.1.20'), ['--exit-app-on-stream-exit', 'stream', 'PS5-123', '192.168.1.20']);
   assert.deepEqual(streamArgs(one, ''), ['padbridge', 'stream', duid]);
   const asked = [...new Set([...[...read('src/ps.js').matchAll(/ask\(\['(\w+)'/g)].map(([, command]) => command), streamArgs(one, '')[1]])].sort();
-  assert.deepEqual(asked, ['consoles', 'register', 'signin', 'signout', 'stream']);
+  assert.deepEqual(asked, ['consoles', 'register', 'signin', 'signout', 'stream', 'wake']);
   for (const command of asked) assert.ok(read('scripts/chiaki/padbridge.cpp').includes(`command == "${command}"`), command);
-  assert.match(read('scripts/ps-bridge.sh'), /chiaki\/padbridge\.cpp" "\$CHIAKI\/gui\/src\/padbridge\.cpp"/);
+  // The key that wakes a console is a secret of the player: chiaki-ng uses it, and it never comes here.
+  assert.doesNotMatch(read('src/ps.js'), /regist_key|user-credential|'defaults'/);
+  assert.match(read('scripts/chiaki/sources.sh'), /padbridge\.cpp" "\$CHIAKI\/gui\/src\/padbridge\.cpp"/);
   // The window of chiaki-ng stays away while the play window shows the game.
   assert.match(read('src/ps.js'), /PADBRIDGE_NO_WINDOW/);
-  assert.match(read('scripts/ps-bridge.sh'), /PADBRIDGE_NO_WINDOW/);
+  assert.match(read('scripts/chiaki/sources.sh'), /PADBRIDGE_NO_WINDOW/);
+});
+
+test('the bridge is the same on a Mac and on Windows', () => {
+  const windows = read('.github/workflows/ps-bridge-windows.yml'), mac = read('scripts/ps-bridge.sh');
+  for (const recipe of [windows, mac]) assert.match(recipe, /chiaki\/sources\.sh/);
+  assert.equal(/MEDIAMTX: (v[\d.]+)/.exec(windows)[1], /MEDIAMTX="(v[\d.]+)"/.exec(mac)[1]);
+  // Nobody is told any more that it is for a Mac only.
+  for (const file of ['src/ps.js', 'src/settings/settings.js']) assert.doesNotMatch(read(file), /Mac เท่านั้น/, file);
 });
 
 test('the sign-in window makes no passkey request that nothing can answer, and says what works instead', () => {
@@ -416,6 +391,60 @@ test('the bridge is found where the build script leaves it, and not when a part 
     fs.writeFileSync(mediamtx, '');
     assert.deepEqual(findBridge(dir), { chiaki, mediamtx });
   } finally { fs.rmSync(dir, { recursive: true }); }
+});
+
+test('on Windows the bridge is one folder with both programs in it', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'padbridge-ps-'));
+  t.after(() => fs.rmSync(dir, { recursive: true }));
+  const chiaki = path.join(dir, 'chiaki.exe'), mediamtx = path.join(dir, 'mediamtx.exe');
+  fs.writeFileSync(chiaki, '');
+  assert.equal(findBridge(dir), null, 'without MediaMTX');
+  fs.writeFileSync(mediamtx, '');
+  assert.deepEqual(findBridge(dir), { chiaki, mediamtx });
+});
+
+test('the bridge and the logs of chiaki-ng are where each system keeps such things', () => {
+  assert.deepEqual(places({}, 'home'), { bridge: path.join('home', 'Library/PadBridge/ps-bridge'), logs: path.join('home', 'Library/Application Support/Chiaki/Chiaki/log') });
+  assert.deepEqual(places({ LOCALAPPDATA: 'local', APPDATA: 'roaming' }, 'home'), { bridge: path.join('local', 'PadBridge/ps-bridge'), logs: path.join('roaming', 'Chiaki/Chiaki/log') });
+  assert.equal(places({ LOCALAPPDATA: 'local', PADBRIDGE_PS_BRIDGE: 'mine' }, 'home').bridge, 'mine');
+});
+
+test('the app starts the programs of the bridge, hands the passcode on and ends them, whatever the system', async (t) => {
+  // Node itself under the names of the two programs, with this to do before anything else.
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'padbridge-ps-')), told = path.join(dir, 'told.json'), duid = 'ab'.repeat(32);
+  fs.writeFileSync(path.join(dir, 'fake.js'), `
+    const fs = require('node:fs'), path = require('node:path');
+    const say = (answer) => fs.writeSync(1, 'PADBRIDGE ' + JSON.stringify(answer) + '\\n');
+    const [, , command, ...rest] = process.argv, { PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, CHIAKI_STREAM_OUT_URL } = process.env;
+    if (/mediamtx/.test(process.argv0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);   // until it is killed
+    if (command === 'consoles') say({ signin: 'https://sony/?', back: 'https://back/', consoles: [{ name: 'PS5-123', duid: '${duid}', remote: true, registered: true }] });
+    if (command === 'stream') {
+      say({ pin: 'wanted' });
+      const heard = fs.readFileSync(0, 'utf8');                 // until the app ends it
+      fs.writeFileSync(${JSON.stringify(told)}, JSON.stringify({ rest, heard, PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, out: CHIAKI_STREAM_OUT_URL }));
+    }
+    process.exit(0);`);
+  // A link needs rights on Windows that a player's account does not have.
+  for (const name of ['chiaki.exe', 'mediamtx.exe']) (process.platform === 'win32' ? fs.copyFileSync : fs.symlinkSync)(process.execPath, path.join(dir, name));
+  const before = { NODE_OPTIONS: process.env.NODE_OPTIONS, PADBRIDGE_PS_BRIDGE: process.env.PADBRIDGE_PS_BRIDGE };
+  Object.assign(process.env, { NODE_OPTIONS: `--require="${path.join(dir, 'fake.js').replaceAll('\\', '/')}"`, PADBRIDGE_PS_BRIDGE: dir });
+  const said = [];
+  const bridge = createBridge(path.join(dir, 'data'), () => {}, (text, kind) => said.push(kind));
+  t.after(async () => {
+    await bridge.stop();
+    for (const [key, value] of Object.entries(before)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
+    fs.rmSync(dir, { recursive: true, maxRetries: 5 });
+  });
+  const { consoles } = await bridge.consoles();
+  assert.deepEqual(consoles.map(({ name, tone }) => [name, tone]), [['PS5-123', 'away']]);
+  assert.equal(await bridge.start('PS5-123'), '');
+  for (let wait = 0; !said.includes('pin') && wait < 100; wait++) await new Promise((done) => { setTimeout(done, 50); });
+  assert.deepEqual(said, ['pin'], 'the page is asked for the passcode');
+  bridge.pin('0123');
+  await bridge.stop();
+  const { out, ...rest } = JSON.parse(fs.readFileSync(told, 'utf8'));
+  assert.deepEqual(rest, { rest: [duid], heard: '0123\n', PADBRIDGE_NO_WINDOW: '1', SDL_AUDIODRIVER: 'dummy' });
+  assert.match(out, /^rtsp:\/\/padbridge:[0-9a-f]{48}@127\.0\.0\.1:8554\/console$/);
 });
 
 test('the way to the console is read from the log of the try that runs, where chiaki-ng wrote what it measured', (t) => {

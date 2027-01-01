@@ -1,0 +1,102 @@
+name: PlayStation bridge for Windows
+
+# What scripts/ps-bridge.sh builds on a Mac, for Windows: chiaki-ng with the two patches of playgta and our commands
+# (scripts/chiaki/), and MediaMTX. After chiaki-ng's own recipe for MSYS2, but in UCRT64: MINGW64 has no Qt any more.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+env:
+  MEDIAMTX: v1.23.0
+  # chiaki-ng needs OpenSSL 3, and MSYS2 has moved on to 4.
+  OPENSSL3: mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst
+  OPENSSL3_SHA256: 773e021ebad83f14b5c103db467411e8ff064663e1c7e7f730e2be72f4117064
+  FFMPEG: ffmpeg-n9.0-latest-win64-gpl-shared-9.0
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Leave line endings alone
+        shell: bash
+        run: git config --global core.autocrlf false && git config --global core.eol lf
+      - uses: actions/checkout@v7
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ucrt64
+          update: true
+          install: git perl unzip
+          pacboy: >-
+            cc:p cmake:p ninja:p nasm:p pkgconf:p python:p protobuf:p python-protobuf:p python-setuptools:p
+            qt6-base:p qt6-declarative:p qt6-svg:p libplacebo:p shaderc:p spirv-cross:p vulkan-headers:p vulkan-loader:p
+            sdl2-compat:p opus:p speexdsp:p json-c:p miniupnpc:p libevent:p
+
+      - name: Sources
+        run: |
+          scripts/chiaki/sources.sh playgta
+          cd playgta/vendor/chiaki-ng
+          git submodule update -q --init --depth 1 third-party/nanopb third-party/jerasure third-party/gf-complete third-party/curl
+          git apply ../../chiaki/net-input.patch
+          git apply ../../chiaki/stream-out.patch
+
+      - name: OpenSSL 3 and FFmpeg
+        run: |
+          curl -fsSLO "https://repo.msys2.org/mingw/ucrt64/$OPENSSL3"
+          echo "$OPENSSL3_SHA256 *$OPENSSL3" | sha256sum -c
+          mkdir openssl3 && tar -xf "$OPENSSL3" -C openssl3
+          curl -fsSLO "https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/$FFMPEG.zip"
+          unzip -q "$FFMPEG.zip"
+          for part in bin include lib; do cp -a "$FFMPEG/$part/." "/ucrt64/$part"; done
+
+      - name: chiaki-ng
+        run: |
+          SSL="$(cygpath -am openssl3/ucrt64)"
+          cmake -S playgta/vendor/chiaki-ng -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCHIAKI_ENABLE_CLI=OFF -DCHIAKI_ENABLE_TESTS=OFF -DCHIAKI_ENABLE_STEAMDECK_NATIVE=OFF -DCHIAKI_ENABLE_STEAM_SHORTCUT=OFF \
+            -DOPENSSL_ROOT_DIR="$SSL" -DOPENSSL_INCLUDE_DIR="$SSL/include" \
+            -DOPENSSL_CRYPTO_LIBRARY="$SSL/lib/libcrypto.dll.a" -DOPENSSL_SSL_LIBRARY="$SSL/lib/libssl.dll.a" \
+            -DCMAKE_PROJECT_INCLUDE="$(cygpath -am playgta/chiaki/prefer-openssl3.cmake)"
+          cmake --build build --target chiaki
+
+      - name: Everything chiaki-ng needs beside it
+        run: |
+          playgta/vendor/chiaki-ng/scripts/deploy-windows-msys2.sh ps-bridge build/gui/chiaki.exe "$PWD/openssl3/ucrt64/bin" /ucrt64 playgta/vendor/chiaki-ng/gui/src/qml
+          # Our commands run without a screen (QT_QPA_PLATFORM in src/ps.js).
+          cp /ucrt64/share/qt6/plugins/platforms/qoffscreen.dll ps-bridge/platforms/
+          cp scripts/chiaki/NOTICE ps-bridge/
+          cp playgta/chiaki/LICENSE ps-bridge/LICENSE.chiaki-ng
+
+      - name: MediaMTX
+        shell: bash
+        run: |
+          # As playgta builds it: a keyframe of a PlayStation has about 80 slices, and MediaMTX drops a frame with more than 50.
+          git clone -q --depth 1 --branch "$MEDIAMTX" https://github.com/bluenviron/mediamtx.git
+          cd mediamtx
+          export GOFLAGS=-mod=mod CGO_ENABLED=0
+          go mod download github.com/bluenviron/mediacommon/v2
+          cp -R "$(cygpath -u "$(go list -m -f '{{.Dir}}' github.com/bluenviron/mediacommon/v2)")" ../mediacommon
+          chmod -R u+w ../mediacommon
+          sed -i -E 's/MaxNALUsPerAccessUnit = [0-9]+/MaxNALUsPerAccessUnit = 256/' ../mediacommon/pkg/codecs/h264/h264.go
+          grep -q 'MaxNALUsPerAccessUnit = 256' ../mediacommon/pkg/codecs/h264/h264.go
+          go mod edit -replace github.com/bluenviron/mediacommon/v2=../mediacommon
+          go generate ./...
+          go build -o ../ps-bridge/mediamtx.exe .
+          cp LICENSE ../ps-bridge/LICENSE.mediamtx
+
+      # The program of playgta that gives the picture patch a picture without a console, for trying all this.
+      - name: What the picture is tried with
+        run: |
+          cmake -S playgta/chiaki/test/stream-out -B try -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DCHIAKI_SRC="$(cygpath -am playgta/vendor/chiaki-ng)" -DCHIAKI_BUILD="$(cygpath -am build)"
+          cmake --build try
+          mkdir tools && cp try/streamout_test.exe "$FFMPEG/bin/ffmpeg.exe" "$FFMPEG"/bin/*.dll tools/
+
+      - uses: actions/upload-artifact@v7
+        with: { name: ps-bridge, path: ps-bridge, if-no-files-found: error, retention-days: 30 }
+      - uses: actions/upload-artifact@v7
+        with: { name: tools, path: tools, if-no-files-found: error, retention-days: 30 }

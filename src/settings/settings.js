@@ -93,9 +93,7 @@ function renderPlatform() {
   const ps = config.platform === 'ps';
   $('#platform').value = config.platform;
   $('#ps').hidden = !ps;
-  $('#psState').textContent = meta.psBridge ? '' : meta.platform === 'darwin'
-    ? 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ รัน scripts/ps-bridge.sh จากโค้ดของ PadBridge ก่อน ดูวิธีใน README'
-    : 'ตอนนี้เล่น PlayStation ได้บน Mac เท่านั้น';
+  $('#psState').textContent = meta.psBridge ? '' : 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README';
 }
 
 function render() {

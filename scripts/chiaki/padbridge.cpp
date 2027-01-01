@@ -8,12 +8,14 @@
 //   chiaki padbridge signin            takes the address Sony sent the browser back to, on stdin
 //   chiaki padbridge signout           forgets who is signed in on this computer
 //   chiaki padbridge register <duid>   registers that console with this computer, through PSN
+//   chiaki padbridge wake <name> <address>   tells that console of this network, registered and in rest mode, to wake up
 //   chiaki padbridge stream <duid>     plays on that console through PSN, wherever it is, until the stream ends
 //
 // The answer is one line on stdout: PADBRIDGE and JSON. No answer carries a token or a key.
 // stream answers only when it cannot play, or when the console wants the login passcode of its user first.
 // A stream, this one and chiaki-ng's own for a console at home, is spoken to by stdin: see PadBridgeWatch().
 
+#include "discoverymanager.h"
 #include "jsonrequester.h"
 #include "psnaccountid.h"
 #include "psntoken.h"
@@ -31,21 +33,20 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
-#include <QSocketNotifier>
+#include <QSettings>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QtConcurrent>
 
-#include <cerrno>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <iostream>
 #include <string>
 #include <thread>
-#include <unistd.h>
 
 void PadBridgeWatch(QCoreApplication &app, QmlMainWindow &window);
-#include <unistd.h>
 
 namespace {
 
@@ -99,8 +100,20 @@ QString token(Settings *settings, bool &signedOut)
 	return ok ? settings->GetPsnAuthToken() : QString();
 }
 
+// The play window shows H.264 only, and chiaki-ng asks a PS5 for HEVC until its settings say otherwise. Over the
+// internet it asks for 720p, which is soft on a full screen: 1080p, unless its settings hold a choice.
+void setPicture(Settings *settings)
+{
+	settings->SetCodecLocalPS5(CHIAKI_CODEC_H264);
+	settings->SetCodecRemotePS5(CHIAKI_CODEC_H264);
+	if(!QSettings().contains("settings/resolution_remote_ps5"))
+		settings->SetResolutionRemotePS5(CHIAKI_VIDEO_RESOLUTION_PRESET_1080p);
+	settings->Sync();
+}
+
 int consoles(Settings *settings)
 {
+	setPicture(settings);   // the list comes before every stream
 	bool signedOut = false;
 	QString psn = token(settings, signedOut);
 	if(psn.isEmpty())
@@ -221,9 +234,24 @@ int enroll(QCoreApplication &app, Settings *settings, const QString &duid)
 	if(name.isEmpty())
 	{
 		answer(failed("register"));
-		_exit(1);   // The way to the console may still be sought: there is nothing to tidy up that is worth waiting for.
+		std::_Exit(1);   // The way to the console may still be sought: there is nothing to tidy up that is worth waiting for.
 	}
 	return answer({{"name", name}});
+}
+
+// The key that wakes a console is in the settings of chiaki-ng since it was registered, and stays there.
+int wake(Settings *settings, const QString &name, const QString &address)
+{
+	const RegisteredHost console = settings->GetNicknameRegisteredHost(name);
+	try
+	{
+		DiscoveryManager().SendWakeup(address, console.GetRPRegistKey(), chiaki_target_is_ps5(console.GetTarget()));
+	}
+	catch(const std::exception &)   // not registered here, or no network
+	{
+		return answer({{"error", "wake"}});
+	}
+	return answer({{"ok", true}});
 }
 
 // The end of a stream, once chiaki-ng has let its session go. Deleting that comes first: it tells the console, and takes
@@ -233,7 +261,7 @@ int enroll(QCoreApplication &app, Settings *settings, const QString &duid)
 [[noreturn]] void leave(int code)
 {
 	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-	_exit(code);
+	std::_Exit(code);
 }
 
 // A console that is not on this network. chiaki-ng finds the way to it through PSN, wakes it and
@@ -275,29 +303,26 @@ void PadBridgeWatch(QCoreApplication &app, QmlMainWindow &window)
 	QObject::connect(backend, &QmlBackend::sessionPinDialogRequested, &app, [] { answer({{"pin", given ? "wrong" : "wanted"}}); });
 	// No session any more: the stream is over, or could not start, which chiaki-ng would tell in its window and stay.
 	QObject::connect(backend, &QmlBackend::sessionChanged, &app, [](StreamSession *session) { if(!session) leave(0); });
-	QSocketNotifier *said = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, &app);
-	QObject::connect(said, &QSocketNotifier::activated, &app, [backend, said] {
-		char text[64];
-		ssize_t length = read(STDIN_FILENO, text, sizeof text);
-		if(length < 0 && errno == EINTR)
-			return;
-		if(length > 0)
-		{
-			given = true;
-			backend->enterPin(QString::fromLatin1(text, length).trimmed());
-			return;
-		}
-		said->setEnabled(false);
+	// On a thread of its own: Windows has no other way to wait for a pipe.
+	std::thread([&app, backend] {
+		for(std::string line; std::getline(std::cin, line);)
+			QMetaObject::invokeMethod(&app, [backend, line] {
+				given = true;
+				backend->enterPin(QString::fromStdString(line).trimmed());
+			});
 		// chiaki-ng takes no SIGTERM once SDL is up. While the way through PSN is still being made there is no stream
 		// to stop: the try is called off as the button of its window does, and ends as one that failed.
-		QmlBackend::PsnConnectState state = backend->connectState();
-		if(state == QmlBackend::PsnConnectState::InitiatingConnection || state == QmlBackend::PsnConnectState::RegisteringConsole)
-			backend->psnCancel(false);
-		else
-			backend->stopSession(false);
-		// Whatever comes of that. On a thread of its own: letting the session go has once held this one for 20 s.
-		std::thread([] { sleep(5); _exit(0); }).detach();
-	});
+		QMetaObject::invokeMethod(&app, [backend] {
+			QmlBackend::PsnConnectState state = backend->connectState();
+			if(state == QmlBackend::PsnConnectState::InitiatingConnection || state == QmlBackend::PsnConnectState::RegisteringConsole)
+				backend->psnCancel(false);
+			else
+				backend->stopSession(false);
+		});
+		// Whatever comes of that: letting the session go has once held the other thread for 20 s.
+		std::this_thread::sleep_for(std::chrono::seconds(5));
+		std::_Exit(0);
+	}).detach();
 }
 
 int PadBridgeCommand(QCoreApplication &app, const QStringList &args, Settings *settings)
@@ -311,6 +336,8 @@ int PadBridgeCommand(QCoreApplication &app, const QStringList &args, Settings *s
 		return signin(settings);
 	if(command == "register" && args.size() == 3)
 		return enroll(app, settings, args[2]);
+	if(command == "wake" && args.size() == 4)
+		return wake(settings, args[2], args[3]);
 	if(command == "stream" && args.size() == 3)
 		return play(app, settings, args[2]);
 	return answer({{"error", "command"}});

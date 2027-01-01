@@ -1,6 +1,7 @@
 'use strict';
 // Reaching a PlayStation. chiaki-ng, the open Remote Play client, does the talking; MediaMTX hands its
-// picture to the play window as WebRTC. Both are separate programs built by scripts/ps-bridge.sh.
+// picture to the play window as WebRTC. Both are separate programs, built by scripts/ps-bridge.sh on a Mac
+// and by .github/workflows/ps-bridge-windows.yml for Windows.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -60,10 +61,19 @@ paths:
   console: {}
 `;
 
-const bridgeDir = () => process.env.PADBRIDGE_PS_BRIDGE || path.join(os.homedir(), 'Library/PadBridge/ps-bridge');
+/**
+ * Where the bridge is, and where chiaki-ng keeps the log of each try, written line by line: what it prints is
+ * held back until it ends. Windows names its folders in the environment.
+ */
+const places = (env = process.env, home = os.homedir()) => ({
+  bridge: env.PADBRIDGE_PS_BRIDGE || path.join(env.LOCALAPPDATA || path.join(home, 'Library'), 'PadBridge/ps-bridge'),
+  logs: path.join(env.APPDATA || path.join(home, 'Library/Application Support'), 'Chiaki/Chiaki/log'),
+});
 
-/** The two programs, where scripts/ps-bridge.sh leaves them; null when one is missing. */
-function findBridge(dir = bridgeDir()) {
+/** The two programs; null when one is missing. For Windows they are in one folder, on a Mac where scripts/ps-bridge.sh leaves them. */
+function findBridge(dir = places().bridge) {
+  const windows = { chiaki: path.join(dir, 'chiaki.exe'), mediamtx: path.join(dir, 'mediamtx.exe') };
+  if (Object.values(windows).every((file) => fs.existsSync(file))) return windows;
   const gui = path.join(dir, 'playgta/vendor/chiaki-ng/build/gui');
   const mediamtx = path.join(dir, 'playgta/vendor/mediamtx/mediamtx');
   try {
@@ -198,8 +208,6 @@ function findConsoles({ wanted = '', ms = 1500, to = everywhere() } = {}) {
   });
 }
 
-// Where chiaki-ng keeps the log of each try, written line by line. What it prints is held back until it ends.
-const LOGS = path.join(os.homedir(), 'Library/Application Support/Chiaki/Chiaki/log');
 /**
  * Round trip to the console in ms, as chiaki-ng measured it when the try that began at `from` connected; null
  * until then. The newest log is that try's: the time is in the name. Only the number leaves the log.
@@ -215,30 +223,6 @@ function measuredPing(dir, from) {
     const found = /average RTT = ([\d.]+) ms/.exec(text);
     return found ? Math.round(+found[1]) : null;
   } catch { return null; }                                      // no log, or none yet
-}
-
-/**
- * The number that wakes the console called `name`, or '' when there is none: from the settings of chiaki-ng
- * as `defaults export` prints them, where the key of a registration is text of hex digits filled up with zeros.
- */
-function wakeCredential(settings, name) {
-  const text = String(settings ?? '');
-  const plain = (xml) => xml.replace(/&(lt|gt|amp);/g, (_, code) => ({ lt: '<', gt: '>', amp: '&' })[code]);
-  for (const [, index, nickname] of text.matchAll(/<key>registered_hosts\.(\d+)\.server_nickname<\/key>\s*<string>([^<]*)<\/string>/g)) {
-    if (plain(nickname) !== name) continue;
-    const [, data = ''] = new RegExp(`<key>registered_hosts\\.${index}\\.rp_regist_key</key>\\s*<data>([^<]*)</data>`).exec(text) ?? [];
-    const hex = Buffer.from(data, 'base64').toString('latin1').replace(/\0.*$/s, '');
-    return /^[0-9a-f]{1,16}$/i.test(hex) ? BigInt(`0x${hex}`).toString() : '';
-  }
-  return '';
-}
-
-/** Tells a console that is asleep to wake up. Only a computer it is registered with has the `credential`. */
-function wake({ host, type }, credential, port = SEARCH[type === 'PS4' ? 1 : 0][0]) {
-  const socket = dgram.createSocket('udp4');
-  socket.on('error', () => {});                                 // no network: it stays asleep, and the player is told
-  socket.send(`WAKEUP * HTTP/1.1\nclient-type:vr\nauth-type:R\nmodel:w\napp-type:r\nuser-credential:${credential}\ndevice-discovery-protocol-version:${SEARCH[type === 'PS4' ? 1 : 0][1]}\n`,
-    port, host, () => socket.close());
 }
 
 /**
@@ -260,7 +244,7 @@ function endProgram(child, grace = 8000) {
  * shortcut: fixed ports, so only one PadBridge can play on a PlayStation at a time; pick free ports when that is needed.
  */
 function createBridge(dir, log, say) {
-  const MISSING = () => (process.platform === 'darwin' ? 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README' : 'ตอนนี้เล่น PlayStation ได้บน Mac เท่านั้น');
+  const MISSING = 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README';
   let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null, ending = null;
   let began = 0, ping = null;               // when chiaki-ng was started, and what it measured to the console since
   // The consoles of the account as last asked: the play window only names one of these.
@@ -268,20 +252,14 @@ function createBridge(dir, log, say) {
   // What the last try through PSN came to, by the id of the console, and the id of the one being reached that way now.
   const lost = new Map();
   let reaching = '', stops = 0;
-  // chiaki-ng keeps its settings where macOS keeps those of every program.
-  const SETTINGS = 'com.chiaki.Chiaki';
-  /** The number that wakes a console. Read when it is needed, and never kept or written down: it is a secret of the player. */
-  const credential = (name) => new Promise((done) => {
-    execFile('defaults', ['export', SETTINGS, '-'], (_err, stdout) => done(wakeCredential(stdout, name)));
-  });
   /**
    * One of our commands in chiaki-ng. What it prints besides its answer is not kept: it is not ours to write down.
-   * QT_QPA_PLATFORM: it must not show in the Dock for this.
+   * QT_QPA_PLATFORM: it must not show in the Dock for this. SDL_AUDIODRIVER: nor does it need a computer with sound.
    */
   const ask = (args, input = '') => new Promise((done) => {
     const found = findBridge();
     if (!found) { done({}); return; }
-    const child = execFile(found.chiaki, ['padbridge', ...args], { env: { ...process.env, QT_QPA_PLATFORM: 'offscreen' }, timeout: 120000 },
+    const child = execFile(found.chiaki, ['padbridge', ...args], { env: { ...process.env, QT_QPA_PLATFORM: 'offscreen', SDL_AUDIODRIVER: 'dummy' }, timeout: 120000 },
       (_err, stdout) => done(padAnswer(stdout)));
     child.stdin.on('error', () => {});                          // it ended before it read: its answer says so
     child.stdin.end(input);
@@ -321,7 +299,7 @@ function createBridge(dir, log, say) {
   /** Starts what is not running, for the console the player chose. Says why not, or nothing when both are up. */
   async function begin(name) {
     const found = findBridge();
-    if (!found) return MISSING();
+    if (!found) return MISSING;
     if (server && client) return '';
     const chosen = known.find((one) => one.name === name);
     if (!chosen) return 'ไม่พบเครื่องนี้ในรายการ กลับไปหน้าเลือกเครื่องแล้วเลือกอีกครั้ง';
@@ -340,11 +318,10 @@ function createBridge(dir, log, say) {
       const here = async () => (await findConsoles({ wanted: name })).find((one) => one.name === name);
       let seen = await here();
       if (!seen) return `ไม่พบ ${name} ในเครือข่ายนี้ ตรวจสอบว่าเครื่องอยู่ในเครือข่ายเดียวกับคอมพิวเตอร์ แล้วลองอีกครั้ง`;
-      const key = seen.awake ? '' : await credential(name);
       // Asked again every time: one packet can get lost, and a PS5 takes about 10 s to wake up.
-      for (let tries = 0; key && wanted && !seen.awake && tries < 20; tries++) {
+      for (let tries = 0; wanted && !seen.awake && tries < 20; tries++) {
         if (!tries) say(`กำลังปลุก ${name} จากโหมดพัก`);
-        wake(seen, key);
+        if (!(await ask(['wake', name, seen.host])).ok) break;
         await new Promise((done) => { setTimeout(done, 2000); });
         seen = await here() ?? seen;
       }
@@ -369,12 +346,6 @@ function createBridge(dir, log, say) {
     }
     if (!client) {
       why = '';
-      // The play window shows H.264 only, and chiaki-ng asks a PS5 for HEVC until its settings say otherwise.
-      for (const key of ['codec_local_ps5', 'codec_remote_ps5']) await new Promise((done) => { execFile('defaults', ['write', SETTINGS, `settings.${key}`, 'h264'], done); });
-      // Over the internet chiaki-ng asks for 720p, which is soft on a full screen: 1080p, unless its settings hold a choice.
-      const far = [SETTINGS, 'settings.resolution_remote_ps5'];
-      await new Promise((done) => { execFile('defaults', ['read', ...far], (unset) => { if (unset) execFile('defaults', ['write', ...far, '1080p'], done); else done(); }); });
-      if (!wanted || client) return '';
       // SDL_AUDIODRIVER: the play window plays the sound, so chiaki-ng must not play it as well.
       began = Date.now();
       ping = null;
@@ -395,7 +366,7 @@ function createBridge(dir, log, say) {
   return {
     stop,
     /** Round trip to the console in ms, once chiaki-ng has measured it for the try that runs; null before. */
-    ping: () => (client ? ping ??= measuredPing(LOGS, began) : null),
+    ping: () => (client ? ping ??= measuredPing(places().logs, began) : null),
     /**
      * One at a time: a try asked for before this one has started, or was given up, first. With `fresh`, what is left
      * of the last try ends first: a program of it may still run, with nowhere to send the picture. Either way the
@@ -418,7 +389,7 @@ function createBridge(dir, log, say) {
      * `problem` says in Thai why there is no list. Ids and addresses stay here.
      */
     async consoles() {
-      if (!findBridge()) return { problem: MISSING() };
+      if (!findBridge()) return { problem: MISSING };
       stop();                                                   // the player is choosing: a try that is still on is over
       const [answer, found] = await Promise.all([ask(['consoles']), findConsoles()]);
       signIn = typeof answer.signin === 'string' && typeof answer.back === 'string' ? { url: answer.signin, back: answer.back } : signIn;
@@ -455,4 +426,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { measuredPing, PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, endProgram, createBridge };
+module.exports = { measuredPing, PORTS, toChiaki, mediamtxConfig, places, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, endProgram, createBridge };

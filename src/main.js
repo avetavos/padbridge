@@ -285,17 +285,18 @@ ipcMain.handle('game:ocr', (e, pixels) => {
 ipcMain.on('keys:get', (e) => { e.returnValue = OVER_GAME.file; });
 // ── PlayStation: only its own page in the play window may start the programs, ask for the picture or press buttons ──
 const fromPS = (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame && e.senderFrame.url === PS_URL;
-// The picture of a PlayStation takes the whole screen when it comes, as the page of Xbox does with its own. Once
-// for a try: F11 still leaves it. The window gets its size back when the stream is over, unless it was full before.
-let psScreen = '';   // 'wait': a try is on and has no picture yet; 'ours': its picture came and we filled the screen
+// The picture of a PlayStation takes the whole screen when it comes, as the page of Xbox does with its own. The page
+// fills it, not the window: only then does the browser leave Escape to keepEscape(), and on Windows it gives the mouse
+// back at every press otherwise. Once for a try: F11 still leaves it. The browser puts the window back as it was.
+let psScreen = false;   // a try is on and has no picture yet
+const askPage = (code) => playWindow?.webContents.executeJavaScript(code, true).catch((err) => log('screen', err.message));
 const fillScreen = () => {
-  if (psScreen !== 'wait' || !playWindow) return;
-  psScreen = playWindow.isFullScreen() ? '' : 'ours';
-  playWindow.setFullScreen(true);
+  if (psScreen) askPage('document.documentElement.requestFullscreen()');
+  psScreen = false;
 };
 const leaveScreen = () => {
-  if (psScreen === 'ours' && playWindow?.isFullScreen()) playWindow.setFullScreen(false);
-  psScreen = '';
+  psScreen = false;
+  askPage('document.fullscreenElement && document.exitFullscreen()');
 };
 ipcMain.handle('ps:consoles', async (e) => {
   if (!fromPS(e)) return null;
@@ -309,7 +310,7 @@ ipcMain.handle('ps:model', (e, name, model) => { if (fromPS(e)) setConfig({ ...c
 ipcMain.handle('ps:signin', (e, fresh) => (fromPS(e) ? signInToPSN(fresh === true) : false));
 ipcMain.handle('ps:start', (e, name, fresh) => {
   if (!fromPS(e)) return null;
-  psScreen = 'wait';
+  psScreen = true;
   return bridge.start(String(name), fresh === true);
 });
 ipcMain.handle('ps:pin', (e, digits) => { if (fromPS(e)) bridge.pin(String(digits)); });
