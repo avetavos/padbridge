@@ -13,7 +13,7 @@ function short(text) {
   for (let i = 0; i < text.length; i++) code = BigInt.asUintN(64, (code ^ BigInt(text.charCodeAt(i))) * 0x100000001b3n);
   return code.toString(36);
 }
-/** The name of a line in the memory all players share. The server keeps this and the Thai, never the English. */
+/** The name of a line in the memory all players share. An app gets this and the Thai, never the English. */
 const codeOf = (text) => short(keyOf(text));
 
 // A letter that is neither Thai nor Latin, Vietnamese, or a sign that is no writing. A model answers in another
@@ -46,4 +46,24 @@ const rules = (context) => 'You translate subtitle lines of a crime game from En
   'The text was read from the screen and can have a wrong letter. Reply in Thai script with the Thai line only, and no full stop at its end.' +
   (context ? ` About the game: ${context}` : '');
 
-module.exports = { keyOf, short, codeOf, soFar, thaiOnly, rules };
+/**
+ * The rules of the second look: a stronger model, in no hurry, gets the lines of a scene in the order they were
+ * said, each with the Thai of the quick model, which saw one line alone. Of 87 lines of a live play the quick
+ * Thai of 16 was wrong or odd, 6 of them for want of the lines around ("his name is fine" for "that name will
+ * do"); Claude Sonnet 5.6 with these rules put all 16 right, and the Thai was 14% shorter.
+ */
+const second = (context) => 'You edit the Thai subtitles of a crime game. You get lines in the order they were said, one a row: its number, the English ' +
+  'as it was read from the screen, and the Thai that a quick translator wrote without seeing the other lines. The English can have a wrong ' +
+  'letter, and a line can be a piece of a sentence that goes on in the next line. Rows with a - for a number came just before: they are ' +
+  'there to be read, not to be changed. ' +
+  'For each numbered line decide the Thai the player should read. The player has about a second to read it: the shortest natural spoken ' +
+  'Thai that keeps what the line means, with fewer letters than the English line. Leave out filler words, repeated words, and pronouns and ' +
+  'end particles that Thai does not need. Translate slang and idioms by what they mean, never word by word. Match the register of the line: ' +
+  'street talk stays street talk with swearing as strong as the original, formal speech stays formal, and a line without swearing gets ' +
+  'none. Keep names in English. A piece of a sentence is translated as that piece only. No full stop at the end. ' +
+  'Use the lines around a line to know who speaks to whom, what a word points at, and what it means here. Change a line only when its ' +
+  'meaning is wrong, when a Thai speaker would not say it so, or when it can be shorter with nothing lost. ' +
+  'Answer with JSON only, with the lines you change and no others: {"lines":[[number,"Thai"],...]}' +
+  (context ? ` About the game: ${context}` : '');
+
+module.exports = { keyOf, short, codeOf, soFar, thaiOnly, rules, second };

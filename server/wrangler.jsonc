@@ -11,6 +11,8 @@
 		}
 	],
 	// New lines one player may ask in a minute. Dense talk in the game was 41 lines a minute; lines that are kept do not count.
+	// The second look at the lines that wait (look() in subtitles.mjs). A turn with nothing waiting asks the database once.
+	"triggers": { "crons": ["* * * * *"] },
 	"ratelimits": [
 		{ "name": "LIMIT", "namespace_id": "1001", "simple": { "limit": 90, "period": 60 } }
 	],
