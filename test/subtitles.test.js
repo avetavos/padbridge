@@ -6,6 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const { BAND, soften, restOf, lettered, createTracker } = require('../src/subtitles-page');
 const { keyOf, thaiOnly, createMacReader, createTranslator } = require('../src/subtitles');
+const { packList, openList } = require('../src/subtitle-list');
 const { codeOf } = require('../src/subtitle-text');
 const { sanitize } = require('../src/config');
 
@@ -71,6 +72,24 @@ test('over a restless background the fifth reading has to do, with the text read
   const readings = ['Hold tight, okay?', 'Hold tight. okay?', 'Hold tight, okay?', 'Hold tlght, okay?'];
   readings.forEach((text, i) => assert.deepEqual(lines.see([row(text)], i * 30).ask, []));
   assert.deepEqual(lines.see([row('Hold tight, okay7')], 120).ask, [{ id: 1, text: 'Hold tight, okay?' }]);
+});
+
+test('a line asked for as it faded in is looked up again as it is read afterwards, and kept Thai stays', () => {
+  const lines = createTracker();
+  // Five pictures of a line that fades in, each read with another wrong letter: the fifth has to do.
+  const blurred = ['Hold it rjght there.', 'Hold it right tnere.', 'Hold lt right there,', 'Hold it riqht there.', 'Hold it right thare.'];
+  let told = null;
+  blurred.forEach((text, i) => { told = lines.see([row(text)], i * 60); });
+  assert.deepEqual(told.ask, [{ id: 1, text: 'Hold it rjght there.' }]);
+  assert.deepEqual(told.peek, [{ id: 1, text: 'Hold it right thare.' }]);      // the reading of this picture is not the one asked for
+  // Read right afterwards: those words are looked up, once. Words that were lost are not looked up.
+  assert.deepEqual(lines.see([row('Hold it right there.')], 300).peek, [{ id: 1, text: 'Hold it right there.' }]);
+  assert.deepEqual(lines.see([row('Hold it right there.')], 360).peek, []);
+  assert.deepEqual(lines.see([row('Hold it there.')], 420).peek, []);
+  lines.heard(1, 'หยุดอยู่ตรงนั้น', 'memory', 430);
+  lines.heard(1, 'ถือไว้ตรงนั้น', 'relay', 900);           // the answer for the words as they were first read
+  assert.equal(lines.shown(910)[0].thai, 'หยุดอยู่ตรงนั้น');
+  assert.deepEqual(lines.see([row('Hold it right there!')], 960).peek, []);   // a line with kept Thai is looked up no more
 });
 
 test('rows that come together are one line, and the next speaker under it is another', () => {
@@ -326,6 +345,8 @@ test('Thai comes from what was translated before, or from the relay with Google 
   // The model's Thai is given whole, not piece by piece. Google's line waited for it, and is not told at all.
   assert.deepEqual(drafts, []);
   assert.deepEqual(await translate('forget marty'), { thai: 'ช่างแม่ง Marty', from: 'memory' });
+  assert.deepEqual(translate.known('FORGET, MARTY'), { thai: 'ช่างแม่ง Marty', from: 'memory' });     // kept Thai alone: nobody is asked
+  assert.equal(translate.known('Never said before.'), null);
   relayUp = false;
   assert.deepEqual(await translate('Forget Marty, we are done here.'), { thai: 'ลืมมาร์ตี้', from: 'google' });
   assert.deepEqual(asked, ['google', 'relay Forget Marty.', 'google', 'relay Forget Marty, we are done here.']);
@@ -368,6 +389,22 @@ test('Google\'s Thai waits for the model\'s first words, and goes on the screen 
   assert.deepEqual(drafts, ['ลืมมาร์ตี้']);
   say();
   assert.deepEqual(await second, { thai: 'ช่างแม่ง Marty', from: 'relay' });
+});
+
+test('a line of the whole-game list is never asked for, also when it was read with a wrong letter', async () => {
+  const list = openList(require('node:zlib').gunzipSync(packList([['Meet me by the old lighthouse at nine.', 'เจอกันที่ประภาคารเก่าตอนเก้าโมง']])));
+  const fetch = async (address) => { if (!address.includes('/memory')) assert.fail('nobody is to be asked'); return { ok: false }; };
+  const translate = createTranslator({ file: path.join(os.tmpdir(), 'padbridge-none', 'none.json'), relay: 'http://relay', fetch, list: () => list });
+  assert.deepEqual(await translate('Meet me by the old lighthouse at nine.'), { thai: 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', from: 'memory' });
+  assert.deepEqual(await translate('Mcet me by thc old lighthouse at nine.'), { thai: 'เจอกันที่ประภาคารเก่าตอนเก้าโมง', from: 'near' });
+  assert.equal(translate.known('Never said before.'), null);
+  // On the screen: Thai found by a wrong reading gives way to the line read right, and to nothing else.
+  const lines = createTracker();
+  for (const now of [0, 30]) lines.see([row('Mcet me by thc old pier.')], now);
+  lines.heard(1, 'เจอกันที่ท่าเรือ', 'near', 40); lines.heard(1, 'มาเจอฉัน', 'relay', 700);
+  assert.equal(lines.shown(710)[0].thai, 'เจอกันที่ท่าเรือ');
+  lines.heard(1, 'เจอกันที่ท่าเก่า', 'memory', 720);
+  assert.equal(lines.shown(730)[0].thai, 'เจอกันที่ท่าเก่า');
 });
 
 test('lines other players got translated are read from the server at the start, and are not asked again', async (t) => {

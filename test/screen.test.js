@@ -5,6 +5,7 @@ const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const { setImmediate } = require('node:timers/promises');
 const { findHud, findExit, findSlot, findRing, createScan, PARTS } = require('../src/screen');
+const { createMatcher } = require('../src/prompts');
 const { layout } = require('../src/recognition');
 const { makeWorld } = require('./world');
 
@@ -256,28 +257,34 @@ test('the ring of a lock has a track, a bright marker and dark lettering', () =>
   for (const missing of ['track', 'marker', 'ink']) assert.equal(findRing(lock({ [missing]: false })), null, `no ${missing}`);
 });
 
-test('the black bars of the cinematic camera', () => {
-  /** Reads a 1080p picture given as brightness at (x, y). */
-  const read = (picture) => {
-    const parts = [];
-    globalThis.OffscreenCanvas = class {
-      getContext(kind) {
-        if (kind !== '2d') return null;
-        return { clearRect() {},
-          drawImage: (_frame, ...part) => parts.push(part),
-          getImageData(_x, _y, w, h) {
-            const data = new Uint8ClampedArray(w * h * 4);
-            for (const [sx, sy, sw, sh, dx, dy, dw, dh] of parts) {
-              for (let j = 0; j < dh; j++) for (let i = 0; i < dw; i++) data.fill(picture(sx + (i + 0.5) * sw / dw, sy + (j + 0.5) * sh / dh), ((dy + j) * w + dx + i) * 4, ((dy + j) * w + dx + i) * 4 + 3);
+/** What the reader makes of a 1080p picture, given as the brightness or the [red, green, blue] at (x, y). */
+function readPicture(picture, job, matcher = () => () => []) {
+  const parts = [];
+  globalThis.OffscreenCanvas = class {
+    getContext(kind) {
+      if (kind !== '2d') return null;
+      return { clearRect() {},
+        drawImage: (_frame, ...part) => parts.push(part),
+        getImageData(_x, _y, w, h) {
+          const data = new Uint8ClampedArray(w * h * 4);
+          for (const [sx, sy, sw, sh, dx, dy, dw, dh] of parts) {
+            for (let j = 0; j < dh; j++) {
+              for (let i = 0; i < dw; i++) {
+                const at = ((dy + j) * w + dx + i) * 4, colour = picture(sx + (i + 0.5) * sw / dw, sy + (j + 0.5) * sh / dh);
+                if (Array.isArray(colour)) data.set(colour, at); else data.fill(colour, at, at + 3);
+              }
             }
-            return { data };
-          },
-        };
-      }
-    };
-    try { return createScan(PARTS, () => () => [])({}, { width: 1920, height: 1080 }).bars; }
-    finally { delete globalThis.OffscreenCanvas; }
+          }
+          return { data };
+        },
+      };
+    }
   };
+  try { return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, ...job }, () => {}); }
+  finally { delete globalThis.OffscreenCanvas; }
+}
+test('the black bars of the cinematic camera', () => {
+  const read = (picture) => readPicture(picture).bars;
   const bar = (y) => y < 60 || y >= 1020;
   const world = (x, y) => 90 + (x + y) % 40;
   const map = (x, y) => x > 32 && x < 334 && y > 884 && y < 1051;
@@ -289,6 +296,74 @@ test('the black bars of the cinematic camera', () => {
   assert.equal(read((x, y) => (y < 540 ? 1 : world(x, y))), false, 'a black sky');
 });
 
+test('the sign to skip a scene comes up with its A down already, and has a label from then on', () => {
+  // As on an Xbox: a disc of 14 px at 720p, a grey ring, and a letter that the stream washes out.
+  const sign = (x, y) => { const r = Math.hypot(x - 1866.3, y - 1037.2); return r < 10.8 ? (Math.abs(y - 1037) < 2 && r < 4 ? 205 : 252) : r > 16.8 && r < 21 ? 115 : undefined; };
+  const bars = (x, y) => (y < 60 || y >= 1020 ? 0 : 90 + (x + y) % 40), world = () => 40;
+  const look = (behind, down, drawn = sign) => readPicture((x, y) => drawn(x, y) ?? behind(x, y), { prompts: true, down }, createMatcher).hits.map(({ button, ring, held }) => [button, ring, held]);
+  assert.deepEqual(look(bars, ['A']), [['A', true, 0]]);
+  assert.deepEqual(look(bars, ['LB', 'A']), [['A', true, 0]], 'with another one');
+  assert.deepEqual(look(bars, []), [], 'nobody holds A');
+  assert.deepEqual(look(bars, ['A'], () => undefined), [], 'no sign');
+  assert.deepEqual(look(world, ['A']), [], 'outside of a scene it can be any button: LT is as pale');
+});
+test('the map is told from a list by the word MAP in pink among the tabs, three of them or four', () => {
+  const exit = prompt('EXIT');
+  // Tabs as [first x, last x] of their words at 1080p, and which one is written in pink.
+  const ui = (tabs, on) => readPicture((x, y) => {
+    if (x >= 1782 && x < 1882 && y >= 1022 && y < 1054) return exit[Math.floor((y - 1022) / 2) * 50 + Math.floor((x - 1782) / 2)];
+    const tab = y >= 40 && y < 60 ? tabs.findIndex(([from, to]) => x >= from && x <= to + 1 && Math.floor(x - from) % 6 < 4) : -1;
+    return tab < 0 ? 30 : tab === on ? [240, 90, 150] : 235;
+  }).ui;
+  const three = [[808, 849], [896, 956], [1003, 1114]], four = [[702, 864], [912, 953], [1000, 1060], [1106, 1218]];
+  assert.equal(ui(four, 1), 'map');
+  assert.equal(ui(three, 0), 'map', 'before the story has a tab for the two of them');
+  assert.equal(ui(three, 1), 'list', 'BRIEF, which is where MAP is among four');
+  assert.equal(ui(three, 2), 'list', 'PROGRESS');
+  assert.equal(ui(four, 0), 'list', 'JASON & LUCIA, which reaches over where MAP is among three');
+  assert.equal(ui(four, 2), 'list', 'BRIEF among four');
+  assert.equal(ui([], 0), 'list', 'a page without tabs');
+});
+test('the line of a route that crosses the place of the distance is not taken for it: that is white', () => {
+  const read = (colour, options) => {
+    const grey = corner({ map: true, night: true, ...options });
+    return readPicture((x, y) => {
+      if (x >= 640 || y < 600) return 40;
+      const light = grey[Math.floor(y - 600) * 640 + Math.floor(x)];
+      return light > 200 ? light : colour(x, y) ?? light;              // the distance stands over the line
+    }).route;
+  };
+  // 4 px thick, sloping up through all of it, as in a recording.
+  const line = (colour) => (x, y) => (x > 34 && x < 180 && Math.abs(y - 908 + (x - 34) * 0.1) < 2 ? colour : undefined);
+  for (const colour of [[255, 120, 180], [40, 230, 200]]) {
+    assert.equal(read(line(colour)), false, `${colour}`);
+    assert.equal(read(line(colour), { route: true }), true, 'with the distance over it');
+  }
+});
+test('a route is told from shops, which are as pink, by its line on the small map', () => {
+  // The corner of the picture at 1080p, with something coloured on the small map.
+  const pink = [250, 80, 160], dark = [30, 20, 30];
+  const way = (options, colour) => {
+    const grey = corner({ map: true, ...options });
+    return readPicture((x, y) => (x >= 640 || y < 600 ? 40 : colour(x, y) ?? grey[Math.floor(y - 600) * 640 + Math.floor(x)])).way;
+  };
+  const near = (x, y, cx, cy) => Math.hypot(x - cx, y - cy);
+  const dot = (cx, cy, r = 5.5, what = pink) => (x, y) => (near(x, y, cx, cy) < r ? what : undefined);
+  // A shop: 22 px with rounded corners, and something dark in it that leaves 3 to 5 px around. Here it leaves up to 6.
+  const shop = (cx, cy) => (x, y) => (Math.abs(x - cx) < 11 && Math.abs(y - cy) < 11 && near(x, y, cx, cy) < 14 ? (Math.abs(x - cx) < 7 && Math.abs(y - cy) < 5 ? dark : pink) : undefined);
+  const line = (width) => (x, y) => (Math.abs(y - 980 + (x - 180) * 0.6) < width / 2 && x > 180 && x < 290 ? pink : undefined);
+  const all = (...drawn) => (x, y) => { for (const draw of drawn) { const colour = draw(x, y); if (colour) return colour; } };
+  for (const night of [false, true]) {
+    assert.equal(way({ night }, () => undefined), undefined, 'nothing pink');
+    assert.equal(way({ night }, line(16)), 'line', 'the way there');
+    assert.equal(way({ night }, all(line(16), shop(80, 930), dot(290, 915))), 'line', 'with a shop beside it');
+    assert.equal(way({ night }, dot(250, 960)), 'pink', 'the dot where it ends');
+    for (let by = 0; by < 8; by++) assert.equal(way({ night }, all(shop(80 + by, 930), shop(180, 930 + by), shop(250 + by, 1000 + by))), 'pink', `three shops, ${by} px on`);
+  }
+  assert.equal(way({}, dot(250, 960, 5.5, [230, 60, 50])), undefined, 'a red dot is somebody else');
+  assert.equal(way({}, dot(250, 960, 2.5)), undefined, 'a few pink points are nothing');
+  assert.equal(way({}, dot(480, 960, 9)), undefined, 'pink beside the map is not on it');
+});
 test('a video frame is drawn once, because each draw converts all of it again', () => {
   const video = {};
   let draws = 0;

@@ -216,7 +216,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   /** Start over: nothing is known about where the player is. */
   function forget() {
     const now = performance.now();
-    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, stickAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, lockAt: -Infinity, studioAt: -Infinity, bareAt: 0, routeAt: -Infinity, arriving: false, focus: false, focusAt: -Infinity });
+    Object.assign(sight, { mapFrom: now, mapAt: now, hiddenAt: -Infinity, uiAt: -Infinity, refused: false, airAt: -Infinity, named: false, alone: null, paired: false, label: false, blank: null, slot: null, slotAt: -Infinity, blurAt: -Infinity, bars: false, hits: [], hitsAt: -Infinity, fresh: true, touched: null, airFrom: null, barsFrom: null, lost: false, lookedAt: -Infinity, backAt: -Infinity, zoomAt: -Infinity, scrollAt: -Infinity, liftAt: -Infinity, stickAt: -Infinity, waterAt: -Infinity, pullAt: -Infinity, lockAt: -Infinity, studioAt: -Infinity, bareAt: 0, routeAt: -Infinity, written: false, arriving: false, focus: false, focusAt: -Infinity });
     sure = byHand = false;
     why = 'initial';
     left = words = craft = null;
@@ -230,6 +230,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     asks = 0;
     if (!left) used.door = -Infinity;
     left = null;
+    if (next !== 'fly') sight.named = false;
     change(next, open);
   }
 
@@ -289,21 +290,27 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       const next = seen.ui === 'map' ? 'map' : now - used.phone < 3000 ? 'phone' : 'menu';
       if (next === 'phone') used.phone = now;
       pinned = false;
+      // A map that its own key opened is closed by that key; one that came from the menu goes back to it.
+      if (next === 'map' && open !== 'map' && !sight.overMap) sight.byKey = macros.some(({ command }) => command?.id === 'MAP') || now - used.map < 3000;
       // The pause menu comes half a second after the player closed the map; anything else lies over it.
       if (next !== open) sight.overMap = open === 'map' && now - used.close > 1000;
       change(place, next);
     } else if (open && !pinned) {
       // Pages follow one another with a gap, unless the player is on the way out. Behind the map there is always
       // the pause menu, which comes up out of the dark, and behind a list over the map the map. Only the Menu
-      // button goes from there right into the game.
+      // button goes from there right into the game. On a PlayStation M opens the map itself: behind that is the game.
       const closed = now - used.close < 2000;
-      const more = (open === 'map' || sight.overMap) && !(closed && used.menu);
+      const more = (open === 'map' ? !(ps && sight.byKey) : sight.overMap) && !(closed && used.menu);
       const out = closed && !more && !seen.blank;
       if (now - sight.uiAt > (out ? 40 : more || now - used.pick < 2000 ? 800 : 300)) change(place, null);
     }
     if (!seen.blank) sight.blank = null; else sight.blank ??= now;
-    // How far it is to a destination, on the map. A scene or a menu that hides the map does not end the route.
-    if (seen.route || (!seen.map && now - sight.routeAt < 5000)) sight.routeAt = now;
+    // How far it is to a destination, on the map. With the compass of the game on, that is up there instead, and the
+    // route is the line on the map and then the dot where it ends. Shops are as pink as that dot, so a route starts with
+    // its line, and pink counts for nothing where the distance is on the map. What hides the map does not end a route.
+    sight.written ||= !!seen.route;
+    const way = !sight.written && seen.way, goesOn = now - sight.routeAt < 5000 && (way || !seen.map);
+    if (seen.route || way === 'line' || goesOn) sight.routeAt = now;
     if (seen.ui || (open && open !== 'phone') || SCENES[wordsAt(now)?.cue]) sight.mapAt = sight.mapFrom = sight.hiddenAt = now;
     else if (!seen.blank) watchPlace(seen, now);
     else {
@@ -367,19 +374,24 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     const name = place === 'drive' && card ? wordsAt(now) : null;
     const again = name?.aircraft && craft?.vehicle === name.vehicle && name.sampled > craft.sampled && name.sampled - craft.sampled <= 1200;
     if (!again) craft = name;
-    else { settle('fly', 'aircraft'); return; }
+    else { settle('fly', 'aircraft'); sight.named = true; return; }
     // Where a route ends the game can stop the car and take the player out by itself: the map stays, and F was
     // never pressed. At a house that took 3.5 s from when the distance left the map (1080p recording), so after
     // 5 the game is asked. Asked too early it answers with the card, which stays for 8 s: until 20 s a card
-    // leaves it open, and the game is asked again.
-    // shortcut: one arrival measured, a slower one gets walking keys only at the second ask, 14 s after the
-    // route ended; set the 5 s again when more arrivals are recorded.
+    // leaves it open, and the game is asked again. The pink dot that is left with the compass on goes later, when the
+    // player stands outside already: then after 2, as in two drives no pink was there for 1.2 s at most.
+    // shortcut: one arrival measured with each, a slower one gets walking keys only at the second ask, 9 s after
+    // the first; set the 5 s and the 2 again when more arrivals are recorded.
     const past = now - sight.routeAt;
-    const arriving = place !== 'foot' && past > 5000 && past < 20000;
+    const arriving = place !== 'foot' && past > (sight.written ? 5000 : 2000) && past < 20000;
     if (arriving && !sight.arriving) { sure = false; asks = 0; }
     sight.arriving = arriving;
-    // An aircraft adds a scale to the map. So does a parachute, but that comes without a card.
-    if (card) { settle(air || place === 'fly' || left === 'fly' ? 'fly' : 'drive', 'card', !arriving); return; }
+    // An aircraft adds a scale to the map. So does a parachute, but that comes without a card. The scale stays
+    // beside the card: for 11 s in a sea plane (1080p recording), never away for longer than 0.22 s. A card
+    // without it is a boat or a car, also after a scene that began in an aircraft.
+    // shortcut: an aircraft known by its name alone keeps its keys at any card, set this right when one is met.
+    const flying = air || ((place === 'fly' || left === 'fly') && (sight.named || now - sight.airAt < 1500));
+    if (card) { settle(flying ? 'fly' : 'drive', 'card', !arriving); return; }
     if (place === 'drive' && air && now - sight.airFrom > 120) { settle('fly', 'scale'); return; }
     // The two fade out in any order, so a time that came with a card has to be alone for longer.
     if (sight.alone && now - sight.alone > (sight.paired ? 700 : place === 'foot' || !sure ? 200 : 1500)) { settle('foot', 'clock'); return; }
@@ -390,7 +402,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     } else if (gone > (sinceDoor < 9000 ? 300 : 2500)) {
       sight.lost = true;
       settle('foot', 'lostMap', false);                           // thrown out, arrested, or in a scene
-    } else if (map && place === 'fly' && now - sight.airAt > 1500 && now - sight.airAt < 60000) {
+    } else if (map && place === 'fly' && !sight.named && now - sight.airAt > 1500) {
       if (now - asked > 1200 && now - asked < 3000) settle('drive', 'scale'); else ask(now);     // the scale is gone
     } else if (!sure && there > 350) askOrRest(now);
   }
@@ -1305,6 +1317,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // What this brings up is not the phone, however short ago that was put away.
     else if (!open && (command.steps || command.hold?.some((button) => button === 'Y' || button === 'MENU'))) used.phone = -Infinity;
     if (open || command.opens || command.steps || /^(PAUSE|VEHICLE|MAP)$/.test(command.id)) used.key = now;
+    if (command.id === 'MAP') used.map = now;
     if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
 
     if (inStudio(now)) sight.bareAt = command.hold?.[0] === 'Y' ? now : command.hold?.[0] === 'B' ? 0 : sight.bareAt;
@@ -1601,7 +1614,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (open === 'phone') labels.RY = labels.UP + labels.DOWN;
     // In a menu it is only the wheel; see press().
     if (open === 'menu' && tables.menu.get('WheelUp')?.hold?.[0] === 'UP') labels.RY = 'ล้อ↕';
-    // Escape always does that; see onEscape(). The EXIT of the map tells the key that leads right into the game.
+    // The EXIT of the map tells the key that leads right into the game, when that key opened the map, and otherwise
+    // the one that goes back to the menu. Escape always does that; see onEscape().
+    if (open === 'map') labels.B = [...tables.map].filter(([, { id }]) => id === (sight.byKey ? 'CLOSE' : 'LEAVE')).map(([code]) => pictureOf(code))[0] ?? labels.B;
     labels[open ? 'B' : 'MENU'] ??= (open === 'map' && labels.MENU) || pictureOf('Escape');
     if (open === 'menu' && !inStudio()) labels.game = Object.fromEntries(Object.entries({ foot: ['foot'], aim: ['scope', 'foot'], drive: ['drive'], fly: ['fly'] })
       .map(([about, from]) => [about, { MENU: pictureOf('Escape'), ...labelsOf(from) }]));

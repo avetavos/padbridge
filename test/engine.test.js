@@ -232,6 +232,23 @@ test('an aircraft has its own keys, and a parachute does not count as one', asyn
   game.parachute = true;                        // brings up the map with the scale, but no card
   for (let i = 0; i < 10; i++) { game.wait(1000); assert.equal(game.keys(), 'foot'); }
 });
+test('after an aircraft, a boat or a car that a scene ends in has its own keys', async () => {
+  for (const card of [true, false]) {
+    const { world, game } = await play({ vehicle: 'heli' });
+    const steer = () => { world.down('KeyA'); game.wait(60); const on = world.using().join(); world.up('KeyA'); game.wait(60); return on; };
+    game.tap('KeyF');
+    game.until('vehicle');
+    assert.equal(steer(), 'X', 'the tail');
+    game.scene = true;                          // a story scene, and then the player sits at a wheel
+    game.wait(110000);
+    game.vehicle = 'car';
+    if (card) game.arrive('car'); else game.place = 'car';       // the name of the boat comes up, or nothing does
+    game.scene = false;
+    game.wait(card ? 1500 : 6000);
+    assert.equal(steer(), 'LX', card ? 'its card comes without the scale' : 'no scale: the game is asked');
+    for (let i = 0; i < 12; i++) { game.wait(1000); assert.equal(steer(), 'LX', `still a boat after ${i + 1} s`); }
+  }
+});
 test('starting out with the camera that comes when nobody plays', async () => {
   for (const [place, keys] of [['foot', 'foot'], ['car', 'vehicle']]) {
     for (const destination of [false, true]) {
@@ -325,19 +342,32 @@ test('back on the road from a repair shop, where neither map nor card is seen fo
 });
 test('where a route ends the game can take the player out of the car by itself: the keys follow', async () => {
   // As at the house: out 3.5 s after the distance left the map. And slower, when the first answer is still the car's.
-  for (const [out, asks] of [[3500, 1], [9000, 2]]) {
+  // With the compass on the distance is not there, and the pink dot goes once the player stands outside. Where the
+  // distance is on the map, shops close to the house are as pink as that.
+  for (const [compass, out, asks, limit] of [[false, 3500, 1, 3000], [false, 9000, 2, 6500], [true, 0, 1, 3500], [true, 9000, 2, 6500]]) {
     const { game } = await play({ place: 'car', destination: true });
-    game.route = true;
+    Object.assign(game, { compass, route: true, shops: !compass });
     game.wait(15000);
+    if (compass) { game.route = 'pink'; game.wait(17000); }          // close by there is only the dot
     assert.equal(game.keys(), 'vehicle');
+    if (compass) { game.route = false; game.wait(1200); game.route = 'pink'; game.wait(3000); }        // as in a recording
     game.done.length = 0;
     game.park(out);
     game.wait(out);
-    assert.ok(game.until('foot') < (asks === 1 ? 3000 : 6500), `standing beside the car after ${out} ms`);
+    assert.ok(game.until('foot') < limit, `standing beside the car after ${out} ms${compass ? ', with the compass' : ''}`);
     game.wait(20000);
     assert.equal(game.keys(), 'foot');
     assert.deepEqual(game.done, Array(asks).fill('ask'), 'F was never pressed');
   }
+});
+test('driving past shops, which are as pink on the map as a route, asks nothing', async () => {
+  const { game } = await play({ place: 'car', destination: true });
+  game.compass = true;
+  game.wait(15000);
+  game.done.length = 0;
+  for (let i = 0; i < 6; i++) { game.shops = !game.shops; game.wait(8000); }
+  assert.deepEqual(game.done, []);
+  assert.equal(game.keys(), 'vehicle');
 });
 test('the end of a route asks the game twice at most, and only in a vehicle', async () => {
   const { world, game } = await play({ place: 'car', destination: true });
@@ -488,15 +518,22 @@ test('losing the mouse with the window in the background is no Escape', async ()
   game.wait(1000);
   assert.equal(game.screen, null);
 });
-test('M closes the map right into the game and Escape goes back to the menu, but a stray click does nothing', async () => {
+test('M closes the map that it opened, Backspace and Escape go back to the menu, and a stray click does nothing', async () => {
   const { world, game } = await play();
   game.tap('KeyM');
   game.wait(2500);
   world.fire('mousedown', { button: 2 }); game.wait(60); world.fire('mouseup', { button: 2 });
-  for (const key of ['Backspace', 'KeyP']) game.tap(key);
+  game.tap('KeyP');
   game.wait(800);
   assert.equal(game.screen, 'map');
-  assert.equal(world.labels.B, 'M', 'on the EXIT of the game');
+  assert.equal(world.labels.B, 'M', 'on the EXIT of the game: the key that opened the map closes it');
+  game.tap('Backspace');
+  game.wait(800);
+  assert.equal(game.screen, 'pause', 'one step back');
+  game.tap('Enter');                            // the map again, from the menu this time
+  game.wait(1500);
+  assert.equal(game.screen, 'map');
+  assert.equal(world.labels.B, '⌫', 'a map that came from the menu goes back to it');
   world.escape();
   game.wait(500);
   assert.equal(game.screen, 'pause');
@@ -1291,6 +1328,33 @@ test('on a PlayStation the pad to touch opens the map: M presses it, not through
   assert.deepEqual(sends(world, 'KeyV'), ['VIEW']);
   assert.deepEqual(sends(world, 'KeyM'), ['MENU'], 'the way through the menu');
   assert.equal(world.labels.VIEW, 'V');
+});
+
+test('on a PlayStation M closes the map that it opened right back into the game, and one from the menu goes back there', async () => {
+  const world = await makeWorld({}, { ps: true });
+  const game = startGame(world, {});
+  game.touch = true;
+  game.wait(2500);
+  for (const close of ['KeyM', 'Backspace']) {
+    game.tap('KeyM');
+    game.wait(1500);
+    assert.deepEqual([world.labels.A, world.labels.B], ['M1', 'M'], 'the keys of the map: the one that opened it closes it');
+    game.done.length = 0;
+    game.tap(close);
+    game.wait(300);
+    assert.deepEqual([game.screen, game.done], [null, ['back']]);
+    assert.equal(world.labels.A, 'Space', 'the keys of the game, at once');
+  }
+  world.escape();
+  game.wait(1000);
+  for (const close of ['Backspace', 'KeyM']) {
+    game.tap('Enter');
+    game.wait(1500);
+    assert.deepEqual([game.screen, world.labels.B], ['map', '⌫']);
+    game.tap(close);
+    game.wait(1000);
+    assert.equal(game.screen, 'pause');
+  }
 });
 
 test('on an Xbox the button of the console changes no keys: the console says itself what is in front', async () => {

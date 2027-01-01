@@ -178,7 +178,7 @@ function createTracker() {
       for (const row of its) row.line = line;
       lines.push(line);
     }
-    const ask = [], ended = [];
+    const ask = [], ended = [], peek = [];
     for (const line of lines) {
       const left = line.rows.filter((row) => rows.includes(row));
       // The place of a line grows and never shrinks: a row that one picture lost, or read narrower, is still there.
@@ -186,13 +186,21 @@ function createTracker() {
       if (left.length) line.box = line.moved ? boxOf(left) : boxOf([line.box, ...left]);
       else line.gone ??= Math.max(...line.rows.map((row) => row.last));
       if (line.moved) Object.assign(line, { moved: false, place: null });
-      if (line.text === null) { line.text = line.rows.map((row) => row.text).join(' '); ask.push({ id: line.id, text: line.text }); }
+      if (line.text === null) { line.text = line.rows.map((row) => row.text).join(' '); line.tried = new Set([line.text]); ask.push({ id: line.id, text: line.text }); }
+      // A line is asked for as it was read while it faded in, and a wrong letter then hides a line that is kept. Read
+      // with other letters afterwards, those words are looked up too: of 64 lines the reader of Windows had 13 so.
+      // A reading that lost words is not: the Thai of a piece must not take the place of the Thai of the line.
+      const latest = line.rows.map((row) => row.latest || row.text).join(' ');
+      if (left.length && line.from !== 'memory' && !line.tried.has(latest)) {
+        line.tried.add(latest);
+        if (letters(latest).length >= letters(line.text).length - 2) peek.push({ id: line.id, text: latest });
+      }
       if (line.gone !== null && now - line.gone > 2600) ended.push({ text: line.text, thai: line.thai, from: line.from, second: line.second, sure: line.made - line.first, swap: line.swap === null ? 0 : line.swap - line.first, ms: line.at === null ? 0 : line.at - line.first, life: line.gone - line.first,
         // What the reader was asked to do: how long the Thai was there, and how many letters it has (marks over and under a letter are not counted).
         there: line.at === null || line.until === null ? 0 : Math.max(0, line.until - line.at), letters: (line.thai || '').replace(/[\s\u0E31\u0E34-\u0E3A\u0E47-\u0E4E]/g, '').length });
     }
     lines = lines.filter((line) => line.gone === null || now - line.gone <= 2600);
-    return { ask, ended };
+    return { ask, ended, peek };
   }
 
   /** The Thai of a line, all of it. */
@@ -202,7 +210,9 @@ function createTracker() {
     if (line.thai !== null) {
       // Better Thai for a line that has Thai: it takes its place while the line is there. Over a line that
       // went, the eye is on the next one, and a change would only be a flicker.
-      if (line.gone !== null || thai === line.thai) return;
+      // Kept Thai is the best there is: what comes later is the answer for the words as they were first read.
+      // So is the Thai of the line that a wrong reading must be (`near`), until the line is read right.
+      if (line.gone !== null || thai === line.thai || line.from === 'memory' || (line.from === 'near' && from !== 'memory')) return;
       line.swap = now;
     }
     Object.assign(line, { thai, from, at: line.at ?? now });
@@ -266,7 +276,19 @@ function watchSubtitles(ipc) {
     for (const { node } of drawn.values()) node.remove();
     drawn.clear();
   }
-  /** Thai where the English is: letters as big as the game's, 36 in a 1080p picture, on a blur that hides the line under it. */
+  // Thai letters as tall as the game's: its tall letters are 23 px and its small ones 16 to 17 in a 1080p picture, and
+  // its rows are 47 px apart (84 rows of two recordings). Fonts differ: for that height Leelawadee UI of Windows needs
+  // 33 px and Thonburi of macOS 30 px, so the tall letter of the font this computer draws with is measured once.
+  const FONT = '"Leelawadee UI","Noto Sans Thai",Thonburi,sans-serif';
+  let letter = 0;
+  function letterSize() {
+    if (letter) return letter;
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = `100px ${FONT}`;
+    const tall = pen.measureText('ป').actualBoundingBoxAscent;
+    return letter = tall > 40 && tall < 120 ? 2300 / tall : 33;         // a font with no Thai in it: the size for Windows
+  }
+  /** Thai where the English is: letters as big as the game's, on a blur that hides the line under it. */
   function put(id, thai, box, note, second) {
     const rect = video.getBoundingClientRect();
     let sx = rect.width / 1920, sy = rect.height / 1080;
@@ -279,7 +301,7 @@ function watchSubtitles(ipc) {
     if (!one) {
       const node = document.createElement('div'), plate = document.createElement('div'), words = document.createElement('div');
       node.style.cssText = 'position:absolute;translate:-50% 0;display:flex;align-items:center;justify-content:center;box-sizing:border-box;' +
-        'text-align:center;text-wrap:balance;color:#fff;font-family:"Leelawadee UI","Noto Sans Thai",Thonburi,sans-serif;line-height:1.3;' +
+        `text-align:center;text-wrap:balance;color:#fff;font-family:${FONT};` +
         'text-shadow:0 0 3px #000,0 1px 2px #000,0 0 8px rgb(0 0 0/.6)';
       plate.style.cssText = 'position:absolute;inset:0';
       words.style.cssText = 'position:relative';
@@ -304,7 +326,8 @@ function watchSubtitles(ipc) {
     style.maxWidth = `${BAND.width * sx}px`;
     style.minHeight = `${(box.h + 16) * sy}px`;
     style.padding = `${4 * sy}px ${75 * sx}px`;
-    style.fontSize = `${(note ? 26 : 36) * sy}px`;
+    style.fontSize = `${(note ? 26 : letterSize()) * sy}px`;
+    style.lineHeight = `${(note ? 34 : 47) * sy}px`;
     one.plate.style.backdropFilter = `blur(${16 * sy}px) brightness(.5)`;
     // The edges fade out: a plate with a hard edge looks like a sticker on the game. The fade ends before the first letter of the line under it.
     one.plate.style.maskImage = `linear-gradient(90deg,transparent,#000 ${55 * sx}px,#000 calc(100% - ${55 * sx}px),transparent)`;
@@ -354,7 +377,8 @@ function watchSubtitles(ipc) {
         told = now;
       }
       for (const row of read.rows) row.rest = restOf(row, grey);
-      const { ask, ended } = tracker.see(read.rows, now);
+      const { ask, ended, peek } = tracker.see(read.rows, now);
+      for (const line of peek) ipc.invoke('subs:known', line.text).then((kept) => { if (kept?.thai) tracker.heard(line.id, kept.thai, kept.from, performance.now()); }).catch(() => {});
       for (const line of ask) {
         ipc.invoke('subs:translate', line.text, line.id)
           .then((answer) => { if (answer?.thai) tracker.heard(line.id, answer.thai, answer.from, performance.now()); })

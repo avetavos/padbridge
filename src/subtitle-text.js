@@ -33,8 +33,9 @@ function thaiOnly(thai, english) {
 }
 
 // The owner's rule of 1 Jan 2027: a player who does not read English reads a name easier in Thai letters, and a
-// name has to look the same in every line. It was "Keep names in English".
-const NAMES = 'Write the name of a person in Thai letters by its sound, never by what it means, and spell one name the same way every time; other names (places, brands, gangs) stay as they are.';
+// name has to look the same in every line. It was "Keep names in English". Later that day: Thomas is โทมัส, not โตมัส,
+// and a brand or a short form like FBI may stay English.
+const NAMES = 'Write the name of a person in Thai letters by its sound, never by what it means, the way Thai readers know that name (Thomas is โทมัส, never โตมัส), and spell one name the same way every time; other names (places, brands, gangs, short forms like FBI, CIA or UFO) stay as they are.';
 
 /**
  * The rules the model gets. `context` is what it should know of the game, if there is anything to tell.
@@ -65,7 +66,10 @@ const second = (context) => 'You edit the Thai subtitles of a crime game. You ge
   'end particles that Thai does not need. Translate slang and idioms by what they mean, never word by word. Match the register of the line: ' +
   'street talk stays street talk with swearing as strong as the original, formal speech stays formal, and a line without swearing gets ' +
   `none. ${NAMES} A piece of a sentence is translated as that piece only. No full stop at the end. ` +
-  'Use the lines around a line to know who speaks to whom, what a word points at, and what it means here. Change a line only when its ' +
+  'Use the lines around a line to know who speaks to whom, what a word points at, and what it means here. But the Thai of a line is ' +
+  'kept, and shown again whenever the same English words are said in another scene: a short line that is said in many scenes, like ' +
+  '"Yep.", "What?", "Come on." or "No, you won\'t.", gets Thai that is right in any of them, not what it means in this scene only. ' +
+  'Change a line only when its ' +
   'meaning is wrong, when a Thai speaker would not say it so, or when it can be shorter with nothing lost. ' +
   'Answer with JSON only, with the lines you change and no others: {"lines":[[number,"Thai"],...]}' +
   (context ? ` About the game: ${context}` : '');
