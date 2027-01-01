@@ -223,12 +223,26 @@ function wake({ host, type }, credential, port = SEARCH[type === 'PS4' ? 1 : 0][
 }
 
 /**
+ * Ends a program of the bridge. The promise is kept when it is gone; null when there is nothing to end.
+ * chiaki-ng takes no SIGTERM once SDL is up, so it is told by the end of its stdin (scripts/chiaki/padbridge.cpp)
+ * and leaves the console and PSN in order. What is still there after `grace` ms is killed.
+ */
+function endProgram(child, grace = 8000) {
+  if (!child?.pid || child.exitCode !== null || child.signalCode !== null) return null;
+  return new Promise((done) => {
+    const timer = setTimeout(() => child.kill('SIGKILL'), grace);
+    child.once('exit', () => { clearTimeout(timer); done(); });
+    if (child.stdin) child.stdin.end(); else child.kill();
+  });
+}
+
+/**
  * Runs the two programs for one play window. `say` gets what the player should know, in Thai.
  * shortcut: fixed ports, so only one PadBridge can play on a PlayStation at a time; pick free ports when that is needed.
  */
 function createBridge(dir, log, say) {
   const MISSING = () => (process.platform === 'darwin' ? 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README' : 'ตอนนี้เล่น PlayStation ได้บน Mac เท่านั้น');
-  let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null;
+  let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null, ending = null;
   // The consoles of the account as last asked: the play window only names one of these.
   let known = [], signIn = null;
   // What the last try through PSN came to, by the id of the console, and the id of the one being reached that way now.
@@ -253,15 +267,20 @@ function createBridge(dir, log, say) {
     child.stdin.end(input);
   });
   const run = (name, file, args, env) => {
-    const child = spawn(file, args, { env: { ...process.env, ...env }, stdio: ['ignore', 'pipe', 'pipe'] });
+    // chiaki-ng is spoken to by its stdin: the login passcode of a console, and its end as the word to stop.
+    const child = spawn(file, args, { env: { ...process.env, ...env }, stdio: [name === 'chiaki' ? 'pipe' : 'ignore', 'pipe', 'pipe'] });
+    child.stdin?.on('error', () => {});                         // it ended first
     for (const out of [child.stdout, child.stderr]) {
       out.setEncoding('utf8').on('data', (text) => {
         for (const line of text.split('\n')) {
           if (/StreamOut|NetInput|\[E\]|\[W\]|ERR|WAR|error/i.test(line)) log(name, line);
           if (/session uses HEVC/.test(line)) say(why = 'PlayStation ส่งภาพแบบ HEVC ซึ่งแอปยังแสดงไม่ได้', true);
           if (/No configuration found/.test(line)) why = 'PlayStation เครื่องนี้ยังไม่ได้ลงทะเบียนกับคอมพิวเตอร์ กลับไปหน้าเลือกเครื่องแล้วเลือกเครื่องนี้อีกครั้ง';
-          const { error } = padAnswer(line);
-          if (AWAY[error]) { why = AWAY[error]; if (reaching) lost.set(reaching, error); }
+          const { error, pin } = padAnswer(line);
+          // Of the program of this try only: one that was told to end says so as a failure.
+          if (AWAY[error] && child === client) { why = AWAY[error]; if (reaching) lost.set(reaching, error); }
+          // chiaki-ng would ask in its window, which nobody sees. The page asks, and pin() takes the answer back.
+          if (pin) say(pin === 'wrong' ? 'รหัสผ่านไม่ถูกต้อง ใส่รหัสผ่านเข้าสู่ระบบ PS5 ของผู้ใช้นี้อีกครั้ง' : 'ใส่รหัสผ่านเข้าสู่ระบบ PS5 ของผู้ใช้นี้ (ตัวเลข 4 หลัก)', 'pin');
         }
       });
     }
@@ -272,11 +291,10 @@ function createBridge(dir, log, say) {
   function stop() {
     wanted = false;
     stops++;
-    const gone = [client, server].map((child) => child?.pid && child.exitCode === null && child.signalCode === null && new Promise((done) => { child.once('exit', done); }));
-    for (const child of [client, server]) child?.kill();
+    ending = Promise.all([client, server].map((child) => endProgram(child)));
     socket?.close();
     server = client = socket = null;
-    return Promise.all(gone);
+    return ending;
   }
   /** Starts what is not running, for the console the player chose. Says why not, or nothing when both are up. */
   async function begin(name) {
@@ -350,18 +368,20 @@ function createBridge(dir, log, say) {
   return {
     stop,
     /**
-     * One at a time: the page asks again when it is loaded again. With `fresh`, what is left of the last try ends
-     * first: a program of it may still run, with nowhere to send the picture.
+     * One at a time: a try asked for before this one has started, or was given up, first. With `fresh`, what is left
+     * of the last try ends first: a program of it may still run, with nowhere to send the picture. Either way the
+     * programs that were told to end are gone before new ones start, and with them their hold on the ports.
      */
     start(name, fresh = false) {
-      starting ??= (async () => {
-        if (fresh) {
-          const ended = stop(), mine = stops;
-          await ended;
-          if (mine !== stops) return '';                        // stopped again meanwhile: the window was closed
-        }
+      const before = starting;
+      starting = (async () => {
+        await before;
+        if (fresh) stop();
+        const mine = stops;
+        await ending;
+        if (mine !== stops) return '';                          // stopped again meanwhile: the window was closed
         return begin(name);
-      })().finally(() => { starting = null; });
+      })().catch((err) => { log('bridge', `not started: ${err.message}`); return 'เริ่มเชื่อมต่อ PlayStation ไม่ได้ ดูไฟล์บันทึกปัญหา แล้วลองอีกครั้ง'; });
       return starting;
     },
     /**
@@ -370,6 +390,7 @@ function createBridge(dir, log, say) {
      */
     async consoles() {
       if (!findBridge()) return { problem: MISSING() };
+      stop();                                                   // the player is choosing: a try that is still on is over
       const [answer, found] = await Promise.all([ask(['consoles']), findConsoles()]);
       signIn = typeof answer.signin === 'string' && typeof answer.back === 'string' ? { url: answer.signin, back: answer.back } : signIn;
       if (!Array.isArray(answer.consoles)) return answer.error ? { problem: 'เชื่อมต่อ PlayStation Network ไม่ได้ ตรวจสอบอินเทอร์เน็ตแล้วลองอีกครั้ง หรือลงชื่อเข้าใช้ใหม่' } : { signedOut: true };
@@ -385,6 +406,8 @@ function createBridge(dir, log, say) {
     signedIn: async (address) => (await ask(['signin'], `${address}\n`)).ok === true,
     /** chiaki-ng forgets who is signed in. */
     signOut: () => ask(['signout']),
+    /** The login passcode the console asked for, as the player typed it. Handed on and nothing else: it is theirs. */
+    pin(digits) { if (/^\d{4}$/.test(digits) && client?.stdin.writable) client.stdin.write(`${digits}\n`); },
     /** The state of the pad. chiaki-ng lets every button go when it hears nothing for half a second. */
     input(axes, buttons) { if (client) socket?.send(toChiaki(axes, buttons), PORTS.input, '127.0.0.1'); },
     /** WHEP: the play window's offer for the answer of MediaMTX; null while there is no picture to give. */
@@ -399,4 +422,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, createBridge };
+module.exports = { PORTS, toChiaki, mediamtxConfig, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, endProgram, createBridge };

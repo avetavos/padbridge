@@ -5,6 +5,7 @@
 const api = window.playstation;
 const video = document.querySelector('video');
 const note = document.querySelector('#note'), failed = document.querySelector('#failed');
+const pin = document.querySelector('#pin'), digits = pin.querySelector('#digits');
 const WAITING = 'กำลังรอภาพจาก PlayStation';
 /** Words for the player. While something is on its way the background moves (style.css), so that the window never looks stuck. */
 const say = (text, waiting = false) => {
@@ -12,7 +13,7 @@ const say = (text, waiting = false) => {
   // In this order, and at once: the light of a try that failed goes on from where it stopped.
   document.body.classList.toggle('waiting', waiting);
   document.body.classList.remove('failed');
-  failed.hidden = true;
+  failed.hidden = pin.hidden = true;
 };
 
 let peer = null, again;
@@ -88,9 +89,23 @@ function fail(text) {
   note.textContent = text;
   document.body.classList.add('failed');
   document.body.classList.remove('waiting');
+  pin.hidden = true;
   failed.hidden = false;
   failed.querySelector('#retry').focus();
 }
+
+/** The console wants the login passcode of its user before it shows anything. It goes to the console and is kept nowhere. */
+function askPin(text) {
+  say(text, true);
+  pin.hidden = false;
+  digits.value = '';
+  digits.focus();
+}
+pin.onsubmit = (event) => {
+  event.preventDefault();
+  api.pin(digits.value);
+  say('กำลังตรวจสอบรหัสผ่าน', true);
+};
 
 /** The player signs in to PlayStation Network in a window of Sony's page. With `fresh`, as somebody else. */
 async function signIn(fresh) {
@@ -144,7 +159,7 @@ document.querySelector('#again').onclick = choose;
 document.querySelector('#signout').onclick = () => signIn(true);   // signed out first, then Sony's page at once
 signin.onclick = () => signIn(false);
 failed.querySelector('#retry').onclick = () => play(chosen, true);
-failed.querySelector('#back').onclick = () => location.reload();   // as F5 does: the list is asked for again
+failed.querySelector('#back').onclick = pin.querySelector('#leave').onclick = () => location.reload();   // as F5 does: the list is asked for again
 // A step on the way keeps the wait; what the app says when it has given up ends it.
-api.onStatus((text, over) => (over ? fail(text) : say(text, true)));
+api.onStatus((text, over) => (over === 'pin' ? askPin(text) : over ? fail(text) : say(text, true)));
 choose();

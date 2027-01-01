@@ -11,8 +11,8 @@ video { width: 100%; height: 100%; object-fit: contain; }
 button { font: 600 15px/1.4 system-ui, sans-serif; color: #fff; background: none; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 999px; padding: 9px 22px; cursor: pointer; }
 button:hover:enabled { border-color: #fff; background: rgba(255, 255, 255, 0.1); }
 button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-#signin, #retry, #consoles em { color: #121314; background: #fff; border-color: #fff; }
-#signin:hover, #retry:hover, #consoles .play:hover:enabled em { background: #d9dce2; border-color: #d9dce2; }
+#signin, #retry, #pin button:not(#leave), #consoles em { color: #121314; background: #fff; border-color: #fff; }
+#signin:hover, #retry:hover, #pin button:not(#leave):hover, #consoles .play:hover:enabled em { background: #d9dce2; border-color: #d9dce2; }
 
 /* While a console is being reached: blue light drifts behind the words, as the console itself glows blue while it
    starts. The window must never look stuck, and the owner wants no bar or spinner beside the light. Each light goes
@@ -34,6 +34,11 @@ body.failed::before, body.failed::after { animation-play-state: paused; }
 body.failed video { display: none; }
 body.failed #note { font-size: 17px; font-weight: 400; max-width: 38em; margin: 0 auto; text-wrap: balance; }
 #failed button { margin: 0 4px; }
+/* The console wants the login passcode of its user: four digits, which it takes from the pad, and here from the keys. */
+#pin { position: absolute; inset: 100% 0 auto; margin: 26px 0 0; }
+#digits { display: block; width: 7em; margin: 0 auto 22px; padding: 10px 0 10px 0.6em; font: 600 24px/1.3 system-ui, sans-serif; letter-spacing: 0.6em; text-align: center; color: #fff; background: #1c1d1f; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 12px; }
+#digits:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+#pin button { margin: 0 4px; }
 
 /* Before the game there is no picture: the dark page of the PS App. */
 body.choosing { background: #121314; overflow: auto; }

@@ -293,6 +293,7 @@ ipcMain.handle('ps:consoles', async (e) => {
 ipcMain.handle('ps:model', (e, name, model) => { if (fromPS(e)) setConfig({ ...config, psModels: { ...config.psModels, [String(name)]: model } }); });
 ipcMain.handle('ps:signin', (e, fresh) => (fromPS(e) ? signInToPSN(fresh === true) : false));
 ipcMain.handle('ps:start', (e, name, fresh) => (fromPS(e) ? bridge.start(String(name), fresh === true) : null));
+ipcMain.handle('ps:pin', (e, digits) => { if (fromPS(e)) bridge.pin(String(digits)); });
 ipcMain.handle('ps:offer', async (e, sdp) => {
   const answer = fromPS(e) ? await bridge.offer(fetch, sdp) : null;
   // There is a picture, so chiaki-ng has put its own window over ours.
@@ -419,7 +420,7 @@ if (!app.requestSingleInstanceLock()) {
       // The session of the PlayStation loads nothing but our own page.
       session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });
     }
-    bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => playWindow?.webContents.send('ps:status', text, over === true));
+    bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => playWindow?.webContents.send('ps:status', text, over === 'pin' ? over : over === true));
     for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION), session.fromPartition(PS_PARTITION)]) {
       s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
     }

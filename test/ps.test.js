@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS, profileOf } = require('../src/ps');
+const { toChiaki, mediamtxConfig, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, wakeCredential, wake, PORTS, profileOf, endProgram } = require('../src/ps');
 const { sanitize, changes, PS_MODELS } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
@@ -162,7 +162,7 @@ test('while a console is being reached the page says so by its name and somethin
   assert.ok(page.includes('say(`กำลังเชื่อมต่อ ${name} อาจใช้เวลาสักครู่`, true)'));
   // The words and the moving background go together: every say() either keeps the wait or ends it.
   assert.match(page, /classList\.toggle\('waiting', waiting\)/);
-  assert.match(page, /api\.onStatus\(\(text, over\) => \(over \? fail\(text\) : say\(text, true\)\)\)/);
+  assert.match(page, /api\.onStatus\(\(text, over\) => \(over === 'pin' \? askPin\(text\) : over \? fail\(text\) : say\(text, true\)\)\)/);
   assert.match(read('src/preload.js'), /ipcRenderer\.on\('ps:status', \(_e, text, over\) => callback\(text, over\)\)/);
   // What the bridge says when it has given up ends the wait; a step on the way does not.
   for (const step of [/say\(`กำลังลงทะเบียน [^`]+`\);/, /say\(`กำลังปลุก [^`]+`\);/]) assert.match(bridge, step);
@@ -216,6 +216,71 @@ test('what can be done with the account is a menu under the profile, and signing
   assert.match(page, /'#signout'\)\.onclick = \(\) => signIn\(true\);/);
 });
 
+test('a program of the bridge is gone when the bridge stops, also one that takes no SIGTERM as chiaki-ng does', async () => {
+  const { spawn } = require('node:child_process');
+  const made = [];
+  const program = (code, stdin) => { made.push(spawn(process.execPath, ['-e', code], { stdio: [stdin, 'ignore', 'ignore'] })); return made.at(-1); };
+  const alive = (child) => new Promise((done) => { child.once('spawn', () => setTimeout(done, 300)); });
+  try {
+    // chiaki-ng is told by the end of its stdin, and ends by itself: nothing kills it.
+    const polite = program("process.on('SIGTERM', () => {}); process.stdin.on('end', () => process.exit(7)).resume();", 'pipe');
+    await alive(polite);
+    await endProgram(polite, 5000);
+    assert.deepEqual([polite.exitCode, polite.signalCode], [7, null]);
+    // One that hears nothing is killed after the grace, and the promise is kept only then.
+    const deaf = program("process.on('SIGTERM', () => {}); process.stdin.resume(); setInterval(() => {}, 1000);", 'pipe');
+    await alive(deaf);
+    const asked = Date.now();
+    await endProgram(deaf, 400);
+    assert.equal(deaf.signalCode, 'SIGKILL');
+    assert.ok(Date.now() - asked >= 350, 'not before the grace was over');
+    // MediaMTX has no stdin of ours and ends on the signal.
+    const plain = program('setInterval(() => {}, 1000);', 'ignore');
+    await alive(plain);
+    await endProgram(plain, 5000);
+    assert.equal(plain.signalCode, 'SIGTERM');
+    // Nothing to end: no promise to wait for.
+    assert.equal(endProgram(plain), null);
+    assert.equal(endProgram(null), null);
+  } finally {
+    for (const child of made) child.kill('SIGKILL');            // a test that failed leaves nothing running
+  }
+  const bridge = read('src/ps.js');
+  assert.match(bridge, /ending = Promise\.all\(\[client, server\]\.map\(\(child\) => endProgram\(child\)\)\);/);
+  // The next try starts when the programs of the last one are gone, and with them their hold on the ports.
+  assert.match(bridge, /if \(fresh\) stop\(\);\s*const mine = stops;\s*await ending;\s*if \(mine !== stops\) return '';/);
+  // The list is asked for when the player is choosing: a try that is still on ends there, and is not mistaken for the next one.
+  assert.match(bridge, /async consoles\(\) \{\s*if \(!findBridge\(\)\) return \{ problem: MISSING\(\) \};\s*stop\(\);/);
+  // What a program says after it was told to end is not what the try came to.
+  assert.match(bridge, /if \(AWAY\[error\] && child === client\)/);
+});
+
+test('a console that wants the login passcode of its user gets it from the player, through the page', () => {
+  const cpp = read('scripts/chiaki/padbridge.cpp'), bridge = read('src/ps.js'), page = read('src/playstation/page.js'), html = read('src/playstation/index.html');
+  // chiaki-ng would ask in its window, which nobody sees, and wait there for ever. Our file in it asks the app instead.
+  assert.match(cpp, /&QmlBackend::sessionPinDialogRequested, &app, \[\] \{ answer\(\{\{"pin", given \? "wrong" : "wanted"\}\}\); \}/);
+  assert.match(cpp, /given = true;\s*backend->enterPin\(/);
+  // The end of stdin is the word to stop: the console is told, and the program ends whatever comes of that.
+  assert.match(cpp, /backend->psnCancel\(false\);\s*else\s*backend->stopSession\(false\);\s*\/\/[^\n]*\n\s*std::thread\(\[\] \{ sleep\(\d\); _exit\(0\); \}\)\.detach\(\);/);
+  // Both ways to a console are watched: the one through PSN in our file, the one at home by a line in chiaki-ng's main.cpp.
+  assert.match(cpp, /\nvoid PadBridgeWatch\(QCoreApplication &app, QmlMainWindow &window\)\n\{/);
+  assert.match(cpp, /QmlMainWindow window\(info\);[^\n]*\n\tPadBridgeWatch\(app, window\);/);
+  assert.match(read('scripts/ps-bridge.sh'), /PadBridgeWatch\(app, main_window\)/);
+  // The bridge hands the question to the page, and only four digits back to chiaki-ng. They are a secret: never logged, never kept.
+  assert.match(bridge, /if \(pin\) say\(pin === 'wrong' \? '[^']+' : '[^']+', 'pin'\);/);
+  assert.match(bridge, /pin\(digits\) \{ if \(\/\^\\d\{4\}\$\/\.test\(digits\) && client\?\.stdin\.writable\) client\.stdin\.write\(`\$\{digits\}\\n`\); \}/);
+  assert.match(bridge, /stdio: \[name === 'chiaki' \? 'pipe' : 'ignore', 'pipe', 'pipe'\]/);
+  assert.doesNotMatch(bridge, /log\([^)]*digits/);
+  const main = read('src/main.js');
+  assert.match(main, /ipcMain\.handle\('ps:pin', \(e, digits\) => \{ if \(fromPS\(e\)\) bridge\.pin\(String\(digits\)\); \}\);/);
+  assert.match(main, /webContents\.send\('ps:status', text, over === 'pin' \? over : over === true\)/);
+  assert.match(read('src/preload.js'), /pin: \(digits\) => ipcRenderer\.invoke\('ps:pin', digits\)/);
+  assert.match(html, /<form id="pin" hidden>\s*<input id="digits" type="password" inputmode="numeric" pattern="\\d\{4\}" maxlength="4" autocomplete="off" required aria-label="[^"]+">\s*<button>ยืนยัน<\/button>\s*<button type="button" id="leave">กลับไปหน้าเลือกเครื่อง<\/button>\s*<\/form>/);
+  assert.match(page, /over === 'pin' \? askPin\(text\) : over \? fail\(text\) : say\(text, true\)/);
+  // The form goes when there is something else to say: the picture came, or the try ended.
+  assert.match(page, /failed\.hidden = pin\.hidden = true;/);
+});
+
 test('the PlayStation pages wear the dark of the PS App, and each window opens in that colour', () => {
   const style = read('src/playstation/style.css'), main = read('src/main.js');
   // Measured from the owner's pictures of the PS App: the page, and the card on it.
@@ -236,7 +301,7 @@ test('a try that failed leaves the light where it was, and offers the same conso
   assert.ok(style.indexOf('animation-play-state: paused') > style.lastIndexOf('animation: '), 'a later animation would run again');
   assert.match(style, /body\.failed video \{ display: none; \}/);
   // Two buttons under the words, and the words no longer send the player to a key.
-  assert.match(html, /<div id="status">\s*<p id="note"><\/p>\s*<p id="failed" hidden><button id="retry">ลองอีกครั้ง<\/button> <button id="back">กลับไปหน้าเลือกเครื่อง<\/button><\/p>\s*<\/div>/);
+  assert.match(html, /<div id="status">\s*<p id="note"><\/p>\s*<p id="failed" hidden><button id="retry">ลองอีกครั้ง<\/button> <button id="back">กลับไปหน้าเลือกเครื่อง<\/button><\/p>\s*<form id="pin" hidden>[\s\S]*?<\/form>\s*<\/div>/);
   for (const line of bridge.split('\n')) if (/[ก-๙]/.test(line)) assert.doesNotMatch(line, /F5/, line.trim().slice(0, 60));
   // The same console again starts from nothing: what is left of the last try ends first, and the page waits for that.
   assert.match(page, /if \(problem\) fail\(problem\); else connect\(\);/);
@@ -245,10 +310,13 @@ test('a try that failed leaves the light where it was, and offers the same conso
   assert.match(read('src/preload.js'), /start: \(name, fresh\) => ipcRenderer\.invoke\('ps:start', name, fresh === true\)/);
   assert.match(read('src/main.js'), /bridge\.start\(String\(name\), fresh === true\)/);
   assert.match(bridge, /start\(name, fresh = false\)/);
-  assert.match(bridge, /child\.once\('exit', done\)/);
   // A try that failed must take its session on PSN away before the program ends: while it is there, PSN makes no new
   // one, and the same console again fails at once. chiaki-ng deletes it when it deletes its own session, so that comes first.
-  assert.match(read('scripts/chiaki/padbridge.cpp'), /answer\(\{\{"error", error\}\}\);[^}]*QCoreApplication::sendPostedEvents\(nullptr, QEvent::DeferredDelete\);\s*_exit\(1\);/);
+  const cpp = read('scripts/chiaki/padbridge.cpp');
+  assert.match(cpp, /void leave\(int code\)\n\{\n\tQCoreApplication::sendPostedEvents\(nullptr, QEvent::DeferredDelete\);\n\t_exit\(code\);\n\}/);
+  assert.match(cpp, /answer\(\{\{"error", error\}\}\);[^}]*\{ leave\(1\); \}, Qt::QueuedConnection\);/);
+  // A stream that is over ends the same way, with no window of chiaki-ng taken apart.
+  assert.match(cpp, /&QmlBackend::sessionChanged, &app, \[\]\(StreamSession \*session\) \{ if\(!session\) leave\(0\); \}\);/);
 });
 
 test('every model of console has its picture, and the player says which one a console is', () => {

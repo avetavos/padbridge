@@ -11,7 +11,8 @@
 //   chiaki padbridge stream <duid>     plays on that console through PSN, wherever it is, until the stream ends
 //
 // The answer is one line on stdout: PADBRIDGE and JSON. No answer carries a token or a key.
-// stream answers only when it cannot play.
+// stream answers only when it cannot play, or when the console wants the login passcode of its user first.
+// A stream, this one and chiaki-ng's own for a console at home, is spoken to by stdin: see PadBridgeWatch().
 
 #include "jsonrequester.h"
 #include "psnaccountid.h"
@@ -30,14 +31,20 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QSocketNotifier>
 #include <QTimer>
 #include <QUrl>
 #include <QUrlQuery>
 #include <QtConcurrent>
 
+#include <cerrno>
 #include <cstdio>
 #include <iostream>
 #include <string>
+#include <thread>
+#include <unistd.h>
+
+void PadBridgeWatch(QCoreApplication &app, QmlMainWindow &window);
 #include <unistd.h>
 
 namespace {
@@ -219,6 +226,16 @@ int enroll(QCoreApplication &app, Settings *settings, const QString &duid)
 	return answer({{"name", name}});
 }
 
+// The end of a stream, once chiaki-ng has let its session go. Deleting that comes first: it tells the console, and takes
+// the session on PSN away, and while that one is there PSN makes no new one: the same console again fails at once.
+// Then out, and not by the end of main(): taking the window apart crashes now and then, in a thread of chiaki-ng
+// that is still asking PSN for consoles.
+[[noreturn]] void leave(int code)
+{
+	QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+	_exit(code);
+}
+
 // A console that is not on this network. chiaki-ng finds the way to it through PSN, wakes it and
 // registers for this one session. The picture goes where CHIAKI_STREAM_OUT_URL says, as for a console at home.
 int play(QCoreApplication &app, Settings *settings, const QString &duid)
@@ -228,6 +245,7 @@ int play(QCoreApplication &app, Settings *settings, const QString &duid)
 		return answer(failed("psn"));
 	StreamSessionConnectInfo info(settings, CHIAKI_TARGET_PS5_1, QString(), QString(), QByteArray(), QByteArray(), QString(), duid, false, false, false, false);
 	QmlMainWindow window(info);   // chiaki-ng streams in its window, and this one is never shown
+	PadBridgeWatch(app, window);
 	QmlBackend *backend = window.getBackend();
 	// chiaki-ng tells a failure in that window, where nobody is looking, and waits there.
 	QObject::connect(backend, &QmlBackend::connectStateChanged, &app, [backend] {
@@ -240,24 +258,47 @@ int play(QCoreApplication &app, Settings *settings, const QString &duid)
 			default: return;
 		}
 		answer({{"error", error}});
-		// Right after this chiaki-ng lets its session go, and deleting that takes the session on PSN away. It must be
-		// gone before the end: while it is there PSN makes no new one, and the same console again fails at once.
-		QMetaObject::invokeMethod(QCoreApplication::instance(), [] {
-			QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
-			_exit(1);
-		}, Qt::QueuedConnection);
+		// Right after this chiaki-ng lets its session go.
+		QMetaObject::invokeMethod(QCoreApplication::instance(), [] { leave(1); }, Qt::QueuedConnection);
 	});
-	// The session is there only once the way through PSN is: chiaki-ng's own "quit when it ends" comes too early for it.
-	QObject::connect(backend, &QmlBackend::sessionChanged, &app, [&app](StreamSession *session) {
-		if(session)
-			QObject::connect(session, &StreamSession::SessionQuit, &app, &QCoreApplication::quit, Qt::QueuedConnection);
-		else
-			app.quit();
-	});
-	return app.exec();
+	return app.exec();   // until PadBridgeWatch() sees the stream end
 }
 
 } // namespace
+
+// A stream has no window to ask or to be closed in, so the app speaks to it by stdin: a line is the login
+// passcode of the console's user, which chiaki-ng would ask for in a dialog, and the end of stdin is the word to stop.
+void PadBridgeWatch(QCoreApplication &app, QmlMainWindow &window)
+{
+	QmlBackend *backend = window.getBackend();
+	static bool given = false;   // asked again after a passcode: that one was wrong
+	QObject::connect(backend, &QmlBackend::sessionPinDialogRequested, &app, [] { answer({{"pin", given ? "wrong" : "wanted"}}); });
+	// No session any more: the stream is over, or could not start, which chiaki-ng would tell in its window and stay.
+	QObject::connect(backend, &QmlBackend::sessionChanged, &app, [](StreamSession *session) { if(!session) leave(0); });
+	QSocketNotifier *said = new QSocketNotifier(STDIN_FILENO, QSocketNotifier::Read, &app);
+	QObject::connect(said, &QSocketNotifier::activated, &app, [backend, said] {
+		char text[64];
+		ssize_t length = read(STDIN_FILENO, text, sizeof text);
+		if(length < 0 && errno == EINTR)
+			return;
+		if(length > 0)
+		{
+			given = true;
+			backend->enterPin(QString::fromLatin1(text, length).trimmed());
+			return;
+		}
+		said->setEnabled(false);
+		// chiaki-ng takes no SIGTERM once SDL is up. While the way through PSN is still being made there is no stream
+		// to stop: the try is called off as the button of its window does, and ends as one that failed.
+		QmlBackend::PsnConnectState state = backend->connectState();
+		if(state == QmlBackend::PsnConnectState::InitiatingConnection || state == QmlBackend::PsnConnectState::RegisteringConsole)
+			backend->psnCancel(false);
+		else
+			backend->stopSession(false);
+		// Whatever comes of that. On a thread of its own: letting the session go has once held this one for 20 s.
+		std::thread([] { sleep(5); _exit(0); }).detach();
+	});
+}
 
 int PadBridgeCommand(QCoreApplication &app, const QStringList &args, Settings *settings)
 {

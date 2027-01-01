@@ -22,6 +22,10 @@
   <div id="status">
     <p id="note"></p>
     <p id="failed" hidden><button id="retry">ลองอีกครั้ง</button> <button id="back">กลับไปหน้าเลือกเครื่อง</button></p>
+    <form id="pin" hidden>
+      <input id="digits" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off" required aria-label="รหัสผ่านเข้าสู่ระบบ PS5 ตัวเลข 4 หลัก">
+      <button>ยืนยัน</button> <button type="button" id="leave">กลับไปหน้าเลือกเครื่อง</button>
+    </form>
   </div>
   <p><button id="signin" hidden>ลงชื่อเข้าใช้ PlayStation Network</button></p>
   <script src="page.js"></script>
