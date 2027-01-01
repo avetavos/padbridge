@@ -3,6 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const { gunzipSync } = require('node:zlib');
 const { packList, openList } = require('../src/subtitle-list');
+const { codeOf } = require('../src/subtitle-text');
 const { screens } = require('../scripts/subtitle-list');
 
 const open = (pairs) => openList(gunzipSync(packList(pairs)));
@@ -52,4 +53,7 @@ test('the list takes new Thai before drafts, and no draft in another voice', () 
   assert.deepEqual(screens(rows, new Map([['m/5', 'ขายไปแล้ว']])), [['Wait.', 'รอ'], ['Get the boat.', 'ไปเอาเรือ'], ['Who are you?', ''], ['Behind you.', 'ข้างหลัง'], ['I sold it.', 'ขายไปแล้ว'],
     ['Come in, have some rice.', 'เข้ามา กินข้าวก่อน'], ['A loan for a scooter.', 'กู้ซื้อสกู๊ตเตอร์']]);
   assert.deepEqual(screens(rows, new Map([['m/1', 'เดี๋ยว | เอาเรือมาเลย']])).slice(0, 2), [['Wait.', 'เดี๋ยว'], ['Get the boat.', 'เอาเรือมาเลย']]);
+  // The Thai of the shared store comes before a draft, and after new Thai.
+  const stored = new Map([['Who are you', 'แกใครวะ'], ['Behind you', 'อยู่ข้างหลัง'], ['I sold it', 'ขายทิ้งละ']].map(([english, thai]) => [codeOf(english), thai]));
+  assert.deepEqual(screens(rows, new Map([['m/5', 'ขายไปแล้ว']]), stored).slice(2, 5), [['Who are you?', 'แกใครวะ'], ['Behind you.', 'อยู่ข้างหลัง'], ['I sold it.', 'ขายไปแล้ว']]);
 });
