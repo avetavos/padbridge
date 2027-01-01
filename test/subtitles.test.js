@@ -4,7 +4,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
-const { soften, createTracker } = require('../src/subtitles-page');
+const { BAND, soften, restOf, createTracker } = require('../src/subtitles-page');
 const { keyOf, thaiOnly, createTranslator } = require('../src/subtitles');
 const { codeOf } = require('../src/subtitle-text');
 const { sanitize } = require('../src/config');
@@ -83,6 +83,95 @@ test('a row missed in the first picture of its line joins it a picture later', (
 test('signs in the world, too big or too small for a subtitle, are not lines', () => {
   const lines = createTracker();
   for (const now of [0, 30, 60]) assert.deepEqual(lines.see([{ ...row('SEAHAWK'), h: 70 }, { ...row('Find the keys'), h: 14 }], now).ask, []);
+});
+
+test('how white the place of the rest of a row is tells a piece of a line from words that are all there', () => {
+  const grey = new Uint8Array(BAND.width * BAND.height).fill(255);
+  // A row read from 700 to 1100 is 180 off the middle: the rest of a centred row would be from 340 to 700.
+  const piece = { x: 700, y: 70, w: 400, h: 30 };
+  assert.equal(restOf(piece, grey), 0);
+  for (let y = 75; y < 85; y++) grey.fill(0, y * BAND.width + 400, y * BAND.width + 600);      // letters that the reader lost
+  assert.ok(Math.abs(restOf(piece, grey) - 200 * 10 / (360 * 30)) < 0.001);
+  assert.equal(restOf({ x: 300, y: 10, w: 300, h: 30 }, grey), 0);        // off to the left: the rest would be from 600 to 1140
+  assert.equal(restOf({ x: 0, y: 70, w: 1440, h: 30 }, grey), 1);         // nowhere to look: it may be a piece
+});
+
+test('words that are all there and not in the middle are not a subtitle: a notice of the console is never asked for', () => {
+  const lines = createTracker();
+  const notice = { ...row('Someone has started playing remotely.', 85, 540, 440), h: 25, rest: 0 };      // 40 off the middle, on its own plate
+  for (let now = 0; now <= 3000; now += 60) assert.deepEqual(lines.see([notice], now).ask, []);
+  assert.equal(lines.unsure(), false);
+});
+
+test('a piece of a row that is there is not a line of its own: the line stays, and its Thai where it was', () => {
+  const lines = createTracker();
+  const whole = row('When the tide comes in we take the long road home.', 70, 220, 1000);
+  for (const now of [0, 30, 60]) lines.see([whole], now);
+  lines.heard(1, 'พอน้ำขึ้นเราอ้อมกลับบ้าน', 'relay', 700);
+  // Over a bright picture the reader loses words: the end alone, or two pieces with the word between them lost.
+  const end = [{ ...row('we take the long road home.', 70, 700, 520), rest: 0.2 }];
+  const two = [{ ...row('When the tide', 70, 220, 260), rest: 0.2 }, { ...row('in we take the long road home.', 70, 640, 580), rest: 0.2 }];
+  for (let now = 720; now <= 2400; now += 60) {
+    assert.deepEqual(lines.see(now % 120 ? end : two, now).ask, []);
+    assert.deepEqual(lines.shown(now), [{ id: 1, thai: 'พอน้ำขึ้นเราอ้อมกลับบ้าน', box: { x: 220, y: 70, w: 1000, h: 36 }, second: false }]);
+  }
+});
+
+test('a piece of no row that is known waits 0.6 s for the whole row, and is a line after that', () => {
+  const piece = { ...row('we take the long road home.', 70, 700, 520), rest: 0.2 };
+  const never = createTracker();                               // some rows are never read whole
+  for (let now = 0; now < 600; now += 60) assert.deepEqual(never.see([piece], now).ask, []);
+  assert.deepEqual(never.see([piece], 600).ask, [{ id: 1, text: 'we take the long road home.' }]);
+
+  const lines = createTracker();
+  const whole = row('When the tide comes in we take the long road home.', 70, 220, 1000);
+  for (const now of [0, 60, 120]) assert.deepEqual(lines.see([piece], now).ask, []);
+  assert.deepEqual(lines.see([whole], 180).ask, []);
+  assert.deepEqual(lines.see([whole], 240).ask, [{ id: 1, text: 'When the tide comes in we take the long road home.' }]);
+  for (let now = 300; now <= 1200; now += 60) assert.deepEqual(lines.see(now % 120 ? [whole] : [piece], now).ask, []);      // the piece is never asked for
+});
+
+test('the place of the Thai does not follow every reading: it grows when it must, and moves when the line does', () => {
+  const lines = createTracker();
+  const upper = 'If the gate is shut when we get there,', lower = 'we go round the back.';
+  for (const now of [0, 30, 60]) lines.see([row(upper, 14, 270, 900), row(lower, 71, 470, 500)], now);
+  lines.heard(1, 'ถ้าประตูปิด เราอ้อมไปข้างหลัง', 'relay', 700);
+  const place = { x: 270, y: 14, w: 900, h: 93 };
+  assert.deepEqual(lines.shown(710)[0].box, place);
+  // The lower row is lost for half a second, and the upper one is read a little narrower and lower.
+  for (let now = 720; now <= 1260; now += 60) {
+    assert.deepEqual(lines.see([row(upper, 16, 273, 894)], now).ask, []);
+    assert.deepEqual(lines.shown(now)[0].box, place);
+  }
+  // The lower row is read again: it is the line's row, not a line to ask for. A few pixels wider is still the same place.
+  for (let now = 1320; now <= 1500; now += 60) {
+    assert.deepEqual(lines.see([row(upper, 13, 267, 906), row(lower, 71, 470, 500)], now).ask, []);
+    assert.deepEqual(lines.shown(now), [{ id: 1, thai: 'ถ้าประตูปิด เราอ้อมไปข้างหลัง', box: place, second: false }]);
+  }
+  // A blurred picture gives a row much wider than it is: the Thai covers that, and stays so.
+  lines.see([row(upper, 14, 220, 1000), row(lower, 71, 470, 500)], 1560);
+  assert.deepEqual(lines.shown(1570)[0].box, { x: 220, y: 13, w: 1000, h: 94 });      // with the pixel that an earlier reading had above
+  lines.see([row(upper, 14, 270, 900), row(lower, 71, 470, 500)], 1620);
+  assert.deepEqual(lines.shown(1630)[0].box, { x: 220, y: 13, w: 1000, h: 94 });
+
+  // A line that goes up a row for the next speaker takes its Thai along.
+  const one = createTracker();
+  for (const now of [0, 30, 60]) one.see([row('Nobody told me about the dog.')], now);
+  one.heard(1, 'ไม่มีใครบอกเรื่องหมา', 'relay', 700);
+  assert.deepEqual(one.shown(710)[0].box, { x: 420, y: 70, w: 600, h: 36 });
+  one.see([row('Nobody told me about the dog.', 13), row('There is always a dog.', 70, 520, 400)], 760);
+  assert.deepEqual(one.shown(770)[0].box, { x: 420, y: 13, w: 600, h: 36 });
+});
+
+test('a line that the reader lost for a moment goes on when its words are read again: it is not asked for twice', () => {
+  const lines = createTracker();
+  for (const now of [0, 30, 60]) lines.see([row('Keep the engine running.')], now);
+  lines.heard(1, 'ติดเครื่องไว้', 'relay', 700);
+  for (let now = 720; now <= 1320; now += 60) lines.see([], now);                 // half a second of pictures with nothing read
+  for (let now = 1380; now <= 1620; now += 60) {
+    assert.deepEqual(lines.see([row('Keep the engine running.')], now).ask, []);
+    assert.deepEqual(lines.shown(now), [{ id: 1, thai: 'ติดเครื่องไว้', box: { x: 420, y: 70, w: 600, h: 36 }, second: false }]);
+  }
 });
 
 test('the Thai covers the whole line, centred, even when only a part of the row was read', () => {
