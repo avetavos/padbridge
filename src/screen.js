@@ -734,6 +734,40 @@ function createScan(parts, matcher) {
       const wide = last - first + 1;
       seen.ui = pink > 52 * 32 * 0.08 && first > 4 && wide > 34 && wide < 50 ? 'map' : 'list';
     } else if (!seen.blank) Object.assign(seen, findHud(grey.subarray(0, 640 * 480), known));
+    // The way to a destination is a line on the small map, pink in a mission, and then the dot where it ends. Shops and
+    // people are as pink, but with a drawing inside that leaves 3 to 5 px around it (1080p), and the line is 9 to 13
+    // wide. `way`: 'line' where squares of 5 points, 2 px apart, are pink all over: 0 or 1 of them end in a shop and up
+    // to 4 in the dot, and up to 55 and 273 in the lines of two drives. 'pink': anything else of that colour.
+    if (seen.map) {
+      const { x, y, w, h } = seen.at, step = w / 150, side = new Uint8Array(151);
+      // That line can cross the place of the distance and is as bright, but not white: 18 points at most, and 76 or more in
+      // the distances of 37 pictures, of the 864 there.
+      if (seen.route) {
+        let white = 0;
+        for (let j = 11; j < 29; j++) {
+          for (let i = 10; i < 58; i++) {
+            const at = (Math.round(y + j * step / 2) * 640 + Math.round(x + i * step / 2)) * 4, green = data[at + 1];
+            if (green > 170 && Math.abs(data[at] - green) < 40 && Math.abs(data[at + 2] - green) < 40) white += 1;
+          }
+        }
+        seen.route = white > 40;
+      }
+      const columns = Int32Array.from({ length: 150 }, (_, i) => Math.round(x + i * step) * 4);
+      let pink = 0, thick = 0;
+      for (let j = 0; j * step < h; j++) {
+        const row = Math.round(y + j * step) * 640 * 4;
+        for (let i = 0, corner = 0; i < 150; i++) {
+          const at = row + columns[i], red = data[at], up = side[i + 1];
+          if (red > 200 && red - data[at + 1] > 60 && data[at + 2] - data[at + 1] > 15 && red - data[at + 2] > 20) {
+            side[i + 1] = 1 + Math.min(side[i], up, corner);               // of the largest pink square that ends here
+            pink += 1;
+            if (side[i + 1] > 4) thick += 1;
+          } else side[i + 1] = 0;
+          corner = up;
+        }
+      }
+      if (pink > 10) seen.way = thick > 10 ? 'line' : 'pink';
+    }
 
     if (wantWheel) {
       wheel ??= new Uint8Array(400 * 345);
@@ -743,8 +777,12 @@ function createScan(parts, matcher) {
     if (prompts) {
       // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
       // The last line can name what a button is held for, and shows it held from the start.
-      const held = down.filter((button) => !/^([ABXY]|MENU)$/.test(button)).map((button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 }));
-      corner = search(988, 464, 292, 256, [...corner, ...held]).filter(({ x, y }) => x >= 1040 && y >= 480)
+      const last = (button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 });
+      const held = down.filter((button) => !/^([ABXY]|MENU)$/.test(button)).map(last);
+      // A round one that is down is told by hardly more than its disc, and LT looks like that as well. So only where the
+      // game is known to show one from the start: the sign to skip a scene, on the black bar, comes up when A is down.
+      const skip = seen.bars !== false && down.includes('A') ? [last('A')] : [];
+      corner = search(988, 464, 292, 256, [...corner, ...held, ...skip]).filter(({ x, y }) => x >= 1040 && y >= 480)
         .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 3)))
         .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
       // The list of the game ends at 1244. One further in floats on something in the world.
