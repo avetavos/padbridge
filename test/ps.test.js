@@ -178,6 +178,19 @@ test('while a console is being reached the page says so by its name and somethin
   assert.match(style, /@media \(prefers-reduced-motion: reduce\) \{\s*body:is\(\.waiting, \.failed\)::before, body:is\(\.waiting, \.failed\)::after \{ animation: breathe [\d.]+s [^;}]*infinite/);
 });
 
+test('the PlayStation pages wear the dark of the PS App, and each window opens in that colour', () => {
+  const style = read('src/playstation/style.css'), main = read('src/main.js');
+  // Measured from the owner's pictures of the PS App: the page, and the card on it.
+  assert.match(style, /body\.choosing \{ background: #121314;/);
+  assert.match(style, /#consoles \.play \{[^}]*background: #1c1d1f;/);
+  // A window that opened white would flash before the dark page is drawn.
+  assert.match(main, /backgroundColor: ps \? '#121314' : '#000000'/);
+  assert.match(main, /title: 'ลงชื่อเข้าใช้ PlayStation Network', backgroundColor: '#121314'/);
+  // Dark scrollbars with the dark page, and a ring for the button the keyboard is on.
+  assert.match(style, /color-scheme: dark/);
+  assert.match(style, /button:focus-visible \{[^}]*outline: 2px solid #fff/);
+});
+
 test('a try that failed leaves the light where it was, and offers the same console again or the list', () => {
   const page = read('src/playstation/page.js'), style = read('src/playstation/style.css'), bridge = read('src/ps.js'), html = read('src/playstation/index.html');
   // The same light as in the wait, stopped: the rule that stops it comes after every rule that sets the animation.

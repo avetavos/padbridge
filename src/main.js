@@ -171,7 +171,7 @@ function openPlay() {
   const ps = config.platform === 'ps';
   playUrl = ps ? PS_URL : PLAY_URL;
   playWindow = new BrowserWindow({
-    width: 1280, height: 760, title: ps ? 'PlayStation Remote Play' : 'Remote Play', backgroundColor: ps ? '#ffffff' : '#000000',   // the page of consoles is light
+    width: 1280, height: 760, title: ps ? 'PlayStation Remote Play' : 'Remote Play', backgroundColor: ps ? '#121314' : '#000000',   // the page of consoles is dark, but not black
     // The sound of the PlayStation starts with the picture, before the player has clicked.
     webPreferences: webPreferences(ps ? { partition: PS_PARTITION, backgroundThrottling: false, autoplayPolicy: 'no-user-gesture-required' }
       : { partition: PLAY_PARTITION, backgroundThrottling: false }),
@@ -230,7 +230,7 @@ async function signInToPSN(fresh) {
     let address = '';
     // Our own words on top (signin.html), and Sony's page under them in a view of its own.
     psnWindow = new BrowserWindow({
-      parent: playWindow, width: 520, height: 760, title: 'ลงชื่อเข้าใช้ PlayStation Network', backgroundColor: '#ffffff',
+      parent: playWindow, width: 520, height: 760, title: 'ลงชื่อเข้าใช้ PlayStation Network', backgroundColor: '#121314',
       webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
     });
     psnWindow.loadFile(path.join(__dirname, 'playstation', 'signin.html'));
