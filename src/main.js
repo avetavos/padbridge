@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, WebContentsView, dialog, globalShortcut, ipcMa
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { BUTTONS, APP_ACTIONS, COMMANDS, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes } = require('./config');
+const { BUTTONS, APP_ACTIONS, COMMANDS, commandsFor, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes } = require('./config');
 
 const { forComputer, ...KEY_NAMES } = require('./keynames');
 const { layout, createRecognizer } = require('./recognition');
@@ -265,9 +265,9 @@ async function signInToPSN(fresh) {
 // ── IPC ──
 ipcMain.on('profile:get', (e) => { e.returnValue = activeProfile(); });
 ipcMain.on('overlay:get', (e) => {
-  e.returnValue = { keys: OVER_GAME.keys, appActions: APP_ACTIONS, commands: COMMANDS, nativeMouse: !!nativeMouse,
-    ocrLayout: recognize ? layout : null, presence: !!readPresence,
-    console: e.sender === playWindow?.webContents && playUrl === PS_URL ? 'PlayStation' : 'Xbox',
+  const console = e.sender === playWindow?.webContents && playUrl === PS_URL ? 'PlayStation' : 'Xbox';
+  e.returnValue = { keys: OVER_GAME.keys, appActions: APP_ACTIONS, commands: commandsFor(console), nativeMouse: !!nativeMouse,
+    ocrLayout: recognize ? layout : null, presence: !!readPresence, console,
     shadow: e.sender === playWindow?.webContents && e.senderFrame === e.sender.mainFrame ? shadow?.label : null };
 });
 ipcMain.handle('game:shadow', (e, pixels, baseline, stream) => {

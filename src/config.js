@@ -46,6 +46,7 @@ const APP_ACTIONS = [
  *   slot    pick this slot of the weapon wheel, clockwise from the top;  turn: go this many further
  *   move    walking and driving: a key held while the situation changes goes on with its new meaning
  *   opens   what is on screen while the key is down; those keys then come first
+ *   ps      what it does on a PlayStation instead, whose pad to touch is a button more
  *
  * `when` tells the player what brings a set of keys up.
  */
@@ -60,7 +61,8 @@ const AUTO_DRIVE = [[['RT'], 150, 'autodrive'], [[], 3500, 'autodrive'], [['B'],
 const MOVING = [
   cmd('FOCUS', 'Focus', ['CapsLock'], { hold: ['LS', 'RS'] }),
   cmd('LOOK_BACK', 'มองหลัง / ซูมตอนเล็ง', ['KeyC'], { hold: ['RS'] }),
-  cmd('CAMERA', 'เปลี่ยนมุมกล้อง', ['KeyV'], { hold: ['VIEW'] }),
+  // On a PlayStation the game has the map where an Xbox has this, and shows no button for it on any page of its scheme.
+  cmd('CAMERA', 'เปลี่ยนมุมกล้อง (Xbox เท่านั้น)', ['KeyV'], { hold: ['VIEW'], ps: { hold: [] } }),
   cmd('STICK', 'บิดหรือหมุนของด้วยเมาส์ในมินิเกม (ค้าง)', ['KeyJ'], { stick: true }),
   cmd('HALF_LT', 'เบรกหรือเล็งเบาๆ (ค้าง, 7 ลด 8 เพิ่ม)', ['KeyU'], { half: 'LT' }), cmd('HALF_RT', 'เร่งหรือยิงเบาๆ (ค้าง, 9 ลด 0 เพิ่ม)', ['KeyO'], { half: 'RT' }),
 ];
@@ -74,7 +76,8 @@ const PARTNER = [
   cmd('SWITCH', 'สลับ Jason / Lucia', ['F5'], { steps: [[['RIGHT'], DPAD_HOLD], [['RIGHT', 'RB'], 120], [['RIGHT'], 80]] }),
 ];
 const SYSTEM = [
-  cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100], [[], 2500, 'map']], alone: true }),
+  // An Xbox has no button for the map. A PlayStation has: its pad to touch, which is sent for View.
+  cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100], [[], 2500, 'map']], alone: true, ps: { hold: ['VIEW'] } }),
   cmd('PAUSE', 'เมนูของเกม (Esc เปิดได้เสมอ)', [], { hold: ['MENU'] }),
   cmd('GUIDE', 'ปุ่ม Xbox (PlayStation: ชุดปุ่มหน้าเครื่อง)', ['F9'], { hold: ['GUIDE'] }),
   // For whatever the game or the console asks when PadBridge does not know that something is open.
@@ -355,6 +358,9 @@ const COMMANDS = {
 };
 /** Every command of a situation, in one list. */
 const commandsOf = (layer) => Object.values(COMMANDS[layer].groups).flat();
+/** The sets of keys as the page of a console gets them: on a PlayStation a command with `ps` does that. */
+const commandsFor = (console) => (console !== 'PlayStation' ? COMMANDS : Object.fromEntries(Object.entries(COMMANDS).map(([set, { groups, ...rest }]) =>
+  [set, { ...rest, groups: Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.map(({ id, label, keys, ps, ...does }) => ({ id, label, keys, ...(ps ?? does) }))])) }])));
 const LAYERS = Object.keys(COMMANDS);
 
 // deadzone..fps describe how the game turns the camera, measured with Look Sensitivity 14, Response
@@ -455,4 +461,4 @@ function changes(config) {
   return { ...config, profiles: { gta6 } };
 }
 
-module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes };
+module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, commandsFor, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes };

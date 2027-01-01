@@ -1223,6 +1223,22 @@ test('a PlayStation does not tell what is in front: F9 says its own pages are, a
   assert.deepEqual(sends('Space'), ['A']);
 });
 
+test('on a PlayStation the pad to touch opens the map: M presses it, not through the menu, and V does not', async () => {
+  const sends = (world, code) => { world.down(code); world.wait(60); const using = world.using(); world.up(code); world.wait(60); return using; };
+  const ps = await makeWorld({}, { ps: true });
+  startGame(ps, {}).wait(2500);
+  assert.deepEqual(sends(ps, 'KeyM'), ['VIEW'], 'the pad to touch, which the bridge sends for View');
+  ps.wait(2000);
+  assert.deepEqual(ps.using(), [], 'and nothing after it: no steps through a menu');
+  assert.deepEqual(sends(ps, 'KeyV'), [], 'the game has no button for the camera there');
+  assert.equal(ps.labels.VIEW, 'M', 'the key on the pad to touch, where the game draws it');
+  // An Xbox has no button for the map: View is the camera there.
+  const { world } = await play();
+  assert.deepEqual(sends(world, 'KeyV'), ['VIEW']);
+  assert.deepEqual(sends(world, 'KeyM'), ['MENU'], 'the way through the menu');
+  assert.equal(world.labels.VIEW, 'V');
+});
+
 test('on an Xbox the button of the console changes no keys: the console says itself what is in front', async () => {
   const { world, game } = await play();
   world.tap('F9');

@@ -2,7 +2,7 @@
 /* Runs the page side of src/preload.js outside a browser, with a clock the test controls. */
 const fs = require('node:fs');
 const path = require('node:path');
-const { APP_ACTIONS, COMMANDS, sanitize } = require('../src/config');
+const { APP_ACTIONS, COMMANDS, commandsFor, sanitize } = require('../src/config');
 
 const source = fs.readFileSync(path.join(__dirname, '../src/preload.js'), 'utf8');
 const assets = { keys: require('../src/keynames'), appActions: APP_ACTIONS, commands: COMMANDS };
@@ -53,7 +53,7 @@ async function makeWorld(mouse = {}, { shadow = false, keys = {}, ps = false } =
   const nothing = () => {};
   let escape, labels;
   const reported = [];                      // what the main process is told about the mouse
-  const more = { shadow, ocrLayout: mouse.hudOCR && require('../src/recognition').layout, console: ps ? 'PlayStation' : 'Xbox' };
+  const more = { shadow, ocrLayout: mouse.hudOCR && require('../src/recognition').layout, console: ps ? 'PlayStation' : 'Xbox', commands: commandsFor(ps ? 'PlayStation' : 'Xbox') };
   const api = install(profile, nothing, false, nothing, (on) => reported.push(on), (fn) => { escape = fn; }, { ...assets, ...more }, nothing, (mode, next) => { labels = next; });
   new window.RTCPeerConnection().createDataChannel('message');
 

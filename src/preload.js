@@ -1288,7 +1288,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (command.opens === 'phone') used.phone = now;
     // What this brings up is not the phone, however short ago that was put away.
     else if (!open && (command.steps || command.hold?.some((button) => button === 'Y' || button === 'MENU'))) used.phone = -Infinity;
-    if (open || command.opens || command.steps || command.id === 'PAUSE' || command.id === 'VEHICLE') used.key = now;
+    if (open || command.opens || command.steps || /^(PAUSE|VEHICLE|MAP)$/.test(command.id)) used.key = now;
     if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
 
     if (inStudio(now)) sight.bareAt = command.hold?.[0] === 'Y' ? now : command.hold?.[0] === 'B' ? 0 : sight.bareAt;
