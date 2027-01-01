@@ -777,8 +777,12 @@ function createScan(parts, matcher) {
     if (prompts) {
       // With some room above and to the left, for a ring or the word "hold" beside a button at the edge.
       // The last line can name what a button is held for, and shows it held from the start.
-      const held = down.filter((button) => !/^([ABXY]|MENU)$/.test(button)).map((button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 }));
-      corner = search(988, 464, 292, 256, [...corner, ...held]).filter(({ x, y }) => x >= 1040 && y >= 480)
+      const last = (button) => ({ button, x: 1244, y: 690, size: 17, wide: 17 });
+      const held = down.filter((button) => !/^([ABXY]|MENU)$/.test(button)).map(last);
+      // A round one that is down is told by hardly more than its disc, and LT looks like that as well. So only where the
+      // game is known to show one from the start: the sign to skip a scene, on the black bar, comes up when A is down.
+      const skip = seen.bars !== false && down.includes('A') ? [last('A')] : [];
+      corner = search(988, 464, 292, 256, [...corner, ...held, ...skip]).filter(({ x, y }) => x >= 1040 && y >= 480)
         .map((hit) => steady(hit, corner.find((old) => old.button === hit.button && apart(old, hit) < 3)))
         .sort((a, b) => (Math.abs(a.y - b.y) > 6 ? a.y - b.y : a.x - b.x));
       // The list of the game ends at 1244. One further in floats on something in the world.

@@ -5,6 +5,7 @@ const { readFileSync } = require('node:fs');
 const { runInNewContext } = require('node:vm');
 const { setImmediate } = require('node:timers/promises');
 const { findHud, findExit, findSlot, findRing, createScan, PARTS } = require('../src/screen');
+const { createMatcher } = require('../src/prompts');
 const { layout } = require('../src/recognition');
 const { makeWorld } = require('./world');
 
@@ -247,7 +248,7 @@ test('the ring of a lock has a track, a bright marker and dark lettering', () =>
 });
 
 /** What the reader makes of a 1080p picture, given as the brightness or the [red, green, blue] at (x, y). */
-function readPicture(picture) {
+function readPicture(picture, job, matcher = () => () => []) {
   const parts = [];
   globalThis.OffscreenCanvas = class {
     getContext(kind) {
@@ -269,7 +270,7 @@ function readPicture(picture) {
       };
     }
   };
-  try { return createScan(PARTS, () => () => [])({}, { width: 1920, height: 1080 }); }
+  try { return createScan(PARTS, matcher)({}, { width: 1920, height: 1080, ...job }, () => {}); }
   finally { delete globalThis.OffscreenCanvas; }
 }
 test('the black bars of the cinematic camera', () => {
@@ -285,6 +286,17 @@ test('the black bars of the cinematic camera', () => {
   assert.equal(read((x, y) => (y < 540 ? 1 : world(x, y))), false, 'a black sky');
 });
 
+test('the sign to skip a scene comes up with its A down already, and has a label from then on', () => {
+  // As on an Xbox: a disc of 14 px at 720p, a grey ring, and a letter that the stream washes out.
+  const sign = (x, y) => { const r = Math.hypot(x - 1866.3, y - 1037.2); return r < 10.8 ? (Math.abs(y - 1037) < 2 && r < 4 ? 205 : 252) : r > 16.8 && r < 21 ? 115 : undefined; };
+  const bars = (x, y) => (y < 60 || y >= 1020 ? 0 : 90 + (x + y) % 40), world = () => 40;
+  const look = (behind, down, drawn = sign) => readPicture((x, y) => drawn(x, y) ?? behind(x, y), { prompts: true, down }, createMatcher).hits.map(({ button, ring, held }) => [button, ring, held]);
+  assert.deepEqual(look(bars, ['A']), [['A', true, 0]]);
+  assert.deepEqual(look(bars, ['LB', 'A']), [['A', true, 0]], 'with another one');
+  assert.deepEqual(look(bars, []), [], 'nobody holds A');
+  assert.deepEqual(look(bars, ['A'], () => undefined), [], 'no sign');
+  assert.deepEqual(look(world, ['A']), [], 'outside of a scene it can be any button: LT is as pale');
+});
 test('the map is told from a list by the word MAP in pink among the tabs, three of them or four', () => {
   const exit = prompt('EXIT');
   // Tabs as [first x, last x] of their words at 1080p, and which one is written in pink.
