@@ -6,7 +6,10 @@
 const { spawn } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
+const { promisify } = require('node:util');
+const zlib = require('node:zlib');
 const { keyOf, codeOf, soFar, thaiOnly } = require('./subtitle-text');
+const { openList } = require('./subtitle-list');
 
 const BAND = 1440 * 120;                // pixels of the band, one grey byte each
 const GOOGLE = 'https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=th&dt=t&q=';
@@ -70,8 +73,9 @@ function createReader(script, log = () => {}) {
  * `draft` is told Google's line when the model has said nothing after `hold` ms. The model's Thai is not told
  * piece by piece: it grew from the left and then moved to the middle, and the Thai of the line before went when
  * the first word came. Whole at once, a line could be read for 0.25 s longer.
+ * `list` gives the Thai of the whole game when this computer has it, or null: it is asked first, and then nobody else.
  */
-function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900 }) {
+function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900, list = () => null }) {
   const known = new Map(), once = new Map(), asking = new Map();
   // `rules` names the rules the kept Thai was made with, `upTo` how far the relay's list has been read.
   let rules = '', upTo = 0, writing = null;
@@ -141,15 +145,19 @@ function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900 })
     const thai = await first;
     return thai ? { thai, from: 'google' } : null;
   }
+  /** The kept Thai of a line, or null: nobody is asked. `near`: of the line of the game that it must be, read with a wrong letter. */
+  function kept(text) {
+    const found = list()?.find(text), key = codeOf(text), thai = found && !found.near ? found.thai : known.get(key) ?? once.get(key);
+    return thai ? { thai, from: 'memory' } : found ? { thai: found.thai, from: 'near' } : null;
+  }
   function translate(text, draft) {
     if (keyOf(text).length < 2) return null;
-    const key = codeOf(text);
-    if (known.has(key) || once.has(key)) return { thai: known.get(key) ?? once.get(key), from: 'memory' };
+    const key = codeOf(text), has = kept(text);
+    if (has) return has;
     if (!asking.has(key)) asking.set(key, ask(text, key, draft).finally(() => asking.delete(key)));
     return asking.get(key);
   }
-  /** The kept Thai of a line, or null: nobody is asked. For the later readings of a line that was asked for already. */
-  translate.known = (text) => { const key = codeOf(text); return known.get(key) ?? once.get(key) ?? null; };
+  translate.known = kept;              // for the later readings of a line that was asked for already
   return translate;
 }
 
@@ -194,14 +202,23 @@ function start({ ipcMain, from, on, folder, relay, log, vision }) {
   // The first read an app ever makes on a Mac has macOS prepare the reader: 7 s on an idle M-series Mac, 40 s beside
   // a playing video, once for each version of macOS. So it is made as the app starts, before there is a game to read.
   if (vision && on()) read(new Uint8Array(BAND * 4));
-  const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: /^https?:\/\//.test(relay || '') ? relay : null });
+  // The Thai of the whole game, if this computer has it. Opened when the player wants Thai, not before: it takes 50 MB.
+  // It is read and unzipped beside the game; what is left holds the app up for 0.06 s, once.
+  let all = null, opening = null;
+  const list = () => {
+    opening ||= fs.promises.readFile(path.join(folder, 'subtitles-all.gz')).then(promisify(zlib.gunzip)).then((raw) => { all = openList(raw); say(`list of ${all.size} lines`); })
+      .catch((error) => { if (error.code !== 'ENOENT') say(`list not opened: ${error.message}`); });
+    return all;
+  };
+  if (on()) list();
+  const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: /^https?:\/\//.test(relay || '') ? relay : null, list });
   ipcMain.handle('subs:read', (e, grey) => (from(e) && on() ? read(grey) : { ms: 0, rows: [] }));
   ipcMain.handle('subs:translate', (e, text, id) => (from(e) && on() && typeof text === 'string'
     ? translate(text.slice(0, 300), (thai) => { if (!e.sender.isDestroyed()) e.sender.send('subs:draft', id, thai); }) : null));
   // No words of the game in the log: only how long the Thai took and where it came from.
   ipcMain.handle('subs:known', (e, text) => (from(e) && on() && typeof text === 'string' ? translate.known(text.slice(0, 300)) : null));
   ipcMain.on('subs:shown', (e, line) => {
-    if (from(e) && ['memory', 'relay', 'google', 'none'].includes(line?.from)) log('subs', `${line.from}${line.second ? ', second speaker' : ''}: read for certain after ${Math.round(line.sure) || 0} ms, Thai after ${Math.round(line.ms) || 0}, the model's in its place ${Math.round(line.swap) || 0}, on screen ${Math.round(line.life) || 0}, the Thai there for ${Math.round(line.there) || 0}, ${Math.round(line.letters) || 0} letters`);
+    if (from(e) && ['memory', 'near', 'relay', 'google', 'none'].includes(line?.from)) log('subs', `${line.from}${line.second ? ', second speaker' : ''}: read for certain after ${Math.round(line.sure) || 0} ms, Thai after ${Math.round(line.ms) || 0}, the model's in its place ${Math.round(line.swap) || 0}, on screen ${Math.round(line.life) || 0}, the Thai there for ${Math.round(line.there) || 0}, ${Math.round(line.letters) || 0} letters`);
   });
   ipcMain.on('subs:seen', (e, seen) => {
     const n = (value) => Math.round(+value) || 0;

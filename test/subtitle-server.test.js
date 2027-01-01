@@ -43,6 +43,8 @@ test('the central server asks the model once for a line, keeps its Thai under a 
   assert.deepEqual(await ask("Let's go, Jason."), [200, '~ไป\n~ไปกันเถอะ\n=ไปกันเถอะ\n']);
   assert.deepEqual(asked.map((one) => [one.address, one.key, one.model, one.stream, one.messages.map((said) => said.content)]),
     [['https://openrouter.ai/api/v1/chat/completions', 'Bearer the-key', 'openai/gpt-6-luna', true, [rules('a made-up state'), "<line>Let's go, Jason.</line>"]]]);
+  // Through the quick channel of the model's maker first, and its ordinary one when that is down.
+  assert.deepEqual(asked[0].provider, { order: ['openai/fast', 'openai'] });
   // Kept under the code of the line, with its English for the second look. The same line read another way is not asked again.
   assert.deepEqual(DB.rows(), [{ n: 1, code: codeOf("Let's go, Jason."), thai: 'ไปกันเถอะ', rules: name, english: "Let's go, Jason.", better: 0 }]);
   assert.deepEqual(await ask('Let’s go, Jason'), [200, '=ไปกันเถอะ\n']);

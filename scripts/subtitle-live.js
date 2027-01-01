@@ -7,7 +7,7 @@
 //   electron scripts/subtitle-live.js <recording.mp4> [seconds] [folder for pictures]
 //
 // The translator is the one PADBRIDGE_SUBS_RELAY names; without it every line goes to Google. (The app itself
-// asks the central server when the variable is not set.)
+// asks the central server when the variable is not set.) PADBRIDGE_SUBS_LIST names a list of subtitle-list.js to use.
 const { app, BrowserWindow, ipcMain } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -22,6 +22,7 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 app.whenReady().then(async () => {
   if (!clip) { console.log('which recording?'); app.exit(1); return; }
   const folder = fs.mkdtempSync(path.join(app.getPath('temp'), 'padbridge-subs-'));     // lines translated in this run only
+  if (process.env.PADBRIDGE_SUBS_LIST) fs.copyFileSync(process.env.PADBRIDGE_SUBS_LIST, path.join(folder, 'subtitles-all.gz'));
   const page = path.join(folder, 'page.html');
   fs.writeFileSync(page, `<body style="margin:0;background:#000;overflow:hidden"><video src="${pathToFileURL(path.resolve(clip)).href}" muted autoplay style="width:100vw;height:100vh;object-fit:contain"></video>`);
   const win = new BrowserWindow({
@@ -66,11 +67,11 @@ app.whenReady().then(async () => {
     await new Promise((done) => setTimeout(done, 3200));                               // the last lines are told when they are over
     const thai = lines.filter((line) => line.thai);
     const by = (from) => thai.filter((line) => line.from === from);
-    console.log(`\nplayed ${played.toFixed(0)} s of the recording | lines ${lines.length}, with Thai ${thai.length} (${['memory', 'relay', 'google'].map((from) => `${from} ${by(from).length}`).join(', ')})`);
+    console.log(`\nplayed ${played.toFixed(0)} s of the recording | lines ${lines.length}, with Thai ${thai.length} (${['memory', 'near', 'relay', 'google'].map((from) => `${from} ${by(from).length}`).join(', ')})`);
     console.log(`read for certain after ${middle(lines.map((line) => line.sure))} ms in the middle, 9 in 10 within ${most(lines.map((line) => line.sure))} ms`);
     const swapped = thai.filter((line) => line.swap);
     if (swapped.length) console.log(`the model's Thai took the place of Google's while the line was there: ${swapped.length} lines, after ${middle(swapped.map((line) => line.swap))} ms in the middle`);
-    for (const from of ['memory', 'relay', 'google']) if (by(from).length) console.log(`${from}: Thai after ${middle(by(from).map((line) => line.ms))} ms in the middle, 9 in 10 within ${most(by(from).map((line) => line.ms))} ms`);
+    for (const from of ['memory', 'near', 'relay', 'google']) if (by(from).length) console.log(`${from}: Thai after ${middle(by(from).map((line) => line.ms))} ms in the middle, 9 in 10 within ${most(by(from).map((line) => line.ms))} ms`);
     console.log(`Thai over the line for 3/4 of its time or more: ${thai.filter((line) => line.ms <= line.life / 4).length} | for half or more: ${thai.filter((line) => line.ms <= line.life / 2).length} | while it was there: ${thai.filter((line) => line.ms < line.life).length} | only after it went: ${thai.filter((line) => line.ms >= line.life).length} | never: ${lines.length - thai.length}`);
     // What the reader is asked to do.
     const rest = (line) => line.there, fast = (line) => line.letters / Math.max(line.there, 1) * 1000;

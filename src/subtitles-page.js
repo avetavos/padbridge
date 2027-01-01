@@ -211,7 +211,8 @@ function createTracker() {
       // Better Thai for a line that has Thai: it takes its place while the line is there. Over a line that
       // went, the eye is on the next one, and a change would only be a flicker.
       // Kept Thai is the best there is: what comes later is the answer for the words as they were first read.
-      if (line.gone !== null || thai === line.thai || line.from === 'memory') return;
+      // So is the Thai of the line that a wrong reading must be (`near`), until the line is read right.
+      if (line.gone !== null || thai === line.thai || line.from === 'memory' || (line.from === 'near' && from !== 'memory')) return;
       line.swap = now;
     }
     Object.assign(line, { thai, from, at: line.at ?? now });
@@ -377,7 +378,7 @@ function watchSubtitles(ipc) {
       }
       for (const row of read.rows) row.rest = restOf(row, grey);
       const { ask, ended, peek } = tracker.see(read.rows, now);
-      for (const line of peek) ipc.invoke('subs:known', line.text).then((thai) => { if (thai) tracker.heard(line.id, thai, 'memory', performance.now()); }).catch(() => {});
+      for (const line of peek) ipc.invoke('subs:known', line.text).then((kept) => { if (kept?.thai) tracker.heard(line.id, kept.thai, kept.from, performance.now()); }).catch(() => {});
       for (const line of ask) {
         ipc.invoke('subs:translate', line.text, line.id)
           .then((answer) => { if (answer?.thai) tracker.heard(line.id, answer.thai, answer.from, performance.now()); })

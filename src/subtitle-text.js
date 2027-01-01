@@ -33,8 +33,9 @@ function thaiOnly(thai, english) {
 }
 
 // The owner's rule of 1 Jan 2027: a player who does not read English reads a name easier in Thai letters, and a
-// name has to look the same in every line. It was "Keep names in English".
-const NAMES = 'Write the name of a person in Thai letters by its sound, never by what it means, and spell one name the same way every time; other names (places, brands, gangs) stay as they are.';
+// name has to look the same in every line. It was "Keep names in English". Later that day: Thomas is โทมัส, not โตมัส,
+// and a brand or a short form like FBI may stay English.
+const NAMES = 'Write the name of a person in Thai letters by its sound, never by what it means, the way Thai readers know that name (Thomas is โทมัส, never โตมัส), and spell one name the same way every time; other names (places, brands, gangs, short forms like FBI, CIA or UFO) stay as they are.';
 
 /**
  * The rules the model gets. `context` is what it should know of the game, if there is anything to tell.
