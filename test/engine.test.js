@@ -440,6 +440,23 @@ test('while playing on the full screen the browser leaves Escape alone, which wo
   game.wait(100);
   assert.deepEqual(keyboard.keys, ['Escape']);
 });
+test('a key of the game while the keys are not taken makes the faint hint clear: it says why nothing happens', async () => {
+  const world = await makeWorld();
+  world.stream();
+  world.down('F8');                                                // the keys are the player's own again
+  const hint = world.hint();
+  assert.equal(hint.style.opacity, 0.3, 'faint over the picture of a game, not to hide it');
+  world.down('F2');
+  assert.equal(hint.style.opacity, 0.3, 'a key that is nothing in the game');
+  world.fire('keydown', { code: 'KeyW', key: 'w', metaKey: true });
+  assert.equal(hint.style.opacity, 0.3, 'a shortcut of the system');
+  for (const code of ['Escape', 'KeyW', 'Enter']) {
+    hint.style.opacity = 0.3;
+    world.down(code);
+    assert.equal(hint.style.opacity, 1, code);
+  }
+  assert.equal(world.pad()?.buttons.some(({ pressed }) => pressed) ?? false, false, 'and it is still not a key of the game');
+});
 test('losing the mouse with the window in the background is no Escape', async () => {
   const { world, game } = await play();
   world.document.focused = false;
