@@ -151,18 +151,19 @@ function createTranslator({ file, relay, fetch = globalThis.fetch, hold = 900 })
 }
 
 /**
- * The reader of macOS: the helper that reads the HUD (Vision), in its fast mode, 8 ms a picture on an M-series
- * Mac. It answers as the reader of Windows does.
+ * The reader of macOS: the helper that reads the HUD (Vision), given the band as the game draws it, in colour.
+ * 40 to 49 ms a picture on an M-series Mac. Its fast mode took 12 ms on the picture that soften() makes, and read
+ * a letter wrong in 27 of 64 lines of two recordings, this one in 5; over a bright scene the fast mode read the
+ * row right in 8 of 588 pictures, and this one in 335 (1 Jan 2027). It answers as the reader of Windows does.
  */
 function createMacReader(vision, log = () => {}) {
   let busy = 0, ready = false;
-  const read = async (grey) => {
-    if (!(grey instanceof Uint8Array) || grey.length !== BAND || busy > 2) return { ms: 0, rows: [] };
+  const read = async (picture) => {
+    if (!(picture instanceof Uint8Array) || picture.length !== BAND * 4 || busy > 2) return { ms: 0, rows: [] };
     busy += 1;
-    const rgba = Buffer.alloc(BAND * 4, 255), from = performance.now();
-    for (let j = 0; j < BAND; j++) rgba[j * 4] = rgba[j * 4 + 1] = rgba[j * 4 + 2] = grey[j];
+    const from = performance.now();
     try {
-      const lines = await vision.recognize(rgba, 1440, 120, true);
+      const lines = await vision.recognize(picture, 1440, 120);
       if (!ready) { ready = true; log('reader ready'); }
       // Subtitles are centred. Text off centre is the map clock or the HUD. Places come as parts of the picture, from the middle of a row.
       const rows = lines.filter((line) => Math.abs(line.x - 0.5) < 0.15).map((line) => ({
@@ -187,6 +188,9 @@ function createMacReader(vision, log = () => {}) {
 function start({ ipcMain, from, on, folder, relay, log, vision }) {
   const say = (text) => log('subs', text);
   const read = vision ? createMacReader(vision, say) : createReader(fs.readFileSync(path.join(__dirname, 'native', 'subtitle-ocr.ps1'), 'utf8'), say);
+  // The first read an app ever makes on a Mac has macOS prepare the reader: 7 s on an idle M-series Mac, 40 s beside
+  // a playing video, once for each version of macOS. So it is made as the app starts, before there is a game to read.
+  if (vision && on()) read(new Uint8Array(BAND * 4));
   const translate = createTranslator({ file: path.join(folder, 'subtitles.json'), relay: /^https?:\/\//.test(relay || '') ? relay : null });
   ipcMain.handle('subs:read', (e, grey) => (from(e) && on() ? read(grey) : { ms: 0, rows: [] }));
   ipcMain.handle('subs:translate', (e, text, id) => (from(e) && on() && typeof text === 'string'
