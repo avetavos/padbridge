@@ -437,7 +437,7 @@ test('Thai comes from what was translated before, or from the relay with Google 
   assert.deepEqual(asked, ['google', 'relay Forget Marty.', 'google', 'relay Forget Marty, we are done here.']);
   t.mock.timers.tick(3000);
   let kept = null;
-  for (let turn = 0; turn < 200 && !kept; turn++) {           // the file is written a few turns of the loop later
+  for (const end = Date.now() + 5000; !kept && Date.now() < end;) {   // the disk takes its own time, however fast the loop turns
     await new Promise((done) => setImmediate(done));
     try { kept = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* not yet */ }
   }
@@ -552,7 +552,7 @@ test('lines other players got translated are read from the server at the start, 
   const turns = async () => { for (let turn = 0; turn < 20; turn++) await new Promise((done) => setImmediate(done)); };
   const written = async (name) => {
     t.mock.timers.tick(3000);
-    for (let turn = 0; turn < 200; turn++) {                  // the file is written a few turns of the loop later
+    for (const end = Date.now() + 5000; Date.now() < end;) {  // the disk takes its own time, however fast the loop turns
       await new Promise((done) => setImmediate(done));
       try { const kept = JSON.parse(fs.readFileSync(file, 'utf8')); if (kept.rules === name) return kept; } catch { /* not yet */ }
     }
