@@ -27,6 +27,7 @@
     "subs:look": "node scripts/subtitle-look.js",
     "subs:all": "node scripts/subtitle-all.js",
     "subs:list": "node scripts/subtitle-list.js",
+    "feedback": "cd server && npx --yes wrangler@4 d1 execute padbridge-subtitles --remote --command \"SELECT n, datetime(at / 1000, 'unixepoch', '+7 hours') AS at, kind, version, system, text FROM feedback ORDER BY n DESC LIMIT 50\"",
     "dist": "electron-builder --publish never",
     "dist:win": "electron-builder --win --publish never",
     "dist:mac": "electron-builder --mac --publish never",
