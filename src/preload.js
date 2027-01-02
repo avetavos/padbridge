@@ -89,6 +89,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let active = false;
   let wantLock = false;           // the page can lock the mouse too; only our own lock counts
   let profile;
+  let askPicture = () => {};       // asks the Xbox again for the size of the picture, once its page has
   let tables = {};                // layer -> input code -> command
   let shortcuts = new Map();      // input code -> action of the app
   let showStats = 1;              // 0 hidden, 1 short, 2 with details
@@ -197,7 +198,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   }
 
   function applyProfile(next) {
+    const before = profile?.picture.xbox;
     profile = next;
+    if (before && before !== next.picture.xbox) askPicture();
     mouse.countsPerCm = profile.mouse.dpi / 2.54;
     mouse.degreesPerCount = 360 / (profile.mouse.cm360 * mouse.countsPerCm);
     shortcuts = new Map(Object.entries(profile.app).flatMap(([action, codes]) => codes.map((code) => [code, action])));
@@ -1771,6 +1774,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       }
       createDataChannel(label, ...options) {
         const channel = super.createDataChannel(label, ...options);
+        // Here the page tells the console how large a picture to send, by the choice in its own settings. One of ours goes in its place.
+        if (label === 'control') {
+          const send = channel.send.bind(channel);
+          channel.send = (data) => {
+            if (typeof data !== 'string' || !data.includes('"userRequestedResolutionUpdate"')) return send(data);
+            askPicture = () => { if (channel.readyState === 'open') channel.send(data); };
+            const { xbox } = profile.picture;
+            return send(xbox === 'auto' ? data : JSON.stringify({ message: 'userRequestedResolutionUpdate', resolutionAlias: xbox }));
+          };
+        }
         if (label === 'message') {
           channel.addEventListener('message', ({ data }) => heard(data));
           channel.addEventListener('close', () => {

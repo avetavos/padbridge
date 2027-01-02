@@ -388,6 +388,44 @@ for (const [how, end] of [
   });
 }
 
+test('the console is asked for the picture the player chose, in place of the one the page of Xbox asks for', () => {
+  const sent = [];
+  class Peer extends EventTarget {
+    createDataChannel(label) { return Object.assign(new EventTarget(), { label, readyState: 'open', send(data) { sent.push(data); } }); }
+  }
+  const p = page({ Peer });
+  const peer = new p.window.RTCPeerConnection(), control = peer.createDataChannel('control', { protocol: 'controlV1' });
+  const asks = (size) => JSON.stringify({ message: 'userRequestedResolutionUpdate', resolutionAlias: size });
+  const choose = (xbox) => { const profile = sanitize().profiles.gta6; profile.picture.xbox = xbox; p.setProfile(profile); };
+  const said = () => sent.splice(0);
+  // Before the page has asked there is nothing to say: the console would not listen yet.
+  choose('1080');
+  assert.deepEqual(said(), []);
+  control.send(asks('Auto'));
+  assert.deepEqual(said(), [asks('1080')]);
+  // A new choice counts at once, also in the middle of a play. The same one again says nothing.
+  choose('720HQ');
+  choose('720HQ');
+  assert.deepEqual(said(), [asks('720HQ')]);
+  // Without a choice of ours the page has its own word back.
+  choose('auto');
+  assert.deepEqual(said(), [asks('Auto')]);
+  control.send(asks('1440'));
+  assert.deepEqual(said(), [asks('1440')]);
+  // Everything else on the channel goes as it is, and so do the other channels.
+  const other = JSON.stringify({ message: 'videoKeyframeRequested', ifrRequested: true }), bytes = new Uint8Array([1, 2]);
+  choose('720');
+  assert.deepEqual(said(), [asks('720')]);
+  control.send(other);
+  control.send(bytes);
+  peer.createDataChannel('message').send(asks('Auto'));
+  assert.deepEqual(said(), [other, bytes, asks('Auto')]);
+  // A stream that is over hears nothing any more.
+  control.readyState = 'closed';
+  choose('1440');
+  assert.deepEqual(said(), []);
+});
+
 test('a late WebRTC read cannot overwrite a newer sample or restart polling', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const pending = Promise.withResolvers();

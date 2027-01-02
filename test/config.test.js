@@ -1,7 +1,7 @@
 'use strict';
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { COMMANDS, LAYERS, changes, commandsOf, sanitize } = require('../src/config');
+const { COMMANDS, LAYERS, changes, commandsOf, sanitize, PICTURES, PICTURE_PRESETS } = require('../src/config');
 
 /** What the app makes of a saved GTA VI profile. */
 const read = (profile) => sanitize({ profiles: { gta6: { rev: 4, ...profile } } }).profiles.gta6;
@@ -86,6 +86,21 @@ test('automatic Break In detection is on until the player turns it off, and stay
   }
   const profile = read({ mouse: { autoBreakIn: false } });
   assert.equal(read(JSON.parse(JSON.stringify(profile))).mouse.autoBreakIn, false);
+});
+test('the size of the picture is one of those the page of Xbox knows, and the page decides until the player does', () => {
+  assert.equal(read({}).picture.xbox, 'auto');
+  for (const { id } of PICTURES.xbox) assert.equal(read({ picture: { xbox: id } }).picture.xbox, id);
+  for (const picture of [undefined, null, 'x', { xbox: '4320' }, { xbox: 1080 }, { xbox: 'toString' }]) assert.equal(read({ picture }).picture.xbox, 'auto');
+  const saved = JSON.parse(JSON.stringify(changes({ ...sanitize(), profiles: { gta6: read({ picture: { xbox: '720HQ' } }) } })));
+  assert.equal(sanitize(saved).profiles.gta6.picture.xbox, '720HQ');
+  // What each one gives is told beside it, and each of the two ready choices sets every console to a size of its own.
+  for (const { id, name, gives, data } of Object.values(PICTURES).flat()) assert.ok(name && gives.length > 20 && (id === 'auto' || /GB .*Mbit\/s/.test(data)), id);
+  assert.deepEqual(Object.keys(PICTURE_PRESETS), ['smooth', 'sharp']);
+  for (const { name, gives, ...sizes } of Object.values(PICTURE_PRESETS)) {
+    assert.ok(name && gives);
+    assert.deepEqual(Object.keys(sizes), Object.keys(PICTURES));
+    for (const [console, size] of Object.entries(sizes)) assert.ok(PICTURES[console].some(({ id }) => id === size), `${console} ${size}`);
+  }
 });
 test('new shortcuts never steal a key the user already bound', () => {
   const p = read({ keys: { map: { MARKER: ['F3'] } } });
