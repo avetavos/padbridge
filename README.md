@@ -381,6 +381,8 @@ npm run dist:linux # AppImage
 | `scripts/ps-bridge.sh` | build chiaki-ng กับ MediaMTX สำหรับ PlayStation (Mac) |
 | `.github/workflows/ps-bridge-windows.yml` | build สองตัวเดียวกันสำหรับ Windows บน GitHub |
 | `scripts/chiaki/sources.sh` | ดึงซอร์สของ chiaki-ng มาและใส่ส่วนของเราเข้าไป ใช้ทั้งสองระบบ |
+| `scripts/chiaki/pack.sh` | เก็บสัญญาอนุญาตและซอร์สของทุกส่วนในตัวเชื่อมของ Windows ก่อนแจกให้ผู้เล่น |
+| `scripts/try-bridge.js` | ลองตัวเชื่อมบน Windows โดยไม่ต้องมี PlayStation: คำสั่งของเราและทางเดินของภาพกับเสียง |
 | `scripts/chiaki/` | คำสั่งของเราที่ build เข้าไปใน chiaki-ng: ลงชื่อ PSN รายชื่อเครื่อง ลงทะเบียนเครื่อง และเล่นกับเครื่องที่อยู่ที่อื่น (ส่วนเดียวของ repo ที่ใช้สัญญาอนุญาตของ chiaki-ng ดู `NOTICE` ในนั้น) |
 | `src/controller.svg` | ภาพจอยในส่วนทดสอบของหน้าเมาส์ |
 | `src/settings/` | หน้าแรก ตั้งปุ่ม เมาส์ ภาพ แปล และแจ้งปัญหา |

@@ -1,0 +1,24 @@
+<!doctype html>
+<meta charset="utf-8">
+<body style="margin:0;background:#123456">
+<video autoplay muted style="width:100vw;height:100vh;object-fit:contain"></video>
+<script>
+// One WHEP session, for scripts/try-bridge.js.
+let peer;
+async function offer() {
+  peer?.close();
+  peer = new RTCPeerConnection();
+  const stream = new MediaStream();
+  for (const kind of ['video', 'audio']) peer.addTransceiver(kind, { direction: 'recvonly' });
+  peer.ontrack = ({ track }) => { stream.addTrack(track); document.querySelector('video').srcObject = stream; };
+  await peer.setLocalDescription(await peer.createOffer());
+  await new Promise((done) => { peer.onicegatheringstatechange = () => { if (peer.iceGatheringState === 'complete') done(); }; setTimeout(done, 1000); });
+  return peer.localDescription.sdp;
+}
+const take = (sdp) => peer.setRemoteDescription({ type: 'answer', sdp });
+async function numbers() {
+  const all = [...(await peer.getStats()).values()], video = document.querySelector('video');
+  const inbound = (kind) => all.find((one) => one.type === 'inbound-rtp' && one.kind === kind) ?? {};
+  return { state: peer.connectionState, size: `${video.videoWidth}x${video.videoHeight}`, frames: inbound('video').framesDecoded ?? 0, lost: inbound('video').packetsLost ?? 0, sound: inbound('audio').packetsReceived ?? 0 };
+}
+</script>
