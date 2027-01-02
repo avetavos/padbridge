@@ -88,7 +88,10 @@ function watchForProblems(webContents) {
 // Chromium releases the mouse on Escape before the page or 'before-input-event' can see it,
 // so take the key from the system instead, only while the game window is focused and captured.
 let nativeMouse;
+let nativeKeys;
 let captured = false;
+let hangs = false;       // the page of the game
+let keysTaken = false;
 function watchingGame() {
   return captured && playWindow?.isFocused() && /^https:\/\/(?:[a-z0-9-]+\.)*xbox\.com\//i.test(playWindow.webContents.getURL());
 }
@@ -120,6 +123,18 @@ function updateInput() {
     if (!playing) globalShortcut.unregister(keys);
     else if (!globalShortcut.register(keys, () => playWindow?.webContents.send('escape:pressed'))) log('escape', `${keys} is taken by another program`);
   }
+  takeKeys(playing && !hangs && playWindow.isFullScreen());
+}
+/**
+ * In full screen the keys are for the game alone: Caps Lock turns nothing on, and no key opens the Start menu or
+ * another window. F1 to F12 stay as they are. The player gets the keys back with F8 or by leaving the full screen.
+ */
+function takeKeys(on) {
+  const taken = !!nativeKeys?.take(on ? playWindow.getNativeWindowHandle() : null);
+  if (on && !taken && nativeKeys) log('keys', 'the system did not give them');
+  if (taken === keysTaken) return;
+  keysTaken = taken;
+  log('keys', taken ? 'for the game alone' : 'for the system again');
 }
 /** Chromium gave the mouse back on Escape. It refuses to take it again for 1.25 s, and without a click or key. */
 function recapture() {
@@ -129,7 +144,7 @@ function recapture() {
       .catch((err) => log('escape', `mouse not taken again: ${err.message}`));
   }, 1300);
 }
-function setCaptured(on) { captured = on; updateInput(); }
+function setCaptured(on) { captured = on; hangs = false; updateInput(); }
 
 // ── Windows ──
 const isAllowed = (url) => {
@@ -196,8 +211,9 @@ function openPlay() {
   playWindow.on('closed', () => { playWindow = null; setCaptured(false); });
   webContents.on('did-navigate', () => setCaptured(false));
   webContents.on('render-process-gone', () => setCaptured(false));
-  playWindow.on('focus', updateInput);
-  playWindow.on('blur', updateInput);
+  for (const event of ['focus', 'blur', 'enter-full-screen', 'leave-full-screen']) playWindow.on(event, updateInput);
+  // Keys taken for a page that hangs would leave the player with none.
+  for (const event of ['responsive', 'unresponsive']) playWindow.on(event, () => { hangs = event === 'unresponsive'; updateInput(); });
   playWindow.loadURL(PLAY_URL);
 }
 
@@ -313,6 +329,8 @@ if (!app.requestSingleInstanceLock()) {
       catch (err) { console.warn('AppKit mouse option unavailable:', err.message); }
     }
     fs.writeFileSync(logPath(), `PadBridge ${app.getVersion()} ${process.platform} ${process.arch}\n`);
+    try { nativeKeys = require(`./native/keys-${process.platform}.node`); }
+    catch (err) { log('keys', `the system keeps its own: ${err.code}`); }
     // Thai subtitles ask the central server (server/subtitles.mjs). The variable names another one, to try things out.
     subtitles?.start({
       ipcMain, log, folder: app.getPath('userData'), relay: process.env.PADBRIDGE_SUBS_RELAY || subtitles.SERVER,
@@ -356,6 +374,6 @@ if (!app.requestSingleInstanceLock()) {
       if (!BrowserWindow.getAllWindows().length) openSettings();
     });
   });
-  app.on('will-quit', () => { nativeMouse?.setUncoalesced(false); globalShortcut.unregisterAll(); });
+  app.on('will-quit', () => { nativeMouse?.setUncoalesced(false); nativeKeys?.take(null); globalShortcut.unregisterAll(); });
   app.on('window-all-closed', () => app.quit());
 }

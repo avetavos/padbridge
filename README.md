@@ -52,6 +52,8 @@
 | F7 | วัดความเร็วกล้องจากภาพเกม |
 | F11 | เต็มจอ |
 
+**เล่นเต็มจอ ปุ่มทั้งหมดเข้าเกมอย่างเดียว** เว้นแต่ F1 ถึง F12 กับปุ่มเสียงของเครื่อง Caps Lock จึงไม่ติดค้าง และปุ่ม Windows, Alt+Tab, Ctrl+Esc, Cmd+Tab หรือการกด Shift ห้าครั้ง ไม่พาออกจากเกม จะสลับไปโปรแกรมอื่นหรือถ่ายภาพหน้าจอด้วยคีย์บอร์ด ให้กด F8 ก่อน ปุ่มทุกปุ่มจะกลับเป็นปกติทันที ใช้ได้บน Windows และ Mac ตอนไม่เต็มจอ และบน Linux ปุ่มของระบบยังทำงานตามเดิม
+
 ## ปุ่มในเกม
 
 ในเกมต้องใช้ Control Scheme แบบ Default ดูปุ่มทั้งหมดและแก้ได้ในหน้า **ตั้งปุ่ม** หรือกด F10 ระหว่างเล่น
@@ -254,7 +256,7 @@ PadBridge จะส่งการเคลื่อนไหวตั้งแ�
 
 ```sh
 npm install
-npm run build:mouse # สร้างส่วนเสริม AppKit และ Vision บน Mac ใช้ Xcode Command Line Tools และ headers ของ Node.js
+npm run build:mouse # สร้างส่วนเสริมของเครื่องที่ใช้อยู่ Mac ใช้ Xcode Command Line Tools และ headers ของ Node.js ส่วน Windows ใช้ Visual Studio Build Tools กับ Python
 npm start          # รันแอป
 npm start -- --play  # เปิด Remote Play เมื่อเริ่มแอป
 npm test           # ทดสอบกับเกมจำลองใน test/game.js: เมาส์ การสลับชุดปุ่ม การอ่านภาพ และส่วนตั้งค่า
@@ -282,6 +284,8 @@ npm run dist:linux # AppImage
 | `src/prompts.js` | หาปุ่มจอยในวิดีโอ แล้วแสดงปุ่มคีย์บอร์ดหรือเมาส์ทับ |
 | `src/keys.svg` | ภาพของทุกปุ่มที่ใช้ทับบนเกม เปิดดูหรือแก้ได้ แอปอ่านครั้งเดียวตอนเปิด |
 | `src/native/mouse.m` | ส่วนเสริม AppKit สำหรับการรับเมาส์บน Mac |
+| `src/native/keys-win32.c`, `src/native/keys-darwin.m` | กันปุ่มไว้ให้เกมอย่างเดียวตอนเต็มจอ |
+| `scripts/try-keys.js` | กดปุ่มจริงใส่แอปตอนเต็มจอ แล้วถามระบบว่าเกิดอะไรขึ้น GitHub รันให้บน Windows และ Mac |
 | `src/native/ocr.m` | อ่านข้อความด้วย Apple Vision แยกจากงานรับปุ่ม ทั้งของ HUD และของซับ |
 | `src/subtitles-page.js` | ตัดแถบซับจากวิดีโอ รวมคำอ่านเป็นบรรทัด และวางคำไทยทับ |
 | `src/subtitles.js` | ส่งแถบซับให้ตัวอ่านของ Windows หรือ macOS และหาคำไทยของแต่ละบรรทัด |
