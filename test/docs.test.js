@@ -23,6 +23,11 @@ test('the docs speak of files, functions and commands that exist', () => {
   }
 });
 
+// The file is the page of the release on GitHub, and every older version has a page of its own.
+test('the release notes tell of one version only', () => {
+  assert.equal(read('RELEASE_NOTES.md').match(/^## (?!ดาวน์โหลด)/gm).length, 1);
+});
+
 test('nothing private is in the repo: pictures of the game, places on a computer, addresses', (t) => {
   let files;
   try { files = execFileSync('git', ['ls-files', '--cached', '--others', '--exclude-standard'], { cwd: root, encoding: 'utf8' }).trim().split('\n').filter((file) => statSync(path.join(root, file), { throwIfNoEntry: false })?.isFile()); }
