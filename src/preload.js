@@ -1400,9 +1400,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     // A menu opened by hand can close without the page knowing: walking means it is gone.
     if (pinned && !e.repeat && tables[place].get(e.code)?.move) { down.set(e.code, performance.now()); correct(place, null); swallow(e); return; }
-    if (!action && !commandFor(e.code) && !(ROTATE[e.code] && holdingStick()) && !isTester) return;
     swallow(e);
-    if (e.repeat) return;
+    if (e.repeat || (!action && !commandFor(e.code) && !(ROTATE[e.code] && holdingStick()) && !isTester)) return;
     if (action) runAppAction(action);
     else {
       if (!caps) down.set(e.code, performance.now());
@@ -1414,9 +1413,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // macOS drops keyup for keys held together with Cmd, so clear everything.
     if (e.key === 'Meta') releaseAll();
     release(e.code);
-    // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off.
+    // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off. In full screen it
+    // never stays on, and sends only key-down.
     if (active && isMac && e.code === 'CapsLock') { press(e.code, CAPS_TAP_MS); report(e.code); }
-    if (active && (shortcuts.has(e.code) || commandFor(e.code))) swallow(e);
+    if (active) swallow(e);
   });
   // Normal mouse events are bundled once per screen frame. Raw ones arrive as the mouse sends
   // them, so use those where the browser has them.

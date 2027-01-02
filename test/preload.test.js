@@ -723,6 +723,16 @@ test('brief taps survive one poll interval and clearing a modifier invalidates t
   assert.equal(p.poll()[0].axes[1], 0);
 });
 
+test('while the keys are taken the page below gets none of them, those without a command too', () => {
+  const p = page(), reached = [];
+  for (const type of ['keydown', 'keyup']) p.window.addEventListener(type, ({ code }) => reached.push(`${type} ${code}`));
+  const press = (...codes) => { for (const code of codes) { p.down(code); p.up(code); } return reached.splice(0); };
+  assert.equal(press('ArrowDown', 'Enter').length, 4, 'before that the page is an ordinary one');
+  p.capture();
+  reached.splice(0);
+  assert.deepEqual(press('KeyW', 'CapsLock', 'ArrowDown', 'Enter', 'NumLock', 'PageDown'), []);
+});
+
 test('low latency tunes only paired audio and video and reports separate input and decode times', async (t) => {
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const audio = { track: { kind: 'audio' }, jitterBufferTarget: 30 };
