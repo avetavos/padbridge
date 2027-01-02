@@ -2,7 +2,12 @@ name: PlayStation bridge for Windows
 
 # What scripts/ps-bridge.sh builds on a Mac, for Windows: chiaki-ng with the two patches of playgta and our commands
 # (scripts/chiaki/), and MediaMTX. After chiaki-ng's own recipe for MSYS2, but in UCRT64: MINGW64 has no Qt any more.
-on: workflow_dispatch
+# Players get what this makes: run it on main with the release it goes to, and put its SHA-256 in src/ps-install.js.
+on:
+  workflow_dispatch:
+    inputs:
+      release:
+        description: Attach it to this release when the try went well, e.g. v3.0.0. Empty to only build and try.
 
 permissions:
   contents: read
@@ -12,7 +17,15 @@ env:
   # chiaki-ng needs OpenSSL 3, and MSYS2 has moved on to 4.
   OPENSSL3: mingw-w64-ucrt-x86_64-openssl-3.6.5-1-any.pkg.tar.zst
   OPENSSL3_SHA256: 773e021ebad83f14b5c103db467411e8ff064663e1c7e7f730e2be72f4117064
-  FFMPEG: ffmpeg-n9.0-latest-win64-gpl-shared-9.0
+  # Our own, with only what chiaki-ng and the patches use. The builds of others carry about a hundred libraries, 137 MB,
+  # and the source of each would have to go with them.
+  FFMPEG: 9.0.3
+  FFMPEG_SHA256: ca9648b3add91f598ae8fecdddc18d8e58adc210efff22fd14a3ed39664aa7da
+  # What chiaki-ng's own build of FFmpeg changes: a frame that Vulkan did not decode is passed over. And FFmpeg's own
+  # change for Vulkan headers that are newer than 9.0.3.
+  FFMPEG_PATCHES: >-
+    https://raw.githubusercontent.com/streetpea/FFmpeg-Builds/867f5431a0f6/patches/ffmpeg/release/9.0/0001-vulkan-ignore-frames-without-hw-context.patch
+    https://github.com/FFmpeg/FFmpeg/commit/8538c65284488a4d6fb16e1a2f1624269b98e7bc.patch
 
 jobs:
   build:
@@ -30,11 +43,11 @@ jobs:
         with:
           msystem: ucrt64
           update: true
-          install: git perl unzip
+          install: git perl make diffutils patch
           pacboy: >-
             cc:p cmake:p ninja:p nasm:p pkgconf:p python:p protobuf:p python-protobuf:p python-setuptools:p
             qt6-base:p qt6-declarative:p qt6-svg:p libplacebo:p shaderc:p spirv-cross:p vulkan-headers:p vulkan-loader:p
-            sdl2-compat:p opus:p speexdsp:p json-c:p miniupnpc:p libevent:p
+            sdl2-compat:p opus:p speexdsp:p json-c:p miniupnpc:p libevent:p ffnvcodec-headers:p
 
       - name: Sources
         run: |
@@ -49,9 +62,20 @@ jobs:
           curl -fsSLO "https://repo.msys2.org/mingw/ucrt64/$OPENSSL3"
           echo "$OPENSSL3_SHA256 *$OPENSSL3" | sha256sum -c
           mkdir openssl3 && tar -xf "$OPENSSL3" -C openssl3
-          curl -fsSLO "https://github.com/streetpea/FFmpeg-Builds/releases/download/latest/$FFMPEG.zip"
-          unzip -q "$FFMPEG.zip"
-          for part in bin include lib; do cp -a "$FFMPEG/$part/." "/ucrt64/$part"; done
+          curl -fsSLO "https://ffmpeg.org/releases/ffmpeg-$FFMPEG.tar.xz"
+          echo "$FFMPEG_SHA256 *ffmpeg-$FFMPEG.tar.xz" | sha256sum -c
+          tar -xf "ffmpeg-$FFMPEG.tar.xz"
+          for patch in $FFMPEG_PATCHES; do curl -fsSL "$patch"; echo; done > ffmpeg.patch
+          cd "ffmpeg-$FFMPEG"
+          patch -p1 < ../ffmpeg.patch
+          ./configure --prefix=/ucrt64 --target-os=mingw64 --arch=x86_64 --enable-shared --disable-static --disable-programs --disable-doc \
+            --disable-autodetect --disable-everything --disable-avdevice --disable-avfilter --disable-swscale --disable-swresample \
+            --enable-decoder=h264,hevc --enable-hwaccel='h264_*,hevc_*' --enable-muxer=rtsp \
+            --enable-vulkan --enable-d3d11va --enable-dxva2 --enable-ffnvcodec --enable-cuda --enable-cuvid --enable-nvdec || { tail -40 ffbuild/config.log; exit 1; }
+          # Configure leaves out in silence what it cannot build.
+          for way in VULKAN D3D11VA D3D11VA2 NVDEC; do grep -q "CONFIG_H264_${way}_HWACCEL 1" config_components.h || { echo "no decoding by $way" >&2; exit 1; }; done
+          make -j"$(nproc)" > make.txt 2>&1 || { tail -40 make.txt; exit 1; }
+          make install > /dev/null
 
       - name: chiaki-ng
         run: |
@@ -85,18 +109,80 @@ jobs:
           grep -q 'MaxNALUsPerAccessUnit = 256' ../mediacommon/pkg/codecs/h264/h264.go
           go mod edit -replace github.com/bluenviron/mediacommon/v2=../mediacommon
           go generate ./...
-          go build -o ../ps-bridge/mediamtx.exe .
+          # Its own web pages are never opened here, and hold the code of many others.
+          rm -r internal/ui/build/* && echo none | tee internal/ui/build/index.html > internal/servers/hls/hls.min.js
+          go build -trimpath -o ../ps-bridge/mediamtx.exe .
           cp LICENSE ../ps-bridge/LICENSE.mediamtx
+          # The source of every module inside it, each with its licence, and the licence of Go's own library.
+          go mod vendor
+          mkdir vendor/go && cp "$(go env GOROOT)/LICENSE" vendor/go/
 
-      # The program of playgta that gives the picture patch a picture without a console, for trying all this.
+      # The program of playgta that gives the picture patch a picture without a console, for the try.
       - name: What the picture is tried with
         run: |
           cmake -S playgta/chiaki/test/stream-out -B try -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DCHIAKI_SRC="$(cygpath -am playgta/vendor/chiaki-ng)" -DCHIAKI_BUILD="$(cygpath -am build)"
           cmake --build try
-          mkdir tools && cp try/streamout_test.exe "$FFMPEG/bin/ffmpeg.exe" "$FFMPEG"/bin/*.dll tools/
+          mkdir tools && cp try/streamout_test.exe tools/
 
+      - name: Licences and sources
+        run: scripts/chiaki/pack.sh ps-bridge source
+      - name: Two files for a release
+        shell: bash
+        run: |
+          mkdir files
+          (cd ps-bridge && 7z a -tzip -mx=9 -bso0 -bsp0 ../files/PlayStation-connector-win-x64.zip .)
+          tar -cf files/PlayStation-connector-source-code.tar -C source .
+          ls -l files && du -sh ps-bridge && sha256sum files/*
       - uses: actions/upload-artifact@v7
-        with: { name: ps-bridge, path: ps-bridge, if-no-files-found: error, retention-days: 30 }
+        with: { name: files, path: files, if-no-files-found: error, compression-level: 0, retention-days: 30 }
       - uses: actions/upload-artifact@v7
         with: { name: tools, path: tools, if-no-files-found: error, retention-days: 30 }
+
+  # On another computer: what is missing in the folder would be found in MSYS2 on the one that built it.
+  try:
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - uses: actions/download-artifact@v8
+      # The computers of GitHub have no graphics card, so Vulkan runs on the processor.
+      - name: Electron, Vulkan and an ffmpeg that makes a film
+        run: |
+          (npm ci && node node_modules/electron/install.js) > npm.txt 2>&1 &
+          /c/msys64/usr/bin/bash -lc 'pacman -Sy --noconfirm --needed mingw-w64-ucrt-x86_64-mesa mingw-w64-ucrt-x86_64-vulkan-loader mingw-w64-ucrt-x86_64-ffmpeg' > pacman.txt 2>&1 || cat pacman.txt
+          wait $! || { cat npm.txt; exit 1; }
+          # By the registry, as a graphics driver does: the loader takes no word from the environment of an administrator.
+          driver="$(cygpath -w "$(ls /c/msys64/ucrt64/share/vulkan/icd.d/lvp_icd*.json)")"
+          MSYS_NO_PATHCONV=1 reg add 'HKLM\SOFTWARE\Khronos\Vulkan\Drivers' /v "$driver" /t REG_DWORD /d 0 /f
+      - name: Try
+        run: |
+          mkdir ps-bridge && "$SYSTEMROOT/System32/tar.exe" -xf files/PlayStation-connector-win-x64.zip -C ps-bridge
+          export BRIDGE="$(cygpath -w "$PWD/ps-bridge")" TOOLS="$(cygpath -w "$PWD/tools")" FFMPEG='C:\msys64\ucrt64\bin\ffmpeg.exe'
+          timeout 200 node_modules/electron/dist/electron.exe scripts/try-bridge.js > electron.txt 2>&1 || failed=1
+          cat result.txt; echo ----; tail -40 electron.txt | cut -c1-300
+          exit ${failed:-0}
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with: { name: result, path: "result.txt\npicture.png\nelectron.txt", retention-days: 7 }
+
+  attach:
+    needs: try
+    if: inputs.release != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { name: files, path: files }
+      # Never over one that is there: apps that are out ask for it by its SHA-256.
+      - run: sha256sum files/* && gh release upload "$RELEASE" files/* --repo "$GITHUB_REPOSITORY"
+        env:
+          RELEASE: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}

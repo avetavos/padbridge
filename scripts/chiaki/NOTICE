@@ -1,10 +1,24 @@
 scripts/chiaki/: the commands of PadBridge for chiaki-ng
 ========================================================
 
-padbridge.cpp is built into chiaki-ng (https://github.com/streetpea/chiaki-ng) by
-scripts/ps-bridge.sh and uses the classes of chiaki-ng, so it is a derivative work of chiaki-ng.
-This directory, and nothing else in this repository, is licensed under the GNU Affero General
-Public License, version 3 only, with the OpenSSL linking exception that chiaki-ng uses
-(SPDX: LicenseRef-AGPL-3.0-only-OpenSSL). The text of the licence comes with chiaki-ng.
+padbridge.cpp is built into chiaki-ng (https://github.com/chiaki-ng/chiaki-ng) and uses its classes,
+so it is a derivative work of chiaki-ng. This directory, and nothing else in this repository, is
+licensed under the GNU Affero General Public License, version 3 only, with the OpenSSL linking
+exception that chiaki-ng uses (SPDX: LicenseRef-AGPL-3.0-only-OpenSSL). The text of the licence comes
+with chiaki-ng, and is LICENSE.chiaki-ng beside the program in what players get.
 
 The rest of PadBridge starts chiaki-ng as a separate program and has none of its code.
+
+How the chiaki-ng of PadBridge differs from the original
+--------------------------------------------------------
+
+By playgta (https://github.com/germanfndez/playgta), in 2026:
+  net-input.patch     the controller comes over a UDP socket of the same computer
+  stream-out.patch    the picture and the sound of the console go out over RTSP, as they came
+
+By PadBridge, 31 December 2026 to 2 January 2027 (sources.sh makes these changes):
+  padbridge.cpp       new: signing in to PSN, the consoles of the account, registering, waking and
+                      playing on one, asked for by the command line and answered in a line of JSON
+  main.cpp            reaches padbridge.cpp, takes the size of the picture from PADBRIDGE_PICTURE,
+                      and shows no window when PADBRIDGE_NO_WINDOW is set
+  qmlmainwindow.cpp   does not draw a window that is never shown, and compiles with newer Vulkan headers
