@@ -10,7 +10,8 @@ const { forComputer, ...KEY_NAMES } = require('./keynames');
 const { layout, createRecognizer } = require('./recognition');
 const { createPresence } = require('./presence');
 const { findUpdate } = require('./update');
-const { createBridge, findBridge } = require('./ps');
+const { createBridge, findBridge, places } = require('./ps');
+const { installBridge, BRIDGE } = require('./ps-install');
 const { sendFeedback } = require('./feedback');
 // Thai subtitles read the game's lines with the text reader of Windows, or with the helper of macOS that reads the HUD.
 let subtitles = ['win32', 'darwin'].includes(process.platform) ? require('./subtitles') : null;
@@ -375,8 +376,12 @@ function handle(channel, fn) {
 }
 handle('settings:init', () => ({
   config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, pictures: PICTURES, presets: PICTURE_PRESETS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
-  drawing: DRAWING, homePicture: homePicture(), keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, thaiSubs: !!subtitles, psBridge: !!findBridge(),
+  drawing: DRAWING, homePicture: homePicture(), keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, thaiSubs: !!subtitles, psBridge: !!findBridge(), psBridgeMB: Math.round(BRIDGE.size / 1e6),
 }));
+let installing = null;
+handle('ps:install', () => installing ??= installBridge(net.fetch, places().bridge, (percent) => settingsWindow?.webContents.send('ps:installing', percent))
+  .then(() => true, (err) => { log('ps', `the bridge was not installed: ${err.message}`); return false; })
+  .finally(() => { installing = null; }));
 handle('settings:save', (next) => setConfig(next));
 handle('settings:reset', (id) => {
   const { [id]: _dropped, ...profiles } = config.profiles;

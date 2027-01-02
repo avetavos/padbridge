@@ -2397,6 +2397,8 @@ if (isSettings) {
     play: () => ipcRenderer.invoke('play:open'),
     showLog: () => ipcRenderer.invoke('log:show'),
     sendFeedback: (kind, text) => ipcRenderer.invoke('feedback:send', kind, text),
+    installBridge: () => ipcRenderer.invoke('ps:install'),
+    onInstalling: (callback) => { ipcRenderer.on('ps:installing', (_e, percent) => callback(percent)); },
     onChange: (callback) => { ipcRenderer.on('config:changed', (_e, config) => callback(config)); },
   });
 }

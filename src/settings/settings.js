@@ -89,11 +89,13 @@ async function choose(change) {
   try { config = await api.save(next); } catch { notify('บันทึกไม่สำเร็จ ลองอีกครั้ง', true); }
   renderPlatform();
 }
+let installing = '';            // how the bridge to a PlayStation is getting on, in words
 function renderPlatform() {
-  const ps = config.platform === 'ps';
+  const ps = config.platform === 'ps', ready = meta.platform === 'win32' && !meta.psBridge;
   $('#platform').value = config.platform;
   $('#ps').hidden = !ps;
-  $('#psState').textContent = meta.psBridge ? '' : 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README';
+  $('#installPs').hidden = $('#psTerms').hidden = !ready;
+  $('#psState').textContent = installing || (meta.psBridge ? '' : ready ? 'ก่อนเล่นครั้งแรก ต้องติดตั้งตัวเชื่อมกับ PlayStation ในเครื่องนี้' : 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README');
 }
 
 function render() {
@@ -359,6 +361,16 @@ async function main() {
   $('#goSetup').onclick = () => show('keys');
   $('#play').onclick = () => api.play();
   $('#platform').onchange = (e) => choose((c) => { c.platform = e.target.value; });
+  const say = (text) => { installing = text; renderPlatform(); };
+  $('#installPs').textContent = `ติดตั้งตัวเชื่อม (โหลด ${meta.psBridgeMB} MB)`;
+  $('#installPs').onclick = async ({ currentTarget: button }) => {
+    button.disabled = true;
+    say('กำลังเริ่มโหลด');
+    meta.psBridge = await api.installBridge();
+    button.disabled = false;
+    say(meta.psBridge ? 'ติดตั้งตัวเชื่อมแล้ว' : 'ติดตั้งไม่สำเร็จ ดูว่าเครื่องต่ออินเทอร์เน็ตอยู่ แล้วลองอีกครั้ง');
+  };
+  api.onInstalling((percent) => say(percent < 100 ? `กำลังโหลด ${percent}%` : 'โหลดครบแล้ว กำลังติดตั้ง'));
   $('#showLog').onclick = () => api.showLog();
   const form = $('#feedback form');
   const hint = () => { form.text.placeholder = form.kind.value === 'idea' ? 'อยากให้แอปทำอะไรได้ หรือทำอะไรให้ดีขึ้น' : 'เกิดอะไรขึ้น ตอนกำลังทำอะไรในเกม และกดปุ่มอะไร'; };

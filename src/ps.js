@@ -1,7 +1,7 @@
 'use strict';
 // Reaching a PlayStation. chiaki-ng, the open Remote Play client, does the talking; MediaMTX hands its
 // picture to the play window as WebRTC. Both are separate programs, built by scripts/ps-bridge.sh on a Mac
-// and by .github/workflows/ps-bridge-windows.yml for Windows.
+// and by .github/workflows/ps-bridge-windows.yml for Windows, where ps-install.js puts them in their folder.
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -249,7 +249,7 @@ const PICTURE = { 720: '720 10000', 1080: '1080 15000', '1080HQ': '1080 20000' }
  * shortcut: fixed ports, so only one PadBridge can play on a PlayStation at a time; pick free ports when that is needed.
  */
 function createBridge(dir, log, say, picture) {
-  const MISSING = 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README';
+  const MISSING = 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งที่หน้าแรกของ PadBridge';
   let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null, ending = null;
   let began = 0, ping = null;               // when chiaki-ng was started, and what it measured to the console since
   // The consoles of the account as last asked: the play window only names one of these.
