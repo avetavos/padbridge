@@ -286,6 +286,22 @@ test('the picture of a PlayStation takes the whole screen when it comes, and the
   assert.match(main, /if \(!fromPS\(e\)\) return null;\s*leaveScreen\(\);/);
 });
 
+test('the play window of a PlayStation loads what that of Xbox loads, the Thai subtitles too', () => {
+  // Worked through as the main process does it, with sessions that only remember what they were given.
+  const [loop] = /for \(const file of \['prompts\.js'[\s\S]*?\n    \}/.exec(read('src/main.js'));
+  const load = (subtitles) => {
+    const given = { xbox: [], ps: [] };
+    const session = { fromPartition: (name) => ({ registerPreloadScript: ({ filePath }) => given[name].push(filePath) }) };
+    new Function('session', 'subtitles', 'path', '__dirname', 'PLAY_PARTITION', 'PS_PARTITION', loop)(session, subtitles, path, 'src', 'xbox', 'ps');
+    return given;
+  };
+  const all = load({});
+  assert.deepEqual(all.ps, all.xbox);
+  assert.ok(all.ps.includes(path.join('src', 'subtitles-page.js')));
+  // A computer with no reader of text gets no subtitles, on either.
+  assert.deepEqual(load(null).ps, [path.join('src', 'prompts.js'), path.join('src', 'screen.js')]);
+});
+
 test('the picture of a PlayStation reaches the play window on loopback, also on Windows', () => {
   // A page that may use every address of the computer ties a socket to each, and on Windows none of those gets to
   // 127.0.0.1, where MediaMTX is: no picture ever came. Tied to none, it does. Only for our own page: Xbox is elsewhere.

@@ -445,12 +445,11 @@ if (!app.requestSingleInstanceLock()) {
       : null);
 
     const granted = ['pointerLock', 'fullscreen', 'keyboardLock', 'storage-access', 'top-level-storage-access'];
-    // These two run before preload.js and hand it their functions; see watchScreen().
+    // The first two run before preload.js and hand it their functions; see watchScreen().
     for (const file of ['prompts.js', 'screen.js', ...(subtitles ? ['subtitles-page.js'] : [])]) {
       const filePath = path.join(__dirname, file);
       session.fromPartition(PLAY_PARTITION).registerPreloadScript({ type: 'frame', matches: ['https://*.xbox.com/*'], filePath });
-      // The session of the PlayStation loads nothing but our own page. Thai subtitles are not there yet.
-      if (file !== 'subtitles-page.js') session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });
+      session.fromPartition(PS_PARTITION).registerPreloadScript({ type: 'frame', filePath });      // it loads nothing but our own page
     }
     bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => {
       if (over === true) leaveScreen();                           // the stream is over, or never came
