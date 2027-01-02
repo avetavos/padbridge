@@ -1,8 +1,8 @@
 {
   "name": "padbridge",
   "productName": "PadBridge",
-  "version": "2.5.2",
-  "description": "Play GTA VI over Xbox Remote Play with a keyboard and mouse",
+  "version": "3.0.0",
+  "description": "Play GTA VI over Xbox or PlayStation Remote Play with a keyboard and mouse",
   "author": "avetavos",
   "private": true,
   "main": "src/main.js",
