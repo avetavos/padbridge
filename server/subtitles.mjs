@@ -10,6 +10,8 @@
 //                  has no Thai for the line.
 //   GET /memory    ?rules=<name of the rules the asker's lines were made with>&after=<how far it has read>
 //                  { rules, upTo, more, lines: [[code, Thai], ...] }: the lines translated since then.
+//   POST /feedback { kind: 'problem' or 'idea', text, version, system }: what a player wrote on the page แจ้งปัญหา
+//                  of the app. It is kept without the address it came from. `npm run feedback` shows the latest.
 //
 // A module of this kind is what a Worker must be; the rest of the project is CommonJS.
 import text from '../src/subtitle-text.js';
@@ -44,6 +46,20 @@ async function list(url, env) {
   const after = url.searchParams.get('rules') === KEPT ? Math.max(0, parseInt(url.searchParams.get('after'), 10) || 0) : 0;
   const { results } = await env.DB.prepare('SELECT n, code, thai FROM lines WHERE n > ? AND rules = ? ORDER BY n LIMIT ?').bind(after, KEPT, PAGE).all();
   return Response.json({ rules: KEPT, upTo: results.length ? results[results.length - 1].n : after, more: results.length === PAGE, lines: results.map((row) => [row.code, row.thai]) });
+}
+
+/** Keeps what a player wrote. Anybody can ask this address, so only what the page of the app can send is taken. */
+async function feedback(request, env) {
+  const body = +request.headers.get('content-length') > 10000 ? null : await request.text();
+  if (body === null || body.length > 10000) return new Response(null, { status: 413 });
+  let said;
+  try { said = JSON.parse(body); } catch { /* not from the app */ }
+  const text = typeof said?.text === 'string' ? said.text.trim().slice(0, 2000) : '';
+  if (!text || !['problem', 'idea'].includes(said.kind)) return new Response(null, { status: 400 });
+  if (!(await env.FEEDBACK.limit({ key: request.headers.get('cf-connecting-ip') || 'nobody' })).success) return new Response(null, { status: 429 });
+  await env.DB.prepare('INSERT INTO feedback (at, kind, text, version, system) VALUES (?, ?, ?, ?, ?)')
+    .bind(Date.now(), said.kind, text, String(said.version).slice(0, 20), String(said.system).slice(0, 60)).run();
+  return new Response(null, { status: 204 });
 }
 
 /** Passes the model's words on as rows, and gives the Thai of the line when it is one, or ''. */
@@ -119,6 +135,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url), game = env.GAME || '';
     if (request.method === 'GET' && url.pathname === '/memory') return list(url, env);
+    if (request.method === 'POST' && url.pathname === '/feedback') return feedback(request, env);
     if (request.method !== 'POST' || url.pathname !== '/') return new Response(null, { status: 404 });
     if (+request.headers.get('content-length') > 2000) return new Response(null, { status: 413 });
     const line = (await request.text()).trim().slice(0, 300);

@@ -8,3 +8,6 @@ CREATE TABLE IF NOT EXISTS lines (n INTEGER PRIMARY KEY AUTOINCREMENT, code TEXT
   english TEXT NOT NULL DEFAULT '', at INTEGER NOT NULL DEFAULT 0, better INTEGER NOT NULL DEFAULT 0);
 -- The second look asks once a minute for the lines that wait: it must not read the whole table for that.
 CREATE INDEX IF NOT EXISTS waiting ON lines (better, at);
+-- What players write on the page แจ้งปัญหา of the app: `at` in ms, `kind` problem or idea, `system` the kind of computer.
+CREATE TABLE IF NOT EXISTS feedback (n INTEGER PRIMARY KEY AUTOINCREMENT, at INTEGER NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+  version TEXT NOT NULL, system TEXT NOT NULL);
