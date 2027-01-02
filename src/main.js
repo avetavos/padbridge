@@ -472,7 +472,7 @@ if (!app.requestSingleInstanceLock()) {
     bridge = createBridge(path.join(app.getPath('userData'), 'playstation'), log, (text, over) => {
       if (over === true) leaveScreen();                           // the stream is over, or never came
       playWindow?.webContents.send('ps:status', text, over === 'pin' ? over : over === true);
-    });
+    }, () => config.profiles[config.active].picture.ps);
     for (const s of [session.defaultSession, session.fromPartition(PLAY_PARTITION), session.fromPartition(PS_PARTITION)]) {
       s.setPermissionRequestHandler((_wc, permission, done) => done(granted.includes(permission)));
     }

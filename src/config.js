@@ -387,11 +387,17 @@ const PICTURES = {
     { id: '720HQ', name: '720p คุณภาพสูง', gives: 'ภาพนุ่มลงเมื่อเต็มจอ แต่ข้อมูลน้อย จึงค้างและกระตุกยากกว่า เหมาะกับ Wi-Fi หรือคอมรุ่นเก่า', data: 'ราว 5 GB ต่อชั่วโมง (11 Mbit/s)' },
     { id: '720', name: '720p', gives: 'สำหรับเน็ตช้า ภาพแตกง่ายและตัวหนังสือเล็กอ่านยาก', data: 'ราว 3 GB ต่อชั่วโมง (7 Mbit/s)' },
   ],
+  // What each asks for is PICTURE in src/ps.js. A PS5 sends no more than 1080p to Remote Play.
+  ps: [
+    { id: '1080HQ', name: '1080p คุณภาพสูง', gives: 'คมเต็มจอ Full HD และภาพแตกน้อยตอนขับเร็ว เน็ตต้องนิ่งทั้งฝั่งเครื่องและฝั่งคอม', data: 'ราว 9 GB ต่อชั่วโมง (20 Mbit/s)' },
+    { id: '1080', name: '1080p', gives: 'คมเต็มจอ Full HD แต่ภาพแตกเป็นช่องได้ตอนขับเร็วหรือระเบิด', data: 'ราว 7 GB ต่อชั่วโมง (15 Mbit/s)' },
+    { id: '720', name: '720p', gives: 'ภาพนุ่มลงเมื่อเต็มจอ แต่ข้อมูลน้อยและคอมทำงานเบา จึงค้างและกระตุกยากกว่า', data: 'ราว 4.5 GB ต่อชั่วโมง (10 Mbit/s)' },
+  ],
 };
 /** Ready choices for a player who would rather not weigh sizes. Each one sets every console. */
 const PICTURE_PRESETS = {
-  smooth: { name: 'เน้นความลื่นไหล', gives: 'ภาพ 720p ข้อมูลน้อยและคอมทำงานเบา จึงค้างและกระตุกยากกว่า แลกกับภาพที่นุ่มลงเมื่อเต็มจอ', xbox: '720HQ' },
-  sharp: { name: 'เน้นความสวยงาม', gives: 'ภาพละเอียดที่สุดที่เครื่องส่งได้ ต้องใช้เน็ตนิ่งและคอมที่ไหว ถ้าภาพกระตุกให้เลือกอีกแบบ', xbox: '1440' },
+  smooth: { name: 'เน้นความลื่นไหล', gives: 'ภาพ 720p ข้อมูลน้อยและคอมทำงานเบา จึงค้างและกระตุกยากกว่า แลกกับภาพที่นุ่มลงเมื่อเต็มจอ', xbox: '720HQ', ps: '720' },
+  sharp: { name: 'เน้นความสวยงาม', gives: 'ภาพละเอียดที่สุดที่เครื่องส่งได้ ต้องใช้เน็ตนิ่งและคอมที่ไหว ถ้าภาพกระตุกให้เลือกอีกแบบ', xbox: '1440', ps: '1080HQ' },
 };
 const LIMITS = {
   driveScale: [0.25, 3], flyScale: [0.25, 3],
@@ -454,7 +460,8 @@ function sanitizeProfile(input) {
   for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'steerAtOnce', 'autoBreakIn', 'hudOCR', 'thaiSubs']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   const chosen = isObject(src.picture) ? src.picture : {};
-  const picture = Object.fromEntries(Object.entries(PICTURES).map(([console, sizes]) => [console, (sizes.find(({ id }) => id === chosen[console]) ?? sizes[0]).id]));
+  const picture = Object.fromEntries(Object.entries({ xbox: 'auto', ps: '1080' }).map(([console, usual]) =>
+    [console, PICTURES[console].find(({ id }) => id === chosen[console])?.id ?? usual]));
 
   return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse, picture };
 }

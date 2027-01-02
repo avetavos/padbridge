@@ -240,11 +240,15 @@ function endProgram(child, grace = 8000) {
   });
 }
 
+/** What chiaki-ng asks a PS5 for, by the player's choice: lines and kbit/s. Its own rates are 10000 for 720p and 15000 for 1080p. */
+const PICTURE = { 720: '720 10000', 1080: '1080 15000', '1080HQ': '1080 20000' };
+
 /**
- * Runs the two programs for one play window. `say` gets what the player should know, in Thai.
+ * Runs the two programs for one play window. `say` gets what the player should know, in Thai, and `picture` tells which
+ * of PICTURE the player wants by now.
  * shortcut: fixed ports, so only one PadBridge can play on a PlayStation at a time; pick free ports when that is needed.
  */
-function createBridge(dir, log, say) {
+function createBridge(dir, log, say, picture) {
   const MISSING = 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README';
   let server = null, client = null, socket = null, secret = '', why = '', wanted = false, starting = null, ending = null;
   let began = 0, ping = null;               // when chiaki-ng was started, and what it measured to the console since
@@ -353,7 +357,7 @@ function createBridge(dir, log, say) {
       began = Date.now();
       ping = null;
       const mine = client = run('chiaki', found.chiaki, streamArgs(chosen, host), {
-        CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy', PADBRIDGE_NO_WINDOW: '1', QT_FORCE_STDERR_LOGGING: '1',
+        CHIAKI_NET_INPUT_PORT: String(PORTS.input), SDL_AUDIODRIVER: 'dummy', PADBRIDGE_NO_WINDOW: '1', QT_FORCE_STDERR_LOGGING: '1', PADBRIDGE_PICTURE: PICTURE[picture()],
         CHIAKI_STREAM_OUT_URL: `rtsp://${USER}:${secret}@127.0.0.1:${PORTS.rtsp}/console`,
       });
       mine.on('exit', (code) => {
@@ -429,4 +433,4 @@ function createBridge(dir, log, say) {
   };
 }
 
-module.exports = { measuredPing, PORTS, toChiaki, mediamtxConfig, places, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, endProgram, createBridge };
+module.exports = { measuredPing, PORTS, toChiaki, mediamtxConfig, places, findBridge, padAnswer, profileOf, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, endProgram, PICTURE, createBridge };

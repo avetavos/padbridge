@@ -100,20 +100,8 @@ QString token(Settings *settings, bool &signedOut)
 	return ok ? settings->GetPsnAuthToken() : QString();
 }
 
-// The play window shows H.264 only, and chiaki-ng asks a PS5 for HEVC until its settings say otherwise. Over the
-// internet it asks for 720p, which is soft on a full screen: 1080p, unless its settings hold a choice.
-void setPicture(Settings *settings)
-{
-	settings->SetCodecLocalPS5(CHIAKI_CODEC_H264);
-	settings->SetCodecRemotePS5(CHIAKI_CODEC_H264);
-	if(!QSettings().contains("settings/resolution_remote_ps5"))
-		settings->SetResolutionRemotePS5(CHIAKI_VIDEO_RESOLUTION_PRESET_1080p);
-	settings->Sync();
-}
-
 int consoles(Settings *settings)
 {
-	setPicture(settings);   // the list comes before every stream
 	bool signedOut = false;
 	QString psn = token(settings, signedOut);
 	if(psn.isEmpty())
@@ -339,6 +327,24 @@ void PadBridgeWatch(QCoreApplication &app, QmlMainWindow &window)
 		std::this_thread::sleep_for(std::chrono::seconds(5));
 		end(0);
 	}).detach();
+}
+
+// Before every stream, at home or through PSN. The play window shows H.264 only, and chiaki-ng asks a PS5 for HEVC until
+// its settings say otherwise. The size is the player's choice in PadBridge, lines and kbit/s: "1080 15000".
+void PadBridgePicture(Settings *settings)
+{
+	settings->SetCodecLocalPS5(CHIAKI_CODEC_H264);
+	settings->SetCodecRemotePS5(CHIAKI_CODEC_H264);
+	const QStringList choice = qEnvironmentVariable("PADBRIDGE_PICTURE").split(' ');
+	if(choice.size() == 2)
+	{
+		ChiakiVideoResolutionPreset size = choice[0] == "720" ? CHIAKI_VIDEO_RESOLUTION_PRESET_720p : CHIAKI_VIDEO_RESOLUTION_PRESET_1080p;
+		settings->SetResolutionLocalPS5(size);
+		settings->SetResolutionRemotePS5(size);
+		settings->SetBitrateLocalPS5(choice[1].toUInt());
+		settings->SetBitrateRemotePS5(choice[1].toUInt());
+	}
+	settings->Sync();
 }
 
 int PadBridgeCommand(QCoreApplication &app, const QStringList &args, Settings *settings)

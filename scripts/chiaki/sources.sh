@@ -22,16 +22,17 @@ fetch "$CHIAKI" https://github.com/chiaki-ng/chiaki-ng.git "$(sed -n 's/^CHIAKI_
 # With the Vulkan headers Homebrew has now, one line does not compile (pLayer is no longer const there).
 perl -pi -e 's/reinterpret_cast<const CAMetalLayer\*>\(layer\)/reinterpret_cast<decltype(surfaceInfo.pLayer)>(layer)/' "$CHIAKI/gui/src/qmlmainwindow.cpp"
 # Our own commands for chiaki-ng, under its licence: signing in to PSN, the consoles of the account and registering
-# one, with no window of chiaki-ng. The file goes in whole, and main.cpp gets the lines that reach it: the word
-# "padbridge" as a command, no window when asked, and for a stream without a window our ear on its stdin
-# (PadBridgeWatch() in that file).
+# one, with no window of chiaki-ng. The file goes in whole, and main.cpp gets the lines that reach it: the picture the
+# player chose, the word "padbridge" as a command, no window when asked, and for a stream without a window our ear on
+# its stdin (PadBridgeWatch() in that file).
 MAIN="$CHIAKI/gui/src/main.cpp"
 cp "$(dirname "$0")/padbridge.cpp" "$CHIAKI/gui/src/padbridge.cpp"
 grep -q padbridge.cpp "$CHIAKI/gui/CMakeLists.txt" || echo 'target_sources(chiaki PRIVATE src/padbridge.cpp)' >> "$CHIAKI/gui/CMakeLists.txt"
 grep -q PadBridgeCommand "$MAIN" || perl -pi -e 's/^(\s*)if\(args\[0\] == "list"\)$/$1if(args[0] == "padbridge") { extern int PadBridgeCommand(QCoreApplication &, const QStringList &, Settings *); return PadBridgeCommand(app, args, &settings); }\n$&/' "$MAIN"
+grep -q PadBridgePicture "$MAIN" || perl -pi -e 's/^(\s*)if\(args\[0\] == "padbridge"\)/$1\{ extern void PadBridgePicture(Settings *); PadBridgePicture(&settings); PadBridgePicture(&alt_settings); \}\n$&/' "$MAIN"
 grep -q PADBRIDGE_NO_WINDOW "$MAIN" || perl -pi -e 's/^(\s*)main_window\.show\(\);$/$1if(!qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) main_window.show();/' "$MAIN"
 grep -q PadBridgeWatch "$MAIN" || perl -pi -e 's/^(\s*)(QmlMainWindow main_window\(connect_info\);)$/$1$2\n$1if(qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) { extern void PadBridgeWatch(QCoreApplication &, QmlMainWindow &); PadBridgeWatch(app, main_window); }/' "$MAIN"
-[[ "$(grep -c 'PadBridgeCommand\|PADBRIDGE_NO_WINDOW' "$MAIN")" == 4 ]] || { echo "chiaki-ng has changed where PadBridge reaches into it" >&2; exit 1; }
+[[ "$(grep -c 'PadBridgeCommand\|PadBridgePicture\|PADBRIDGE_NO_WINDOW' "$MAIN")" == 5 ]] || { echo "chiaki-ng has changed where PadBridge reaches into it" >&2; exit 1; }
 # A window that is never shown has nothing to draw on: chiaki-ng keeps its pictures waiting and asks itself to draw them
 # again at once, back and forth between two threads. That took a whole core for as long as a stream ran.
 WINDOW="$CHIAKI/gui/src/qmlmainwindow.cpp"

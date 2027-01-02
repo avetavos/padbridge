@@ -103,6 +103,13 @@ test('the size of the picture is one of those the page of Xbox knows, and the pa
   for (const picture of [undefined, null, 'x', { xbox: '4320' }, { xbox: 1080 }, { xbox: 'toString' }]) assert.equal(read({ picture }).picture.xbox, 'auto');
   const saved = JSON.parse(JSON.stringify(changes({ ...sanitize(), profiles: { gta6: read({ picture: { xbox: '720HQ' } }) } })));
   assert.equal(sanitize(saved).profiles.gta6.picture.xbox, '720HQ');
+  // A PlayStation has no page that decides: 1080p, as Sony's own app asks for.
+  assert.equal(read({}).picture.ps, '1080');
+  for (const { id } of PICTURES.ps) assert.deepEqual(read({ picture: { ps: id } }).picture, { xbox: 'auto', ps: id });
+  for (const ps of [undefined, 'auto', '1440', 720]) assert.equal(read({ picture: { ps } }).picture.ps, '1080');
+  // The page has a place for the sizes of every console: without one it would not open at all.
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/settings/index.html'), 'utf8');
+  for (const console of Object.keys(PICTURES)) assert.match(page, new RegExp(`<fieldset data-console="${console}">`));
   // What each one gives is told beside it, and each of the two ready choices sets every console to a size of its own.
   for (const { id, name, gives, data } of Object.values(PICTURES).flat()) assert.ok(name && gives.length > 20 && (id === 'auto' || /GB .*Mbit\/s/.test(data)), id);
   assert.deepEqual(Object.keys(PICTURE_PRESETS), ['smooth', 'sharp']);

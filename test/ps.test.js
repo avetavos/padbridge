@@ -5,8 +5,8 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
-const { toChiaki, mediamtxConfig, places, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, PORTS, profileOf, endProgram, measuredPing, createBridge } = require('../src/ps');
-const { sanitize, changes, PS_MODELS } = require('../src/config');
+const { toChiaki, mediamtxConfig, places, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, PORTS, profileOf, endProgram, measuredPing, PICTURE, createBridge } = require('../src/ps');
+const { sanitize, changes, PS_MODELS, PICTURES } = require('../src/config');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
 const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE'];
@@ -403,6 +403,30 @@ test('chiaki-ng is asked only for commands that our file in it has, and the buil
   assert.match(read('scripts/chiaki/sources.sh'), /PADBRIDGE_NO_WINDOW/);
 });
 
+test('chiaki-ng asks a PS5 for the picture the player chose, at home and through PSN', () => {
+  // The page tells the player the rate that is really asked for.
+  assert.deepEqual(Object.keys(PICTURE).sort(), PICTURES.ps.map(({ id }) => id).sort());
+  for (const { id, name, data } of PICTURES.ps) {
+    const [lines, rate] = PICTURE[id].split(' ');
+    assert.ok(name.startsWith(`${lines}p`) && data.includes(`(${rate / 1000} Mbit/s)`), id);
+  }
+  assert.match(read('src/main.js'), /\(\) => config\.profiles\[config\.active\]\.picture\.ps\)/);
+  // The build puts the word for it before the first command of chiaki-ng, also over sources it has changed before.
+  const sources = read('scripts/chiaki/sources.sh'), edits = [...sources.matchAll(/perl -pi -e '([^']+)' "\$MAIN"/g)].map(([, edit]) => edit);
+  const edit = edits.find((text) => text.includes('PadBridgePicture'));
+  assert.ok(edit, 'sources.sh reaches the settings of chiaki-ng');
+  const { execFileSync } = require('node:child_process');
+  const main = '\tif(args.length() == 0)\n\t\treturn RunMain();\n\n\tif(args[0] == "padbridge") { one(); }\n\tif(args[0] == "list")\n\tif(args[0] == "stream")\n';
+  const lines = execFileSync('perl', ['-pe', edit], { input: main, encoding: 'utf8' }).split('\n');
+  assert.match(lines[3], /^\t\{ extern void PadBridgePicture\(Settings \*\); PadBridgePicture\(&settings\); PadBridgePicture\(&alt_settings\); \}$/);
+  assert.deepEqual(lines.toSpliced(3, 1).join('\n'), main);
+  assert.match(sources, /grep -q PadBridgePicture "\$MAIN" \|\| perl/);
+  // Both ways to a console, and never anything but H.264: the play window shows nothing else.
+  const cpp = read('scripts/chiaki/padbridge.cpp');
+  assert.match(cpp, /^void PadBridgePicture\(Settings \*settings\)$/m);
+  for (const way of ['Local', 'Remote']) for (const what of ['Codec', 'Resolution', 'Bitrate']) assert.ok(cpp.includes(`settings->Set${what}${way}PS5(`), what + way);
+});
+
 test('the bridge is the same on a Mac and on Windows', () => {
   const windows = read('.github/workflows/ps-bridge-windows.yml'), mac = read('scripts/ps-bridge.sh');
   for (const recipe of [windows, mac]) assert.match(recipe, /chiaki\/sources\.sh/);
@@ -458,7 +482,7 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
   fs.writeFileSync(path.join(dir, 'fake.js'), `
     const fs = require('node:fs'), path = require('node:path');
     const say = (answer) => fs.writeSync(1, 'PADBRIDGE ' + JSON.stringify(answer) + '\\n');
-    const [, , command, ...rest] = process.argv, { PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, QT_FORCE_STDERR_LOGGING, CHIAKI_STREAM_OUT_URL } = process.env;
+    const [, , command, ...rest] = process.argv, { PADBRIDGE_NO_WINDOW, PADBRIDGE_PICTURE, SDL_AUDIODRIVER, QT_FORCE_STDERR_LOGGING, CHIAKI_STREAM_OUT_URL } = process.env;
     if (/mediamtx/.test(process.argv0)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0);   // until it is killed
     if (command === 'consoles') say({ signin: 'https://sony/?', back: 'https://back/', consoles: [{ name: 'PS5-123', duid: '${duid}', remote: true, registered: true }] });
     if (command === 'stream' && fs.existsSync(${JSON.stringify(told)})) { say({ error: 'session' }); process.exit(1); }
@@ -466,7 +490,7 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
       say({ pin: 'wanted' });
       fs.writeSync(2, 'chiaki.gui: Failed initializing OpenGL backend\\nchiaki.gui: nothing to tell\\n');
       const heard = fs.readFileSync(0, 'utf8');                 // until the app ends it
-      fs.writeFileSync(${JSON.stringify(told)}, JSON.stringify({ rest, heard, PADBRIDGE_NO_WINDOW, SDL_AUDIODRIVER, QT_FORCE_STDERR_LOGGING, out: CHIAKI_STREAM_OUT_URL }));
+      fs.writeFileSync(${JSON.stringify(told)}, JSON.stringify({ rest, heard, PADBRIDGE_NO_WINDOW, PADBRIDGE_PICTURE, SDL_AUDIODRIVER, QT_FORCE_STDERR_LOGGING, out: CHIAKI_STREAM_OUT_URL }));
     }
     process.exit(0);`);
   // A link needs rights on Windows that a player's account does not have.
@@ -474,7 +498,7 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
   const before = { NODE_OPTIONS: process.env.NODE_OPTIONS, PADBRIDGE_PS_BRIDGE: process.env.PADBRIDGE_PS_BRIDGE };
   Object.assign(process.env, { NODE_OPTIONS: `--require="${path.join(dir, 'fake.js').replaceAll('\\', '/')}"`, PADBRIDGE_PS_BRIDGE: dir });
   const said = [], words = [], logged = [];
-  const bridge = createBridge(path.join(dir, 'data'), (_name, line) => logged.push(line), (text, kind) => { words.push(text); said.push(kind); });
+  const bridge = createBridge(path.join(dir, 'data'), (_name, line) => logged.push(line), (text, kind) => { words.push(text); said.push(kind); }, () => '1080HQ');
   t.after(async () => {
     await bridge.stop();
     for (const [key, value] of Object.entries(before)) { if (value === undefined) delete process.env[key]; else process.env[key] = value; }
@@ -488,7 +512,7 @@ test('the app starts the programs of the bridge, hands the passcode on and ends 
   bridge.pin('0123');
   await bridge.stop();
   const { out, ...rest } = JSON.parse(fs.readFileSync(told, 'utf8'));
-  assert.deepEqual(rest, { rest: [duid], heard: '0123\n', PADBRIDGE_NO_WINDOW: '1', SDL_AUDIODRIVER: 'dummy', QT_FORCE_STDERR_LOGGING: '1' });
+  assert.deepEqual(rest, { rest: [duid], heard: '0123\n', PADBRIDGE_NO_WINDOW: '1', PADBRIDGE_PICTURE: '1080 20000', SDL_AUDIODRIVER: 'dummy', QT_FORCE_STDERR_LOGGING: '1' });
   // A computer that cannot draw ends chiaki-ng at once: the log says why, and Windows shows that only when asked.
   assert.deepEqual(logged.filter((line) => /chiaki\.gui/.test(line)), ['chiaki.gui: Failed initializing OpenGL backend']);
   assert.match(out, /^rtsp:\/\/padbridge:[0-9a-f]{48}@127\.0\.0\.1:8554\/console$/);
