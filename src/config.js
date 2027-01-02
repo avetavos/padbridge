@@ -372,6 +372,27 @@ const MOUSE = {
   autoBreakIn: true, hudOCR: false, thaiSubs: false,
   deadzone: 0, maxTurn: 218, curve: 3, adsTurn: 148, verticalTurn: 0.65, fps: 30, calibrated: false,
 };
+/**
+ * How large a picture the console sends, as the player reads it in the settings: `gives` says what comes of it, `data`
+ * what it takes of the internet. For the Xbox these are the sizes its own page offers for Remote Play, by the ids that
+ * page sends to the console, with Microsoft's figures of data (read from the page on 2 Jan 2027). 'auto' leaves the
+ * choice to that page.
+ */
+const PICTURES = {
+  xbox: [
+    { id: 'auto', name: 'อัตโนมัติ', gives: 'หน้าเว็บของ Xbox เลือกให้ บนคอมพิวเตอร์คือภาพที่ละเอียดที่สุดที่เครื่องส่งได้' },
+    { id: '1440', name: '1440p', gives: 'คมที่สุด ของไกลและตัวหนังสือเล็กชัด เฉพาะ Xbox Series X กับ S เน็ตต้องนิ่ง', data: 'ราว 14 GB ต่อชั่วโมง (31 Mbit/s)' },
+    { id: '1080HQ', name: '1080p คุณภาพสูง', gives: 'คมเต็มจอ Full HD และภาพแตกน้อยตอนขับเร็ว', data: 'ราว 9 GB ต่อชั่วโมง (20 Mbit/s)' },
+    { id: '1080', name: '1080p', gives: 'คมเต็มจอ Full HD แต่ภาพแตกเป็นช่องได้ตอนขับเร็วหรือระเบิด', data: 'ราว 7 GB ต่อชั่วโมง (16 Mbit/s)' },
+    { id: '720HQ', name: '720p คุณภาพสูง', gives: 'ภาพนุ่มลงเมื่อเต็มจอ แต่ข้อมูลน้อย จึงค้างและกระตุกยากกว่า เหมาะกับ Wi-Fi หรือคอมรุ่นเก่า', data: 'ราว 5 GB ต่อชั่วโมง (11 Mbit/s)' },
+    { id: '720', name: '720p', gives: 'สำหรับเน็ตช้า ภาพแตกง่ายและตัวหนังสือเล็กอ่านยาก', data: 'ราว 3 GB ต่อชั่วโมง (7 Mbit/s)' },
+  ],
+};
+/** Ready choices for a player who would rather not weigh sizes. Each one sets every console. */
+const PICTURE_PRESETS = {
+  smooth: { name: 'เน้นความลื่นไหล', gives: 'ภาพ 720p ข้อมูลน้อยและคอมทำงานเบา จึงค้างและกระตุกยากกว่า แลกกับภาพที่นุ่มลงเมื่อเต็มจอ', xbox: '720HQ' },
+  sharp: { name: 'เน้นความสวยงาม', gives: 'ภาพละเอียดที่สุดที่เครื่องส่งได้ ต้องใช้เน็ตนิ่งและคอมที่ไหว ถ้าภาพกระตุกให้เลือกอีกแบบ', xbox: '1440' },
+};
 const LIMITS = {
   driveScale: [0.25, 3], flyScale: [0.25, 3],
   dpi: [100, 12800], cm360: [4, 100], vertical: [0.3, 3], adsScale: [0.2, 2], smoothing: [0, 0.8],
@@ -432,7 +453,10 @@ function sanitizeProfile(input) {
   }
   for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'steerAtOnce', 'autoBreakIn', 'hudOCR', 'thaiSubs']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
-  return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse };
+  const chosen = isObject(src.picture) ? src.picture : {};
+  const picture = Object.fromEntries(Object.entries(PICTURES).map(([console, sizes]) => [console, (sizes.find(({ id }) => id === chosen[console]) ?? sizes[0]).id]));
+
+  return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse, picture };
 }
 
 // The models of PlayStation that have a picture. Neither PSN nor the console says which one it is, so the player does.
@@ -462,4 +486,4 @@ function changes(config) {
   return { ...config, profiles: { gta6 } };
 }
 
-module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, commandsFor, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes };
+module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, commandsFor, LIMITS, PICTURES, PICTURE_PRESETS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes };

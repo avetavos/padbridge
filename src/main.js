@@ -3,7 +3,7 @@ const { app, BrowserWindow, Menu, WebContentsView, dialog, globalShortcut, ipcMa
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { BUTTONS, APP_ACTIONS, COMMANDS, commandsFor, LIMITS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes } = require('./config');
+const { BUTTONS, APP_ACTIONS, COMMANDS, commandsFor, LIMITS, PICTURES, PICTURE_PRESETS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes } = require('./config');
 
 const { forComputer, ...KEY_NAMES } = require('./keynames');
 const { layout, createRecognizer } = require('./recognition');
@@ -366,7 +366,7 @@ function handle(channel, fn) {
   });
 }
 handle('settings:init', () => ({
-  config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
+  config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, pictures: PICTURES, presets: PICTURE_PRESETS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
   drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, thaiSubs: !!subtitles, psBridge: !!findBridge(),
 }));
 handle('settings:save', (next) => setConfig(next));

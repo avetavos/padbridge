@@ -18,6 +18,9 @@
     <button data-view="mouse">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a6 6 0 0 1 6 6v8a6 6 0 0 1-12 0V8a6 6 0 0 1 6-6zm-1 3v5h2V5z" fill-rule="evenodd"/></svg>เมาส์
     </button>
+    <button data-view="picture">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 4h18v16H3zm2 2v12h14V6zm1 10 4-5 3 3 2-2 3 4zm9-8a1.5 1.5 0 1 1 0 3 1.5 1.5 0 0 1 0-3z" fill-rule="evenodd"/></svg>ภาพ
+    </button>
     <button data-view="subs" hidden>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 5h18v14H3zm3 5v2h12v-2zm0 4v2h5v-2zm7 0v2h5v-2z" fill-rule="evenodd"/></svg>แปล
     </button>
@@ -32,7 +35,7 @@
       <div class="actions">
         <select id="platform" aria-label="เครื่องที่จะเล่น" title="ปุ่มและเมาส์เป็นชุดเดียวกันทั้งสองเครื่อง">
           <option value="xbox">Xbox</option>
-          <option value="ps">PlayStation (ทดลอง)</option>
+          <option value="ps">PlayStation</option>
         </select>
         <button id="play" class="primary">เปิด Remote Play</button>
         <button id="goSetup">ตั้งปุ่ม</button>
@@ -128,8 +131,8 @@
       <label title="เทียบกับความไวตอนเดินเท้า">ความไวตอนบิน <input type="range" data-m="flyScale" step="0.05"><output></output></label>
       <label>ลดการสั่น (เพิ่มดีเลย์) <input type="range" data-m="smoothing" step="0.05"><output></output></label>
       <label class="check"><input type="checkbox" data-m="lowLatency"> ลดดีเลย์เมาส์และบัฟเฟอร์ภาพ</label>
-      <label class="check" id="nativeMouse" hidden title="ปิดตัวเลือกนี้ถ้าเมาส์ความถี่สูงทำให้เกมกระตุก"><input type="checkbox" data-m="uncoalesced"> รับเมาส์โดยไม่รวมเหตุการณ์บน Mac (ทดลอง)</label>
-      <label class="check" title="กด A หรือ D แล้วพวงมาลัยไปสุดทันที เหมือนโปรแกรมอื่นของเกมนี้ สลับระหว่างขับด้วย ]"><input type="checkbox" data-m="steerAtOnce"> พวงมาลัยหักสุดทันที (ทดลอง)</label>
+      <label class="check" id="nativeMouse" hidden title="ปิดตัวเลือกนี้ถ้าเมาส์ความถี่สูงทำให้เกมกระตุก"><input type="checkbox" data-m="uncoalesced"> รับเมาส์โดยไม่รวมเหตุการณ์บน Mac</label>
+      <label class="check" title="กด A หรือ D แล้วพวงมาลัยไปสุดทันที เหมือนโปรแกรมอื่นของเกมนี้ สลับระหว่างขับด้วย ]"><input type="checkbox" data-m="steerAtOnce"> พวงมาลัยหักสุดทันที</label>
       <label class="check"><input type="checkbox" data-m="invertY"> กลับแกนแนวตั้ง</label>
       <label class="check" title="เมื่อเห็นวงแหวนก้านขวากลางจอตอนเดินเท้า ใช้เมาส์หมุนได้เลย กด F1 เพื่อยกเลิก"><input type="checkbox" data-m="autoBreakIn"> งัดกุญแจด้วยเมาส์อย่างเดียว (เห็นวงแหวนกลางจอแล้วค้างก้านให้เอง)</label>
       <label class="check" id="hudOCR" hidden title="อ่านคำสั่งภาษาอังกฤษ เมนู และชื่อยานพาหนะด้วย Apple Vision ในเครื่อง เมื่อตรวจพบชื่อเครื่องบินหรือเฮลิคอปเตอร์ที่รองรับสองครั้งจะเลือกผังบิน"><input type="checkbox" data-m="hudOCR"> อ่านข้อความในเกมและตรวจจับโหมดบิน (OCR บน Mac)</label>
@@ -155,10 +158,20 @@
     </section>
   </main>
 
+  <main id="picture" hidden>
+    <section class="options">
+      <h1>ภาพ</h1>
+      <p>เลือกว่าให้เครื่องส่งภาพละเอียดแค่ไหนมาให้เล่น ยิ่งละเอียดยิ่งคม แต่ใช้เน็ตและแรงคอมมากขึ้น ถ้าภาพค้างหรือกระตุก ให้ลดลงทีละขั้น</p>
+      <div id="presets"></div>
+      <fieldset data-console="xbox"><legend>Xbox</legend></fieldset>
+      <p>เปลี่ยนระหว่างเล่นได้ ค่าที่เลือกที่นี่ใช้แทนค่าในหน้าเว็บของ Xbox ดูขนาดภาพที่ได้จริงด้วย <kbd data-key="STATS"></kbd></p>
+    </section>
+  </main>
+
   <main id="subs" hidden>
     <section class="options">
       <h1>แปล</h1>
-      <label class="check"><input type="checkbox" data-m="thaiSubs"> ซับไทยทับซับอังกฤษของเกม (ทดลอง)</label>
+      <label class="check"><input type="checkbox" data-m="thaiSubs"> ซับไทยทับซับอังกฤษของเกม</label>
       <p>แอปอ่านซับอังกฤษของเกมจากภาพ แล้ววางคำไทยทับที่เดิมด้วยตัวหนังสือขนาดเท่ากัน เปิดซับภาษาอังกฤษในเกมไว้ตามปกติ</p>
       <p>คำแปลมาจากเซิร์ฟเวอร์กลางของ PadBridge จึงต้องต่ออินเทอร์เน็ต บรรทัดที่ยังไม่มีใครเคยเจอขึ้นหลังซับเดิมราว 0.8 วินาที บรรทัดที่เคยมีคนเจอแล้วขึ้นแทบทันที</p>
       <p>แอปส่งไปแปลเฉพาะข้อความของซับ ไม่ส่งภาพ</p>

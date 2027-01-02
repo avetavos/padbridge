@@ -108,7 +108,11 @@ function render() {
   }
   for (const button of padButtons) renderPadLabel(button);
 
-  const { mouse } = profile();
+  const { mouse, picture } = profile();
+  for (const input of document.querySelectorAll('#picture input')) input.checked = picture[input.name] === input.value;
+  for (const button of document.querySelectorAll('#presets button')) {
+    button.ariaPressed = String(Object.keys(picture).every((console) => picture[console] === meta.presets[button.value][console]));
+  }
   for (const input of mouseInputs) {
     const value = mouse[input.dataset.m];
     if (input.type === 'checkbox') input.checked = value;
@@ -308,7 +312,7 @@ document.addEventListener('pointerlockchange', requestTick);
 // ── Wiring ──
 function show(view) {
   if (listening) cancelListening();
-  for (const id of ['home', 'keys', 'mouse', 'subs']) $(`#${id}`)?.toggleAttribute('hidden', id !== view);
+  for (const page of document.querySelectorAll('main')) page.hidden = page.id !== view;
   for (const button of document.querySelectorAll('nav [data-view]')) {
     button.toggleAttribute('aria-current', button.dataset.view === view);
   }
@@ -325,6 +329,14 @@ async function main() {
   if (meta.thaiSubs) $('nav [data-view=subs]').hidden = false;
   else for (const part of document.querySelectorAll('#subs, nav [data-view=subs]')) part.remove();
   mouseInputs = document.querySelectorAll('[data-m]');
+
+  for (const [value, { name, gives, ...sizes }] of Object.entries(meta.presets)) {
+    $('#presets').append(el('button', { value, onclick: () => edit((p) => { Object.assign(p.picture, sizes); }) }, el('b', { textContent: name }), el('span', { textContent: gives })));
+  }
+  for (const [console, sizes] of Object.entries(meta.pictures)) {
+    $(`#picture [data-console=${console}]`).append(...sizes.map(({ id, name, gives, data = '' }) => el('label', {},
+      el('input', { type: 'radio', name: console, value: id, onchange: () => edit((p) => { p.picture[console] = id; }) }), el('b', { textContent: name }), el('span', { textContent: gives }), el('small', { textContent: data }))));
+  }
 
   $('.pad').innerHTML = meta.drawing;
   padButtons = document.querySelectorAll('.pad [data-a]');

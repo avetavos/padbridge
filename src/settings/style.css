@@ -64,10 +64,25 @@ select { font: inherit; color: inherit; background: var(--key); border: 1px soli
 
 /* Mouse and test */
 #mouse { display: grid; grid-template-columns: minmax(340px, 420px) minmax(400px, 1fr); min-height: 0; }
-:is(#mouse, #subs) > section { overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
-:is(#mouse, #subs) h1 { font-size: 24px; }
+:is(#mouse, #picture, #subs) > section { overflow-y: auto; padding: 24px; display: flex; flex-direction: column; gap: 12px; }
+:is(#mouse, #picture, #subs) h1 { font-size: 24px; }
 #subs { display: grid; grid-template-columns: minmax(340px, 520px); min-height: 0; }
-#subs p { margin: 0; color: var(--muted); }
+:is(#picture, #subs) p { margin: 0; color: var(--muted); }
+
+/* The picture: two ready choices, and the sizes of each console with what they give */
+#picture { display: grid; grid-template-columns: minmax(340px, 720px); min-height: 0; }
+#presets { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+#presets button { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; text-align: left; border-width: 2px; border-radius: 8px; }
+#presets b { font-size: 17px; }
+#presets span, #picture label span { color: var(--muted); }
+#presets [aria-pressed=true] { border-color: var(--on); background: rgb(69 212 131 / .12); }
+#picture fieldset { margin: 4px 0 0; padding: 0; border: 0; }
+#picture legend { padding: 0; margin-bottom: 4px; font-weight: 600; }
+#picture label { display: grid; grid-template-columns: auto 140px 1fr; align-items: baseline; gap: 0 12px; padding: 9px 0; border-top: 1px solid var(--line); cursor: pointer; }
+#picture input { accent-color: var(--on); margin: 0; }
+#picture label b { font-weight: 600; }
+#picture small { grid-column: 3; font-size: 13px; }
+#picture small:empty { display: none; }
 .options { background: var(--panel); border-right: 1px solid var(--line); }
 .testbar { display: flex; align-items: center; gap: 12px; min-height: 36px; }
 .testbar > button { flex: none; }

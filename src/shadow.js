@@ -89,7 +89,7 @@ function monitor({ label, video, handle, status, limit }) {
 
 // Join only the last sample's local baseline to the prediction after inference.
 function observe(client, encode, record, status, limit = 120, video = false) {
-  const label = 'Cloud · ' + client.model + (video ? ' · video' : '') + ' · ทดลองเทียบผล';
+  const label = 'Cloud · ' + client.model + (video ? ' · video' : '') + ' · เทียบผล';
   async function handle(input, signal, meta, start) {
     let result;
     if (video) {
