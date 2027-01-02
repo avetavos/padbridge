@@ -4,13 +4,13 @@
 
 | เครื่อง | ไฟล์ |
 |---|---|
-| Mac ชิป Apple | `PadBridge-3.0.0-mac-arm64.dmg` |
-| Windows 64-bit | `PadBridge-3.0.0-win-x64.exe` |
+| Mac ชิป Apple | `PadBridge-3.0.1-mac-arm64.dmg` |
+| Windows 64-bit | `PadBridge-3.0.1-win-x64.exe` |
 | Linux 64-bit | ไฟล์ `.AppImage` (บน Ubuntu รุ่นใหม่ต้องมี FUSE 2: `sudo apt install libfuse2t64`) |
 
 แอปยังไม่ได้เซ็นใบรับรอง ครั้งแรกระบบจะเตือน: บน Mac ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway ส่วน Windows กด More info > Run anyway
 
-## ใหม่ในรุ่นถัดไป
+## ใหม่ใน 3.0.1
 
 - **ติดตั้งตัวเชื่อม PlayStation จากในแอปได้แล้ว บน Windows** ที่หน้าแรกเลือก **PlayStation** แล้วกด **ติดตั้งตัวเชื่อม** แอปโหลดไฟล์ 99 MB แล้วติดตั้งให้เอง เดิมต้องให้ GitHub build ด้วยบัญชีของตัวเองแล้วแตกไฟล์เอง ใครติดตั้งตัวเชื่อมไว้แล้วใช้ต่อได้เลย และใครเล่นกับ Xbox อย่างเดียวไม่ต้องทำอะไร
 - **ตัวเชื่อมคือ chiaki-ng ซึ่งไม่ใช่ของ Sony** การใช้กับบัญชี PSN อาจขัดกับข้อตกลงของ Sony ผู้เล่นตัดสินใจและรับความเสี่ยงเอง

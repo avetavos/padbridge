@@ -7,7 +7,7 @@
 
 ดาวน์โหลดจาก [Releases](https://github.com/avetavos/padbridge/releases)
 
-- **Windows (x64):** เปิด `PadBridge-3.0.0-win-x64.exe` ถ้า SmartScreen เตือน เลือก More info > Run anyway
+- **Windows (x64):** เปิด `PadBridge-3.0.1-win-x64.exe` ถ้า SmartScreen เตือน เลือก More info > Run anyway
 - **macOS (Apple Silicon คือชิป M1 ขึ้นไป):** เปิด `.dmg` แล้วลาก `PadBridge.app` ไปที่ Applications ครั้งแรก macOS จะไม่ให้เปิด
   ให้ไปที่ System Settings > Privacy & Security แล้วกด Open Anyway
 - **Linux (x64):** ให้สิทธิ์รันแล้วเปิดไฟล์ `.AppImage` (`chmod +x PadBridge-*.AppImage`) บน Ubuntu รุ่นใหม่ต้องติดตั้ง FUSE 2 ก่อน
