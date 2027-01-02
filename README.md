@@ -61,9 +61,9 @@
 Sony ไม่มี Remote Play บนเว็บ แอปจึงใช้ [chiaki-ng](https://github.com/chiaki-ng/chiaki-ng) ซึ่งเป็นโปรแกรม Remote Play แบบ open source เป็นตัวคุยกับเครื่อง แล้วแสดงภาพในหน้าต่างของแอปเอง
 chiaki-ng ไม่ใช่ของ Sony การใช้กับบัญชี PSN อาจขัดกับข้อตกลงของ Sony ผู้เล่นตัดสินใจและรับความเสี่ยงเอง
 
-1. ติดตั้งตัวเชื่อม (chiaki-ng กับ MediaMTX) หนึ่งครั้ง และอีกครั้งเมื่ออัปเดต PadBridge เพราะส่วนของเราใน chiaki-ng เปลี่ยนตาม
-   - **Mac:** ติดตั้ง [Homebrew](https://brew.sh) กับ Go (`brew install go`) แล้วรัน `scripts/ps-bridge.sh` จากโค้ดของ PadBridge สคริปต์ build ตัวเชื่อมไว้ใน `~/Library/PadBridge/ps-bridge` และติดตั้ง Qt 6 กับแพ็กเกจอื่นจาก Homebrew
-   - **Windows:** ให้ GitHub build ให้ด้วยบัญชี GitHub ของตัวเอง (ฟรี): fork repo นี้ เปิดแท็บ **Actions** ของ fork แล้วกดอนุญาตให้ใช้ workflow เลือก **PlayStation bridge for Windows** แล้วกด **Run workflow** (ราว 12 นาที) เปิดรอบที่เสร็จแล้ว โหลด artifact ชื่อ `ps-bridge` (ราว 160 MB) แล้วแตกไฟล์ไว้ที่ `%LOCALAPPDATA%\PadBridge\ps-bridge` ให้ `chiaki.exe` กับ `mediamtx.exe` อยู่ในโฟลเดอร์นั้นโดยตรง ไม่ต้องติดตั้งอะไรเพิ่ม แต่ต้องมีไดรเวอร์ของการ์ดจอ
+1. ติดตั้งตัวเชื่อม (chiaki-ng กับ MediaMTX) หนึ่งครั้ง
+   - **Windows:** ที่หน้าแรกเลือก **PlayStation** แล้วกด **ติดตั้งตัวเชื่อม** แอปโหลดไฟล์ 99 MB จากหน้า [release ของ PadBridge](https://github.com/avetavos/padbridge/releases/tag/v3.0.0) ตรวจว่าเป็นไฟล์ที่เราแนบไว้จริง แล้วติดตั้งให้ ไม่ต้องติดตั้งอะไรเพิ่ม แต่ต้องมีไดรเวอร์ของการ์ดจอ ถ้าแอปโหลดไม่ได้ ให้โหลด `PlayStation-connector-win-x64.zip` จากหน้านั้นเอง แตกไฟล์ไว้ที่ `%LOCALAPPDATA%\PadBridge\ps-bridge` ให้ `chiaki.exe` กับ `mediamtx.exe` อยู่ในโฟลเดอร์นั้นโดยตรง แล้วเปิดแอปใหม่ ซอร์สของทุกส่วนในตัวเชื่อมอยู่ในหน้าเดียวกัน (`PlayStation-connector-source-code.tar`)
+   - **Mac:** ติดตั้ง [Homebrew](https://brew.sh) กับ Go (`brew install go`) แล้วรัน `scripts/ps-bridge.sh` จากโค้ดของ PadBridge สคริปต์ build ตัวเชื่อมไว้ใน `~/Library/PadBridge/ps-bridge` และติดตั้ง Qt 6 กับแพ็กเกจอื่นจาก Homebrew ทำอีกครั้งเมื่ออัปเดต PadBridge เพราะส่วนของเราใน chiaki-ng เปลี่ยนตาม
 2. บน PS5 เปิด Settings > System > Remote Play > Enable Remote Play และลงชื่อเข้าใช้ PSN ที่เครื่องด้วยบัญชีที่จะใช้เล่น
 3. ที่หน้าแรกเลือก **PlayStation** แล้วกด **เปิด Remote Play**
 4. ครั้งแรกจะมีหน้าต่างลงชื่อเข้าใช้ PlayStation Network ของ Sony ซึ่งขึ้น QR ก่อน สแกนด้วยกล้องของมือถือหรือ PS App แล้วยืนยันในมือถือ หรือกด Sign In Manually เพื่อใช้อีเมลกับรหัสผ่าน ซึ่งไปถึง Sony เท่านั้น ครั้งต่อไปข้ามขั้นนี้ passkey ใช้ในหน้าต่างนี้ไม่ได้: ถ้ากด Sign In Manually กับบัญชีที่ใช้ passkey ให้เลือก Sign In Using Other Methods แล้วสแกน QR ของหน้านั้นด้วยแอปกล้อง (PS App อ่าน QR อันนั้นไม่ได้)
@@ -377,6 +377,7 @@ npm run dist:linux # AppImage
 | `src/shadow.js`, `src/cloud-vision.js`, `src/video.js` | เทียบกับโมเดลใน cloud เฉพาะตอนรันจากโค้ด |
 | `src/main.js` | หน้าต่าง ไฟล์ตั้งค่า และสิทธิ์ของหน้าเว็บ |
 | `src/ps.js` | PlayStation: รายชื่อเครื่องของบัญชี PSN หาเครื่องในเครือข่าย ปลุกเครื่อง เปิด chiaki-ng กับ MediaMTX ส่งปุ่มให้ และขอภาพมา |
+| `src/ps-install.js` | โหลดตัวเชื่อม PlayStation จากหน้า release มาติดตั้งบน Windows และจำว่าไฟล์ไหนคือของเรา |
 | `src/playstation/` | หน้าเลือกเครื่องและหน้าที่แสดงภาพของ PlayStation ในหน้าต่างเล่น ภาพเครื่องสามรุ่นทำจากภาพสินค้าของ Sony ซึ่งเป็นของ Sony (ดู `NOTICE` ในนั้น) |
 | `scripts/ps-bridge.sh` | build chiaki-ng กับ MediaMTX สำหรับ PlayStation (Mac) |
 | `.github/workflows/ps-bridge-windows.yml` | build สองตัวเดียวกันสำหรับ Windows บน GitHub |
