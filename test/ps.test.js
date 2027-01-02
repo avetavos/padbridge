@@ -5,8 +5,12 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const dgram = require('node:dgram');
+const { execFileSync, spawnSync } = require('node:child_process');
 const { toChiaki, mediamtxConfig, places, findBridge, padAnswer, consoleList, consoleCard, streamArgs, parseConsole, findConsoles, PORTS, profileOf, endProgram, measuredPing, PICTURE, createBridge } = require('../src/ps');
 const { sanitize, changes, PS_MODELS, PICTURES } = require('../src/config');
+
+/** The build changes chiaki-ng with perl. A Windows without it cannot run those lines, and does not build it either. */
+const NO_PERL = spawnSync('perl', ['-v']).status !== 0 && 'needs perl';
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
 const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE'];
@@ -262,13 +266,12 @@ test('a console that wants the login passcode of its user gets it from the playe
   assert.match(page, /failed\.hidden = pin\.hidden = true;/);
 });
 
-test('the window of chiaki-ng that is never shown is not asked to draw', () => {
+test('the window of chiaki-ng that is never shown is not asked to draw', { skip: NO_PERL }, () => {
   // With nothing to draw on, its pictures wait for ever, and it asks itself to draw again at once: a whole core of the
   // computer for the whole stream. Measured by running it, see docs/experiments.md; here only that the build stops it.
   const sources = read('scripts/chiaki/sources.sh'), window = 'void QmlMainWindow::scheduleUpdate(bool force, UpdateRequestReason reason)\n{\n    first();\n}\n';
   const edit = /perl -0pi -e '([^']+)' "\$WINDOW"/.exec(sources)?.[1];
   assert.ok(edit, 'sources.sh changes the window of chiaki-ng');
-  const { execFileSync } = require('node:child_process');
   const perl = (text) => execFileSync('perl', ['-0pe', edit], { input: text, encoding: 'utf8' });
   assert.equal(perl(window), window.replace('{\n', '{\n    if (qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) return;   // never shown\n'));
   assert.equal(perl(perl(window)), perl(window));   // the script runs again over sources it has changed before
@@ -403,7 +406,7 @@ test('chiaki-ng is asked only for commands that our file in it has, and the buil
   assert.match(read('scripts/chiaki/sources.sh'), /PADBRIDGE_NO_WINDOW/);
 });
 
-test('chiaki-ng asks a PS5 for the picture the player chose, at home and through PSN', () => {
+test('chiaki-ng asks a PS5 for the picture the player chose, at home and through PSN', { skip: NO_PERL }, () => {
   // The page tells the player the rate that is really asked for.
   assert.deepEqual(Object.keys(PICTURE).sort(), PICTURES.ps.map(({ id }) => id).sort());
   for (const { id, name, data } of PICTURES.ps) {
@@ -415,7 +418,6 @@ test('chiaki-ng asks a PS5 for the picture the player chose, at home and through
   const sources = read('scripts/chiaki/sources.sh'), edits = [...sources.matchAll(/perl -pi -e '([^']+)' "\$MAIN"/g)].map(([, edit]) => edit);
   const edit = edits.find((text) => text.includes('PadBridgePicture'));
   assert.ok(edit, 'sources.sh reaches the settings of chiaki-ng');
-  const { execFileSync } = require('node:child_process');
   const main = '\tif(args.length() == 0)\n\t\treturn RunMain();\n\n\tif(args[0] == "padbridge") { one(); }\n\tif(args[0] == "list")\n\tif(args[0] == "stream")\n';
   const lines = execFileSync('perl', ['-pe', edit], { input: main, encoding: 'utf8' }).split('\n');
   assert.match(lines[3], /^\t\{ extern void PadBridgePicture\(Settings \*\); PadBridgePicture\(&settings\); PadBridgePicture\(&alt_settings\); \}$/);
