@@ -363,6 +363,10 @@ ipcMain.on('calibration:save', (e, result) => {
   settingsWindow?.webContents.send('config:changed', config);
 });
 
+/** The picture behind the home page that the player has put in the app's data folder, or null for the drawn one. */
+function homePicture() {
+  try { return `data:image/jpeg;base64,${fs.readFileSync(path.join(app.getPath('userData'), 'home.jpg'), 'base64')}`; } catch { return null; }
+}
 function handle(channel, fn) {
   ipcMain.handle(channel, (e, ...args) => {
     if (e.senderFrame?.url !== SETTINGS_URL) throw new Error('Not allowed');
@@ -371,7 +375,7 @@ function handle(channel, fn) {
 }
 handle('settings:init', () => ({
   config, buttons: BUTTONS, appActions: APP_ACTIONS, commands: COMMANDS, limits: LIMITS, pictures: PICTURES, presets: PICTURE_PRESETS, reserved: RESERVED, maxPerAction: MAX_PER_ACTION, platform: process.platform,
-  drawing: DRAWING, keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, thaiSubs: !!subtitles, psBridge: !!findBridge(),
+  drawing: DRAWING, homePicture: homePicture(), keys: KEY_NAMES, nativeMouse: !!nativeMouse, nativeOCR: !!recognize, thaiSubs: !!subtitles, psBridge: !!findBridge(),
 }));
 handle('settings:save', (next) => setConfig(next));
 handle('settings:reset', (id) => {

@@ -33,6 +33,8 @@ main { flex: 1; min-width: 0; }
 main[hidden] { display: none !important; }
 #home { position: relative; overflow-y: auto; padding: 56px 48px 40px; }
 #heroArt { position: absolute; top: 0; right: 0; width: 58%; height: 72%; -webkit-mask-image: linear-gradient(to right, transparent, #000 45%), linear-gradient(to top, transparent, #000 40%); -webkit-mask-composite: source-in; mask-composite: intersect; }
+/* The player's own picture fills the page. It is dim under the words on the left, and fades into the page below. */
+img#heroArt { width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; -webkit-mask-image: linear-gradient(to right, rgb(0 0 0 / .3), rgb(0 0 0 / .34) 540px, #000 max(700px, 62%)), linear-gradient(to top, transparent, #000 45%); }
 .hero { position: relative; max-width: 520px; }
 .hero h1 { font-size: 44px; line-height: 1.2; margin-bottom: 8px; }
 .hero h2 { margin: 28px 0 4px; }

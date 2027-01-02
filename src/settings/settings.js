@@ -338,6 +338,7 @@ async function main() {
       el('input', { type: 'radio', name: console, value: id, onchange: () => edit((p) => { p.picture[console] = id; }) }), el('b', { textContent: name }), el('span', { textContent: gives }), el('small', { textContent: data }))));
   }
 
+  if (meta.homePicture) $('#heroArt').replaceWith(el('img', { id: 'heroArt', alt: '', src: meta.homePicture }));
   $('.pad').innerHTML = meta.drawing;
   padButtons = document.querySelectorAll('.pad [data-a]');
   sticks = ['LS', 'RS'].map((id) => $(`.pad [data-a="${id}"] .cap`));
