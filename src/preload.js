@@ -2396,6 +2396,7 @@ if (isSettings) {
     exportFile: () => ipcRenderer.invoke('settings:export'),
     play: () => ipcRenderer.invoke('play:open'),
     showLog: () => ipcRenderer.invoke('log:show'),
+    sendFeedback: (kind, text) => ipcRenderer.invoke('feedback:send', kind, text),
     onChange: (callback) => { ipcRenderer.on('config:changed', (_e, config) => callback(config)); },
   });
 }

@@ -359,6 +359,20 @@ async function main() {
   $('#play').onclick = () => api.play();
   $('#platform').onchange = (e) => choose((c) => { c.platform = e.target.value; });
   $('#showLog').onclick = () => api.showLog();
+  const form = $('#feedback form');
+  const hint = () => { form.text.placeholder = form.kind.value === 'idea' ? 'อยากให้แอปทำอะไรได้ หรือทำอะไรให้ดีขึ้น' : 'เกิดอะไรขึ้น ตอนกำลังทำอะไรในเกม และกดปุ่มอะไร'; };
+  form.onchange = hint;
+  hint();
+  form.onsubmit = async (e) => {
+    e.preventDefault();
+    const [button, status] = [form.querySelector('button'), form.querySelector('[role=status]')];
+    button.disabled = true;
+    status.textContent = 'กำลังส่ง';
+    const arrived = await api.sendFeedback(form.kind.value, form.text.value);
+    button.disabled = false;
+    status.textContent = arrived ? 'ส่งแล้ว ขอบคุณที่ช่วยบอก' : 'ส่งไม่ถึง ข้อความยังอยู่ ลองอีกครั้งในอีกหนึ่งนาที';
+    if (arrived) form.text.value = '';
+  };
   $('#start').onclick = () => { $('#start').blur(); window.startCapture(); };
 
   for (const input of mouseInputs) {

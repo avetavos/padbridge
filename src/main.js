@@ -1,6 +1,7 @@
 'use strict';
 const { app, BrowserWindow, Menu, WebContentsView, dialog, globalShortcut, ipcMain, net, session, shell } = require('electron');
 const fs = require('node:fs');
+const os = require('node:os');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { BUTTONS, APP_ACTIONS, COMMANDS, commandsFor, LIMITS, PICTURES, PICTURE_PRESETS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes } = require('./config');
@@ -10,8 +11,11 @@ const { layout, createRecognizer } = require('./recognition');
 const { createPresence } = require('./presence');
 const { findUpdate } = require('./update');
 const { createBridge, findBridge } = require('./ps');
+const { sendFeedback } = require('./feedback');
 // Thai subtitles read the game's lines with the text reader of Windows, or with the helper of macOS that reads the HUD.
 let subtitles = ['win32', 'darwin'].includes(process.platform) ? require('./subtitles') : null;
+// PadBridge's own server (server/subtitles.mjs). The variable names another one, to try things out.
+const SERVER = process.env.PADBRIDGE_SUBS_RELAY || require('./subtitles').SERVER;
 const readPresence = createPresence(process.env);
 delete process.env.PADBRIDGE_HA_TOKEN;
 const collectClips = !app.isPackaged && process.argv.includes('--collect-clips');
@@ -393,6 +397,8 @@ handle('settings:import', async () => {
   return { config: setConfig(data) };
 });
 handle('play:open', () => openPlay());
+// Only what the player wrote, the version and the system. Not the log: names of consoles and addresses can be in it.
+handle('feedback:send', (kind, text) => sendFeedback(net.fetch, SERVER, { kind, text, version: app.getVersion(), system: `${process.platform} ${os.release()} ${process.arch}` }));
 handle('log:show', () => shell.showItemInFolder(fs.existsSync(logPath()) ? logPath() : app.getPath('userData')));
 
 /** Says so when there is a newer release. Not over the game: there the mouse is taken. */
@@ -436,9 +442,8 @@ if (!app.requestSingleInstanceLock()) {
     fs.writeFileSync(logPath(), `PadBridge ${app.getVersion()} ${process.platform} ${process.arch}\n`);
     try { nativeKeys = require(`./native/keys-${process.platform}.node`); }
     catch (err) { log('keys', `the system keeps its own: ${err.code}`); }
-    // Thai subtitles ask the central server (server/subtitles.mjs). The variable names another one, to try things out.
     subtitles?.start({
-      ipcMain, log, folder: app.getPath('userData'), relay: process.env.PADBRIDGE_SUBS_RELAY || subtitles.SERVER,
+      ipcMain, log, folder: app.getPath('userData'), relay: SERVER,
       from: (e) => !!playWindow && e.sender === playWindow.webContents && e.senderFrame === e.sender.mainFrame,
       on: () => activeProfile().mouse.thaiSubs, vision,
     });
