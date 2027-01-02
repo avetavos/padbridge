@@ -262,6 +262,22 @@ test('a console that wants the login passcode of its user gets it from the playe
   assert.match(page, /failed\.hidden = pin\.hidden = true;/);
 });
 
+test('the window of chiaki-ng that is never shown is not asked to draw', () => {
+  // With nothing to draw on, its pictures wait for ever, and it asks itself to draw again at once: a whole core of the
+  // computer for the whole stream. Measured by running it, see docs/experiments.md; here only that the build stops it.
+  const sources = read('scripts/chiaki/sources.sh'), window = 'void QmlMainWindow::scheduleUpdate(bool force, UpdateRequestReason reason)\n{\n    first();\n}\n';
+  const edit = /perl -0pi -e '([^']+)' "\$WINDOW"/.exec(sources)?.[1];
+  assert.ok(edit, 'sources.sh changes the window of chiaki-ng');
+  const { execFileSync } = require('node:child_process');
+  const perl = (text) => execFileSync('perl', ['-0pe', edit], { input: text, encoding: 'utf8' });
+  assert.equal(perl(window), window.replace('{\n', '{\n    if (qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) return;   // never shown\n'));
+  assert.equal(perl(perl(window)), perl(window));   // the script runs again over sources it has changed before
+  // The app says so for every stream, and a player who opens chiaki-ng for its settings has a window that draws.
+  assert.match(read('src/ps.js'), /PADBRIDGE_NO_WINDOW: '1'/);
+  // A chiaki-ng that has changed there stops the build, instead of giving the core away again unseen.
+  assert.match(sources, /grep -q 'PADBRIDGE_NO_WINDOW' "\$WINDOW" \|\| \{ echo "[^"]+" >&2; exit 1; \}/);
+});
+
 test('the picture of a PlayStation takes the whole screen when it comes, and the window is as before when the stream is over', () => {
   const main = read('src/main.js');
   // Worked through as the main process does it, with a page that only remembers what it was told.

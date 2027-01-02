@@ -32,3 +32,8 @@ grep -q PadBridgeCommand "$MAIN" || perl -pi -e 's/^(\s*)if\(args\[0\] == "list"
 grep -q PADBRIDGE_NO_WINDOW "$MAIN" || perl -pi -e 's/^(\s*)main_window\.show\(\);$/$1if(!qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) main_window.show();/' "$MAIN"
 grep -q PadBridgeWatch "$MAIN" || perl -pi -e 's/^(\s*)(QmlMainWindow main_window\(connect_info\);)$/$1$2\n$1if(qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) { extern void PadBridgeWatch(QCoreApplication &, QmlMainWindow &); PadBridgeWatch(app, main_window); }/' "$MAIN"
 [[ "$(grep -c 'PadBridgeCommand\|PADBRIDGE_NO_WINDOW' "$MAIN")" == 4 ]] || { echo "chiaki-ng has changed where PadBridge reaches into it" >&2; exit 1; }
+# A window that is never shown has nothing to draw on: chiaki-ng keeps its pictures waiting and asks itself to draw them
+# again at once, back and forth between two threads. That took a whole core for as long as a stream ran.
+WINDOW="$CHIAKI/gui/src/qmlmainwindow.cpp"
+perl -0pi -e 's/(void QmlMainWindow::scheduleUpdate\(bool force, UpdateRequestReason reason\)\n\{\n)(?!    if \(qEnv)/$1    if (qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) return;   \/\/ never shown\n/' "$WINDOW"
+grep -q 'PADBRIDGE_NO_WINDOW' "$WINDOW" || { echo "chiaki-ng has changed how its window asks to draw" >&2; exit 1; }
