@@ -58,7 +58,7 @@ async function start(t, { platform, keys, play = 'xbox' }) {
     Object.defineProperty(process, 'platform', system);
     process.argv.pop();
     delete require.cache[main];
-    fs.rmSync(folder, { recursive: true, force: true, maxRetries: 5 });      // the last line of the log may still be on its way
+    return fs.promises.rm(folder, { recursive: true, force: true, maxRetries: 5 });      // the last line of the log may still be on its way, and needs this thread to get there
   });
   require(main);
   await ready;

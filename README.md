@@ -1,7 +1,7 @@
 # PadBridge
 
-เล่น GTA VI ผ่าน Xbox Remote Play ด้วยคีย์บอร์ดและเมาส์ ใช้ปุ่มแบบ GTA V บน PC และเริ่มลองกับ PlayStation
-แอปแปลงแต่ละคำสั่งเป็นการกดจอย Xbox ให้เอง และเปลี่ยนชุดปุ่มตามสิ่งที่อยู่บนจอ
+เล่น GTA VI บน Xbox หรือ PlayStation ผ่าน Remote Play ด้วยคีย์บอร์ดและเมาส์ ใช้ปุ่มแบบ GTA V บน PC
+แอปแปลงแต่ละคำสั่งเป็นการกดจอยให้เอง และเปลี่ยนชุดปุ่มตามสิ่งที่อยู่บนจอ
 
 ## ติดตั้ง
 
@@ -62,7 +62,7 @@ chiaki-ng ไม่ใช่ของ Sony การใช้กับบัญ�
 
 1. ติดตั้งตัวเชื่อม (chiaki-ng กับ MediaMTX) หนึ่งครั้ง และอีกครั้งเมื่ออัปเดต PadBridge เพราะส่วนของเราใน chiaki-ng เปลี่ยนตาม
    - **Mac:** ติดตั้ง [Homebrew](https://brew.sh) กับ Go (`brew install go`) แล้วรัน `scripts/ps-bridge.sh` จากโค้ดของ PadBridge สคริปต์ build ตัวเชื่อมไว้ใน `~/Library/PadBridge/ps-bridge` และติดตั้ง Qt 6 กับแพ็กเกจอื่นจาก Homebrew
-   - **Windows:** รัน workflow `.github/workflows/ps-bridge-windows.yml` ใน repo ของตัวเองบน GitHub (ต้องมีโฟลเดอร์ `scripts/chiaki/` ด้วย) โหลด artifact ชื่อ `ps-bridge` แล้วแตกไฟล์ไว้ที่ `%LOCALAPPDATA%\PadBridge\ps-bridge` ให้ `chiaki.exe` กับ `mediamtx.exe` อยู่ในโฟลเดอร์นั้นโดยตรง ไม่ต้องติดตั้งอะไรเพิ่ม แต่ต้องมีไดรเวอร์ของการ์ดจอ
+   - **Windows:** ให้ GitHub build ให้ด้วยบัญชี GitHub ของตัวเอง (ฟรี): fork repo นี้ เปิดแท็บ **Actions** ของ fork แล้วกดอนุญาตให้ใช้ workflow เลือก **PlayStation bridge for Windows** แล้วกด **Run workflow** (ราว 12 นาที) เปิดรอบที่เสร็จแล้ว โหลด artifact ชื่อ `ps-bridge` (ราว 160 MB) แล้วแตกไฟล์ไว้ที่ `%LOCALAPPDATA%\PadBridge\ps-bridge` ให้ `chiaki.exe` กับ `mediamtx.exe` อยู่ในโฟลเดอร์นั้นโดยตรง ไม่ต้องติดตั้งอะไรเพิ่ม แต่ต้องมีไดรเวอร์ของการ์ดจอ
 2. บน PS5 เปิด Settings > System > Remote Play > Enable Remote Play และลงชื่อเข้าใช้ PSN ที่เครื่องด้วยบัญชีที่จะใช้เล่น
 3. ที่หน้าแรกเลือก **PlayStation** แล้วกด **เปิด Remote Play**
 4. ครั้งแรกจะมีหน้าต่างลงชื่อเข้าใช้ PlayStation Network ของ Sony ซึ่งขึ้น QR ก่อน สแกนด้วยกล้องของมือถือหรือ PS App แล้วยืนยันในมือถือ หรือกด Sign In Manually เพื่อใช้อีเมลกับรหัสผ่าน ซึ่งไปถึง Sony เท่านั้น ครั้งต่อไปข้ามขั้นนี้ passkey ใช้ในหน้าต่างนี้ไม่ได้: ถ้ากด Sign In Manually กับบัญชีที่ใช้ passkey ให้เลือก Sign In Using Other Methods แล้วสแกน QR ของหน้านั้นด้วยแอปกล้อง (PS App อ่าน QR อันนั้นไม่ได้)

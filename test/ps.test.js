@@ -11,6 +11,8 @@ const { sanitize, changes, PS_MODELS, PICTURES } = require('../src/config');
 
 /** The build changes chiaki-ng with perl. A Windows without it cannot run those lines, and does not build it either. */
 const NO_PERL = spawnSync('perl', ['-v']).status !== 0 && 'needs perl';
+/** What perl makes of the text. Its Windows build ends lines with \r\n; the connector is built with one that does not. */
+const perl = (flags, edit, text) => execFileSync('perl', [flags, edit], { input: text, encoding: 'utf8' }).replaceAll('\r\n', '\n');
 
 // The order of the W3C standard gamepad, as installVirtualPad() in src/preload.js builds it.
 const BUTTONS = ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU', 'LS', 'RS', 'UP', 'DOWN', 'LEFT', 'RIGHT', 'GUIDE'];
@@ -272,9 +274,9 @@ test('the window of chiaki-ng that is never shown is not asked to draw', { skip:
   const sources = read('scripts/chiaki/sources.sh'), window = 'void QmlMainWindow::scheduleUpdate(bool force, UpdateRequestReason reason)\n{\n    first();\n}\n';
   const edit = /perl -0pi -e '([^']+)' "\$WINDOW"/.exec(sources)?.[1];
   assert.ok(edit, 'sources.sh changes the window of chiaki-ng');
-  const perl = (text) => execFileSync('perl', ['-0pe', edit], { input: text, encoding: 'utf8' });
-  assert.equal(perl(window), window.replace('{\n', '{\n    if (qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) return;   // never shown\n'));
-  assert.equal(perl(perl(window)), perl(window));   // the script runs again over sources it has changed before
+  const edited = (text) => perl('-0pe', edit, text);
+  assert.equal(edited(window), window.replace('{\n', '{\n    if (qEnvironmentVariableIsSet("PADBRIDGE_NO_WINDOW")) return;   // never shown\n'));
+  assert.equal(edited(edited(window)), edited(window));   // the script runs again over sources it has changed before
   // The app says so for every stream, and a player who opens chiaki-ng for its settings has a window that draws.
   assert.match(read('src/ps.js'), /PADBRIDGE_NO_WINDOW: '1'/);
   // A chiaki-ng that has changed there stops the build, instead of giving the core away again unseen.
@@ -419,7 +421,7 @@ test('chiaki-ng asks a PS5 for the picture the player chose, at home and through
   const edit = edits.find((text) => text.includes('PadBridgePicture'));
   assert.ok(edit, 'sources.sh reaches the settings of chiaki-ng');
   const main = '\tif(args.length() == 0)\n\t\treturn RunMain();\n\n\tif(args[0] == "padbridge") { one(); }\n\tif(args[0] == "list")\n\tif(args[0] == "stream")\n';
-  const lines = execFileSync('perl', ['-pe', edit], { input: main, encoding: 'utf8' }).split('\n');
+  const lines = perl('-pe', edit, main).split('\n');
   assert.match(lines[3], /^\t\{ extern void PadBridgePicture\(Settings \*\); PadBridgePicture\(&settings\); PadBridgePicture\(&alt_settings\); \}$/);
   assert.deepEqual(lines.toSpliced(3, 1).join('\n'), main);
   assert.match(sources, /grep -q PadBridgePicture "\$MAIN" \|\| perl/);
