@@ -5,7 +5,7 @@ const { contextBridge, ipcRenderer } = require('electron');
  * Runs in the page's own JS world, before any page script. Must stay
  * self-contained: it is serialized, so it cannot use anything outside itself.
  */
-function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}, drawKey = (name) => name) {
+function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration, reportCapture, onEscape, assets, measure, updatePrompts = () => {}, pressLabels = () => {}, drawKey = (name) => name, toConsole = async () => null) {
   // W3C "standard" gamepad layout: array index = button index.
   const BUTTONS = [
     'A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'VIEW', 'MENU',
@@ -69,7 +69,12 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   let place = 'foot';
   let open = null;
   let pinned = false;             // opened by hand, so the picture does not close it
-  let outside = false;            // the Xbox itself or another app is in front of the game
+  let outside = false;            // the console itself or another app is in front of the game
+  // A PlayStation does not tell what is in front, and the bridge does not pass its PS button on. The key of that button
+  // says that its own pages are, or the game again: see release(). A menu of the game says the latter too: see saw().
+  const ps = assets.console === 'PlayStation';
+  let back = -Infinity;           // PlayStation: pictures in a row with a menu of the game, since its own pages covered that
+  const setName = (id) => (ps && id === 'xbox' ? 'PlayStation' : assets.commands[id].name);
   let shown = null;               // tester: a layer picked on the settings page
   const sight = {};               // what the picture showed last
   let exit;                       // the B in the corner where menus say how to leave them, if it is there
@@ -244,9 +249,15 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
 
   /** Called for every look at the picture; see readScreen() in screen.js for what is in it. */
   function saw(seen) {
-    if (!active || outside || measuring || calibration) return;
-    if (labelsFor() !== labelled) syncPrompts();                  // a wheel is held open, and has its own keys
+    if (!active || measuring || calibration || (outside && !ps)) return;
     const now = performance.now();
+    if (outside) {
+      // Only the picture tells that the game is back, and of all it shows only a menu of the game is never on a page of the console.
+      back = seen.ui ? back + 1 : 0;
+      if (back < 2) return;
+      takeFront(true, now);
+    }
+    if (labelsFor() !== labelled) syncPrompts();                  // a wheel is held open, and has its own keys
     if (now - sight.lookedAt > FRESH_MS) sight.backAt = now;
     if (!seen.blank) sight.lookedAt = now;
     words = seen.text ?? null;
@@ -283,16 +294,16 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
       if (next === 'phone') used.phone = now;
       pinned = false;
       // A map that its own key opened is closed by that key; one that came from the menu goes back to it.
-      if (next === 'map' && open !== 'map' && !sight.overMap) sight.byKey = macros.some(({ command }) => command?.id === 'MAP') || now - used.map < 2000;
+      if (next === 'map' && open !== 'map' && !sight.overMap) sight.byKey = macros.some(({ command }) => command?.id === 'MAP') || now - used.map < 3000;
       // The pause menu comes half a second after the player closed the map; anything else lies over it.
       if (next !== open) sight.overMap = open === 'map' && now - used.close > 1000;
       change(place, next);
     } else if (open && !pinned) {
       // Pages follow one another with a gap, unless the player is on the way out. Behind the map there is always
       // the pause menu, which comes up out of the dark, and behind a list over the map the map. Only the Menu
-      // button goes from there right into the game.
+      // button goes from there right into the game. On a PlayStation M opens the map itself: behind that is the game.
       const closed = now - used.close < 2000;
-      const more = (open === 'map' || sight.overMap) && !(closed && used.menu);
+      const more = (open === 'map' ? !(ps && sight.byKey) : sight.overMap) && !(closed && used.menu);
       const out = closed && !more && !seen.blank;
       if (now - sight.uiAt > (out ? 40 : more || now - used.pick < 2000 ? 800 : 300)) change(place, null);
     }
@@ -1308,7 +1319,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     if (command.opens === 'phone') used.phone = now;
     // What this brings up is not the phone, however short ago that was put away.
     else if (!open && (command.steps || command.hold?.some((button) => button === 'Y' || button === 'MENU'))) used.phone = -Infinity;
-    if (open || command.opens || command.steps || command.id === 'PAUSE' || command.id === 'VEHICLE') used.key = now;
+    if (open || command.opens || command.steps || /^(PAUSE|VEHICLE|MAP)$/.test(command.id)) used.key = now;
     if (command.id === 'MAP') used.map = now;
     if (open && command.hold?.includes('A')) { used.pick = now; used.close = -Infinity; }
 
@@ -1359,6 +1370,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     const until = at + Math.max(MIN_PRESS_MS, command.least ?? 0);
     if (command.hold && performance.now() < until) taps.push({ command, buttons: command.hold, until });
+    if (ps && command.hold?.[0] === 'GUIDE') takeFront(outside, performance.now());
   }
 
   listen('keydown', (e) => {
@@ -1391,9 +1403,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     }
     // A menu opened by hand can close without the page knowing: walking means it is gone.
     if (pinned && !e.repeat && tables[place].get(e.code)?.move) { down.set(e.code, performance.now()); correct(place, null); swallow(e); return; }
-    if (!action && !commandFor(e.code) && !(ROTATE[e.code] && holdingStick()) && !isTester) return;
     swallow(e);
-    if (e.repeat) return;
+    if (e.repeat || (!action && !commandFor(e.code) && !(ROTATE[e.code] && holdingStick()) && !isTester)) return;
     if (action) runAppAction(action);
     else {
       if (!caps) down.set(e.code, performance.now());
@@ -1405,9 +1416,10 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     // macOS drops keyup for keys held together with Cmd, so clear everything.
     if (e.key === 'Meta') releaseAll();
     release(e.code);
-    // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off.
+    // On a Mac, Caps Lock sends only key-down when it turns on and only key-up when it turns off. In full screen it
+    // never stays on, and sends only key-down.
     if (active && isMac && e.code === 'CapsLock') { press(e.code, CAPS_TAP_MS); report(e.code); }
-    if (active && (shortcuts.has(e.code) || commandFor(e.code))) swallow(e);
+    if (active) swallow(e);
   });
   // Normal mouse events are bundled once per screen frame. Raw ones arrive as the mouse sends
   // them, so use those where the browser has them.
@@ -1510,6 +1522,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   const keyName = (code) => assets.keys.full[code] ?? code.replace(/^(Key|Digit)/, '').replace(/^Numpad/, 'Num ');
   const pictureOf = (code) => assets.keys.pictures[code] ?? keyName(code);
   const keyLabel = (action) => (profile.app[action][0] ? keyName(profile.app[action][0]) : '');
+  /** PlayStation: the key that says whose pages are in front, in the set of now. */
+  const pagesKey = () => { const code = profile.keys[layers()[0]]?.GUIDE?.[0]; return code ? keyName(code) : ''; };
 
   function showHud(text, { background = '#33383f', hideAfter = 0, center = false, clear = 1 } = {}) {
     if (isTester || !document.body) return;
@@ -1711,7 +1725,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     renderOverlay();
     syncPrompts();
     if (lost) {
-      showHud('ขาดการเชื่อมต่อกับ Xbox กด F5 เพื่อต่อใหม่', { background: '#8a4b12', center: true });
+      showHud(`ขาดการเชื่อมต่อกับ ${assets.console} กด F5 เพื่อต่อใหม่`, { background: '#8a4b12', center: true });
     } else if (calibration) {
       const { step, startedAt } = calibration;
       const hint = startedAt ? 'กำลังวัด กด Space เมื่อถึงจุดที่บอก' : STEPS[step].text;
@@ -1719,7 +1733,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
     } else if (active) {
       showHud(`${profile.name}: เริ่มแล้ว กด ${stopKeys()} เพื่อหยุด` +
         (keyLabel('OVERLAY') ? ` กด ${keyLabel('OVERLAY')} เพื่อดูผังปุ่ม` : '') +
-        (profile.mouse.calibrated || !keyLabel('CALIBRATE') ? '' : ` กด ${keyLabel('CALIBRATE')} เพื่อวัดความเร็วกล้องของเกมนี้`),
+        (profile.mouse.calibrated || !keyLabel('CALIBRATE') ? '' : ` กด ${keyLabel('CALIBRATE')} เพื่อวัดความเร็วกล้องของเกมนี้`) +
+        (ps && !outside && pagesKey() ? ` ถ้าอยู่หน้าของ PS5 กด ${pagesKey()}` : ''),
       { background: '#1c6b3c', hideAfter: 4000 });
     } else {
       showHud(`คลิกที่นี่ หรือกด ${keyLabel('TOGGLE')} เพื่อใช้คีย์บอร์ดและเมาส์ (${profile.name})`, { clear: seeThrough() });
@@ -1827,8 +1842,9 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   function takeFront(front, now) {
     if (front === !outside) return;
     sight.mapAt = sight.mapFrom = now;
+    back = -Infinity;
     change(place, null, !front);
-    if (active && !guest) flash(`ชุดปุ่ม: ${assets.commands[layers()[0]].name}`);
+    if (active && !guest) flash(`ชุดปุ่ม: ${setName(layers()[0])}${ps && outside && pagesKey() ? `  เข้าเกมแล้วกด ${pagesKey()} อีกครั้ง` : ''}`);
   }
 
   /** When the connection breaks off, the site often just leaves the picture black. Say what to do. */
@@ -1905,21 +1921,29 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         codec = reports.get(incoming.codecId)?.mimeType?.split('/').pop();
       }
     }
+    // The picture of a PlayStation comes from a program on this computer, so that pair says 0 ms and no loss, truly and
+    // of no use: the way to the console is what the bridge measured when it connected.
+    const inside = ps && ping !== null;
+    if (inside) {
+      ping = await toConsole().catch(() => null) ?? null;
+      if (run !== statsRun) return;
+    }
     statsText = '';
-    if (ping !== null) {
-      statsText = `Ping ${ping} ms`;
-      statsColor = ping <= 30 ? GOOD : ping <= 70 ? '#ffd479' : '#ff9a8a';
+    if (ping !== null || inside) {
+      if (ping !== null) statsText = `Ping ${ping} ms${inside ? ' (ตอนเชื่อมต่อ)' : ''}`;
+      statsColor = ping === null ? '' : ping <= 30 ? GOOD : ping <= 70 ? '#ffd479' : '#ff9a8a';
       if (video) {
         if (video.framesPerSecond) statsText += `   ${Math.round(video.framesPerSecond)} fps`;
         const previous = run.previous;
         if (previous && video.id === previous.id) {
           const lost = Math.max(0, video.packetsLost - previous.packetsLost);
           const received = video.packetsReceived - previous.packetsReceived;
-          if (received + lost > 0) statsText += `   แพ็กเก็ตหาย ${((100 * lost) / (received + lost)).toFixed(1)}%`;
+          if (received + lost > 0 && !inside) statsText += `   แพ็กเก็ตหาย ${((100 * lost) / (received + lost)).toFixed(1)}%`;
           if (showStats === 2) statsText += details(video, previous, codec, run);
         }
       }
     }
+    statsText = statsText.trim();
     polls = moves = 0;
     run.wait = run.peak = run.samples = 0;
     run.frame?.cancel();
@@ -1991,7 +2015,7 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
         'background:rgba(0,0,0,.65);font:14px/1.4 system-ui,"Leelawadee UI",Thonburi,sans-serif;' +
         'font-variant-numeric:tabular-nums;white-space:pre;pointer-events:none';
     }
-    const mode = !active ? '' : ring.on ? (pulls() ? 'ลากเมาส์ลงค้างไว้' : 'หมุนเมาส์หามุม') : assets.commands[outside ? 'xbox' : open ?? place].name;
+    const mode = !active ? '' : ring.on ? (pulls() ? 'ลากเมาส์ลงค้างไว้' : 'หมุนเมาส์หามุม') : setName(outside ? 'xbox' : open ?? place);
     const text = [mode, statsText].filter(Boolean).join('   ') + (active && showStats === 2 ? stateDetails() : '');
     if (statsBox.textContent !== text) statsBox.textContent = text;
     statsBox.style.color = statsText ? statsColor : '#ffffff';
@@ -2048,7 +2072,8 @@ function installVirtualPad(initialProfile, onProfile, isTester, saveCalibration,
   return {
     /** How long to wait between looks at the picture, ms; null when nobody needs to know. */
     watching() {
-      if (!active || outside || measuring || calibration) return null;
+      if (!active || measuring || calibration) return null;
+      if (outside) return ps ? 90 : null;
       const now = performance.now();
       const changing = now - used.key < 3000 || now - used.door < 9000 || now - asked < 1500 || (!sure && !byHand) || now - ring.last < 300;
       return changing || open || wheel || macros.length || aiming() ? 0 : 90;
@@ -2289,13 +2314,16 @@ async function measureCamera(pad, video) {
   return { deadzone, curve, maxTurn, adsTurn, fps, error, points };
 }
 
-const isSettings = location.protocol === 'file:';
+// The page of ours that shows a PlayStation; see src/playstation/page.js.
+const isPS = location.protocol === 'file:' && /\/playstation\/index\.html$/.test(location.pathname);
+const isSettings = location.protocol === 'file:' && !isPS;
 const isXbox = location.protocol === 'https:' && /(^|\.)xbox\.com$/.test(location.hostname);
+const isPlay = isXbox || isPS;
 
 let pad;                          // controls returned by installVirtualPad()
 let updatePrompts = () => {};
 let assets;
-if (isSettings || isXbox) {
+if (isSettings || isPlay) {
   assets = ipcRenderer.sendSync('overlay:get');
   pad = contextBridge.executeInMainWorld({
     func: installVirtualPad,
@@ -2311,6 +2339,7 @@ if (isSettings || isXbox) {
       (mode, labels) => updatePrompts(mode, labels),
       (names) => updatePrompts.press?.(names),
       (name) => updatePrompts.key?.(name) ?? name,
+      () => ipcRenderer.invoke('ps:ping'),
     ],
   });
 }
@@ -2318,14 +2347,14 @@ if (isSettings || isXbox) {
 const playingVideo = () => [...document.querySelectorAll('video')].find((v) => v.videoWidth && !v.paused);
 
 // screen.js and prompts.js are preload scripts of the play window only, and run before this one.
-if (isXbox && globalThis.watchScreen) {
+if (isPlay && globalThis.watchScreen) {
   const reader = assets.ocrLayout && { layout: assets.ocrLayout, read: (pixels) => ipcRenderer.invoke('game:ocr', pixels) };
   const shadow = assets.shadow && (async (...sample) => {
     const goOn = await ipcRenderer.invoke('game:shadow', ...sample).catch(() => false);
     if (goOn === false) pad.stopShadow();
     return goOn;
   });
-  updatePrompts = globalThis.watchScreen(pad, playingVideo, ipcRenderer.sendSync('keys:get'), reader, shadow);
+  updatePrompts = globalThis.watchScreen(pad, playingVideo, ipcRenderer.sendSync('keys:get'), reader, shadow, isPS);
   if (assets.presence) ipcRenderer.on('game:presence', (_e, name) => pad.presence(name));
 }
 
@@ -2341,6 +2370,20 @@ async function calibrate() {
     console.warn('[PadBridge] measuring failed:', err.message);
     if (err.message !== 'cancelled') pad.byHand();
   }
+}
+
+// What the PlayStation page needs from the main process, which checks the sender again.
+if (isPS) {
+  contextBridge.exposeInMainWorld('playstation', {
+    consoles: () => ipcRenderer.invoke('ps:consoles'),
+    signIn: (fresh) => ipcRenderer.invoke('ps:signin', fresh === true),
+    start: (name, fresh) => ipcRenderer.invoke('ps:start', name, fresh === true),
+    pin: (digits) => ipcRenderer.invoke('ps:pin', digits),
+    setModel: (name, model) => ipcRenderer.invoke('ps:model', name, model),
+    offer: (sdp) => ipcRenderer.invoke('ps:offer', sdp),
+    input: (axes, buttons) => { ipcRenderer.send('ps:input', axes, buttons); },
+    onStatus: (callback) => { ipcRenderer.on('ps:status', (_e, text, over) => callback(text, over)); },
+  });
 }
 
 // Only the app's own page may change settings; the main process checks this again.

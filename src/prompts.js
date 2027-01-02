@@ -8,8 +8,9 @@
  * where that is outside the picture. `known`: the buttons that were here in the picture before. While one is
  * down, `down`, it can only be told by that, or by being in a line of text: `along`, how far it may be to
  * either side. `pressed`: the player holds it, so its letter need not be readable. For pictures at 720p. Self-contained: it also runs in a worker.
+ * `ps`: the picture is of a PlayStation, which draws its own buttons. They are told under the names of an Xbox: A is the cross.
  */
-function createMatcher() {
+function createMatcher(ps) {
   // How dark the letters are, 0 to 9, on a grid across the middle 44% of the disc.
   const letters = {
     A: '00288200 00499500 01677720 03844840 16955971 28977883 48422485 34100133',
@@ -20,7 +21,8 @@ function createMatcher() {
     R: '13333210 27999961 27622683 27610584 27867972 27879820 27625830 27612771',
     MENU: '66666666 00000000 22222222 99999999 33333333 00000000 55555555 88888888',
   };
-  const masks = Object.entries(letters).map(([button, rows]) => {
+  // The signs of a PlayStation reach further out on their disc than a letter does: those are drawings, below.
+  const masks = Object.entries(ps ? {} : letters).map(([button, rows]) => {
     const ink = [...rows.replaceAll(' ', '')].map(Number), mean = ink.reduce((a, b) => a + b) / ink.length;
     const norm = Math.hypot(...ink.map((v) => v - mean));
     return { button, weights: ink.map((v) => (mean - v) / norm) };
@@ -109,20 +111,138 @@ function createMatcher() {
     ],
     UP: arrows('UP'), DOWN: arrows('DOWN'), LEFT: arrows('LEFT'), RIGHT: arrows('RIGHT'), UD: arrows('UP DOWN'), LR: arrows('LEFT RIGHT'),
   };
-  const shapes = Object.entries(drawings).map(([button, rows]) => {
+  // A PlayStation, as large as in the corner of a 720p picture. From 1080p recordings of a PS5 (1 Jan 2027), but for
+  // Y and LS: the triangle is drawn after the other three signs, and L3 is put together from the letters of the others.
+  // Both fit the real ones seen since. Of the arrows only the arm that is meant is white, the others are grey in a dark
+  // outline. The one that shows down was seen: the other three are that one, turned.
+  const playstation = {
+    A: [
+      '.......--------......', '.....--........-.....', '....-...######..--...', '...-..#########...-..', '..-..############.-..', '.-..#...#####...#..-.',
+      '.-.##.--.###.--.##.-.', '-..###.--.#.--.####.-', '-.#####.--.--.#####.-', '-.######.----######.-', '-.######.---.######.-', '-.#####.-----.#####.-',
+      '-.####.--...--.####.-', '-..##.--.###.--.###.-', '.-.##.-.#####.-.##..-', '.-..#..#######..#..-.', '..-..###########..-..', '...-..#########..-...',
+      '....-...#####...-....', '.....--........-.....', '.......--------......',
+    ],
+    B: [
+      '......---------......', '.....-.........-.....', '...--..######...-....', '..-..##########..-...', '.-..###..---..##..-..', '.-.##.--------.##..-.',
+      '-..##---.....--.##.-.', '-.##.--.#####.--##..-', '-.##--.#######--.##.-', '-.#.--########.-.##.-', '-.#.--########.-.##.-', '-.#.--########.-.##.-',
+      '-.##--.######.--.#..-', '-.##.--.####.--.##..-', '-..##.--....---###.-.', '.-.###.------..##..-.', '..-.####.....###..-..', '..-...#########..-...',
+      '...--...#####...-....', '.....-........--.....', '......--------.......',
+    ],
+    X: [
+      '......---------......', '.....-.........-.....', '....-...######..--...', '...-..##########..-..', '..-...............-..', '.-..#.----------##.-.',
+      '.-.##-----------.#..-', '-..##--.#####.--.##.-', '-.###--.######--.##.-', '-.###--#######--.##.-', '-.###--#######--.##.-', '-.###--#######--.##.-',
+      '-.###--#######--.##.-', '-..##--.......--.##.-', '.-.##-----------##..-', '.-..#.---------.##.-.', '..-..###########...-.', '...-..#########...-..',
+      '....-...#####...--...', '.....--.......--.....', '.......-------.......',
+    ],
+    Y: [
+      '.......--------......', '.....--........-.....', '....-...######..--...', '...-..###...###...-..', '..-..####.-.#####.-..', '.-..####.---.####..-.',
+      '.-.####.--.--.####.-.', '-..####.--.--.#####.-', '-.####.--.#.--.####.-', '-.####.-.###.-.####.-', '-.###.--.###.--.###.-', '-.###.-.#####.-.###.-',
+      '-.##.--.......--.##.-', '-..#.-----------.##.-', '.-.#.............#..-', '.-..#############..-.', '..-..###########..-..', '...-..#########..-...',
+      '....-...#####...-....', '.....--........-.....', '.......--------......',
+    ],
+    LB: [
+      '..------------------.', '.-.###############..-', '.-.################.-', '.-####..#####..####.-', '.-####.-.##.---####.-', '.-####--.##.---.###.-',
+      '.-####.-.##..--.###.-', '.-####.-.####--.###.-', '.-####.-.####--.###.-', '.-####.-.####--####.-', '.-.###.--....--####.-', '.-.###.----..--###.-.',
+      '..-.###.....######.-.', '...-.###########..-..', '...--...........--...', '.....-----------.....',
+    ],
+    RB: [
+      '..------------------.', '.-.................--', '.-#################.-', '.-#################.-', '-.###.-....###...##.-', '-.###------.#.--.##.-',
+      '-.###--...-..---.##.-', '-.###--...-...--.##.-', '-.###------.##.-.##.-', '-.###-----.###.-.##.-', '.-###--..--###.-.##.-', '.-.##--.#--.##.-.##.-',
+      '.-.##..##.-.##.-.#.-.', '..-..#####.####.#.-..', '...-...########..-...', '....---........--....', '.......--------......',
+    ],
+    LT: [
+      '......---------.....', '...---.........--...', '..-..##########..-..', '.-..############..-.', '.-.##############.-.', '-.##########...###.-',
+      '-.#.-.#####.---.##.-', '-.#.-.####.-----.#.-', '-.#.-.####.-.#.-.#.-', '-.#.-.########.-.#.-', '-.#.-.#######.--##.-', '-.#.-.######.--.##.-',
+      '-.#.--..###.--..##.-', '-.#.-----..-----.#.-', '-.#..............#.-', '-.################.-', '-.################.-', '-.################.-',
+      '-.################.-', '--................-.', '..----------------..',
+    ],
+    // R2 from the page of the control scheme (1 Jan 2027). The one before was put together from L2 and the letter of R1,
+    // and the real one fell just short of it: 0.86 within, where 0.87 is asked.
+    RT: [
+      '......---------......', '....--.........--....', '...-..#########..-...', '..-.#############.-..', '.-.###############.-.', '.-.###############.-.',
+      '-.#.----.###.---.##.-', '-..------.#.-----.#.-', '-..--...--#.-...-.#.-', '-..--...--#..##.-.#.-', '-..------.####.--.#.-', '-..-----.####.--.##.-',
+      '-..--..--###.--..##.-', '-..--.#--.#.----..#.-', '-.#..##.-...-----...-', '-.#################.-', '-.#################.-', '-.#################.-',
+      '-.#################.-', '-..................-.', '.------------------..',
+    ],
+    LS: [
+      '......-------.......', '....--.......--.....', '...-..########.--...', '..-.###########..-..', '..-.############.-..', '.-.#....###....##.-.',
+      '-.#.-.####.----.##-.', '-.#.-.#####.---.##.-', '-.#.-.#####.---.##.-', '-##.-.#####.---.##.-', '-##.-.######..--.#.-', '-.#.-.#####...--.#.-',
+      '-.#.--...#.-----.#.-', '-...-----.#.---.#.-.', '.-.#.....###...##.-.', '..-.############.-..', '..-..##########.-...', '...--..######..-....',
+      '.....-.......--.....', '......-------.......',
+    ],
+    RS: [
+      '......-------.......', '....--.......--.....', '...-..########.--...', '..-.###########..-..', '..-.############.-..', '.-.#....###....##.-.',
+      '-.#.----...----.##-.', '-.#.--.--...---.##.-', '-.#.-...-.##---###.-', '-##.-----.##---.##.-', '-##.----.###..--##.-', '-.#.-..-.#..##--.#.-',
+      '-.#.-.#--..-----##.-', '-.....#.....---.#.-.', '.-.##########.###.-.', '..-.############.-..', '..-..##########.-...', '...--..######..-....',
+      '.....-.......--.....', '......-------.......',
+    ],
+    // The left stick pulled back, as TAKE OFF has it: an arrow under the L, which is moved up for it. The middle of 34
+    // pictures of a sea plane on the water, at 720p (1 Jan 2027).
+    LS_DOWN: [
+      '......---....--.......', '.....-...#####..-.....', '...--.##########.--...', '..--.############.--..', '..-.##############.-..', '.-.################.-.',
+      '.-.#####...########.-.', '-.######.-.#########..', '-.######.-.#########.-', '-.######.-.#########.-', '-.######.-.#########.-', '-.######.-.#########.-',
+      '-.######.-.#########.-', '-.######.-....######..', '.-######......#####.-.', '.-.######....######.-.', '..-.####.----.####.-..', '..-..###..--.####.--..',
+      '...--.###...####.--...', '....--..######..--....', '......--.....---......',
+    ],
+    VIEW: [
+      '......-----------....', '.-----...........---.', '-...#############...-', '-.#################.-', '-.#################-.', '.-.###############.-.',
+      '.-.###############.-.', '.-.###############.-.', '.-.###############.-.', '.-.###############-..', '..-.#############.-..', '..-...............-..',
+      '...---------------...',
+    ],
+    UP: [
+      '.......-####........', '.......-####........', '.......-####........', '.......-###.........', '...-.....#..........', '------.......-------',
+      '-.....-.....--....--', '..++++.-....-.++++--', '..++++.-...--.++++--', '..+++.--..----.++.--', '-------.----.-------', '-----...-.---.-----.',
+      '.........+..-.......', '........+++.-.......', '........+++.-.......', '........+++.-.......', '......--....-.......', '.......------.......',
+    ],
+    DOWN: [
+      '.......------.......', '.......-....--......', '.........+++........', '.........+++.-......', '.........+++.-......', '.......-..+.-.......',
+      '.-----.---.-...-----', '-------.----.-------', '--.++.----..--.+++.-', '--++++.--...-.++++.-', '--++++.-....-.++++.-', '--....--.....-.....-',
+      '-------.......------', '.........-#.....-...', '........-###........', '.......-####........', '.......-####........', '.......-####........',
+    ],
+    LEFT: [
+      '......------.......', '......-------......', '........++.--......', '........+++--......', '........+++--......', '........++.--......',
+      '......--..--.......', '.......----.-------', '-###.....----.....-', '-####.....---.+++.-', '-#####.....-.++++.-', '-####......--.+++.-',
+      '........---..-...--', '.......-..--..--.-.', '........++.-.......', '........+++--......', '.....--.+++--......', '........+++--......',
+      '......-....--......', '......-------......',
+    ],
+    RIGHT: [
+      '......-------.....', '......--....-.....', '......--+++.-.....', '......--+++.--....', '......--+++.-.....', '.........++.-.....',
+      '.-.--..--..-......', '--...-..---.......', '..+++.--......####', '..++++.-.....#####', '.............-####', '-.....----.....###',
+      '-------.----......', '.......--..--.....', '......--.++.-.....', '......--+++.-.....', '......--+++.-.....', '......--.++.-.....',
+      '......-------.....', '.......------.....',
+    ],
+    // Up and down both white, to zoom: the middle of 38 pictures of it in binoculars (1 Jan 2027). All around it is black
+    // there, so its outline is put where that of the others was seen: right around a grey arm.
+    UD: [
+      '........####........', '........####........', '........####........', '.........###........', '..........#.........', '-------.......------',
+      '..+++.--.....-..++.-', '..++++.-....-.+++++.', '..+++++-....-.+++++.', '..++++.-....-.+++++.', '-.....-......-.....-', '.-----........-----.',
+      '........-##.........', '.......-####........', '.......-####........', '.......-####........', '........-###........',
+    ],
+    // Options, which pauses: a slanted white bar under three thin lines. At 720p the stream blurs those into one grey, =.
+    // The middle of 23 pictures of the page of the control scheme (1 Jan 2027).
+    MENU: [
+      '...------.', '....====.-', '.-.======-', '.--=====.-', '.-.======-', '.--=====.-',
+      '.-.======-', '..-.===..-', '..--.....-', '..-.####.-', '..-.####.-', '.-.#####.-',
+      '.-.#####.-', '.-.#####.-', '...#####.-', '-.#####...', '-.#####.-.', '-..####.-.',
+      '--..##..-.', '.......-..', '...----...',
+    ],
+  };
+  const shapes = Object.entries(ps ? playstation : drawings).map(([button, rows]) => {
     // The search starts from a lit point with the outline to its left, in the middle of the left edge.
     const starts = rows.flatMap((row, y) => { const [edge] = row.match(/^\.*-\.?[#+]/) ?? ['']; return edge ? [{ x: edge.length - 1, y }] : []; });
     const edges = Object.values(Object.groupBy(starts, ({ x }) => x)).sort((a, b) => a[0].x - b[0].x);
     // The wide top of a stick is three rows, and one can be lost between two of the picture: what is under it is higher.
     const edge = edges[0].length > 3 ? edges[0] : edges.reduce((best, other) => (other.length > best.length ? other : best));
     const from = edge[edge.length >> 1];
-    const level = { '#': 1, '+': 0.41, '-': 0 }, base = level[rows[from.y][from.x]];
+    const level = { '#': 1, '=': 0.65, '+': 0.41, '-': 0 }, base = level[rows[from.y][from.x]];
     // Points that follow one another are far apart, so that a few of them are enough to rule a place out.
     const points = rows.flatMap((row, y) => [...row].flatMap((c, x) => (c === '.' ? [] : [{ x: x - from.x, y: y - from.y, want: level[c] }])))
       .map((p, i) => [(i * 0.618034) % 1, p]).sort((a, b) => a[0] - b[0]).map(([, p]) => p);
     const n = points.length;
     // Not the outline, which takes on what is behind the button: what is lit, and a letter between lit points.
-    const inside = points.map(({ x, y, want }) => { const row = rows[y + from.y], at = x + from.x; return want > 0 || (row.slice(0, at).includes('#') && row.slice(at).includes('#')); });
+    // Of an arrow of a PlayStation: all but its white arm, which any white dot is like. The grey arms in their outlines tell.
+    const cross = !!ps && /^(UP|DOWN|LEFT|RIGHT|UD)$/.test(button);
+    const inside = points.map(({ x, y, want }) => { const row = rows[y + from.y], at = x + from.x; return cross ? want < 1 : want > 0 || (row.slice(0, at).includes('#') && row.slice(at).includes('#')); });
     const weigh = (levels) => {
       const mean = levels.reduce((sum, level) => sum + level, 0) / n;
       return { want: Float32Array.from(levels, (level) => level - mean), spread: Math.hypot(...levels.map((level) => level - mean)) };
@@ -134,6 +254,8 @@ function createMatcher() {
       up: weigh(points.map(({ want }) => want)), down: weigh(points.map(({ want }) => Math.ceil(want))),       // an arrow that is down is all white
       // Every letter on a disc is somewhat like a stick with arrows, 5% wrong, and to look closer takes long. That one has 1%.
       slack: /^(RY|LY|RS_DOWN|LS_DOWN|LS_UP)$/.test(button) ? 0.03 : 0.1,
+      // On a PlayStation most of a drawing is white, as any disc or dot is: what is `inside` has to fit too. The pad to touch has nothing there.
+      told: !!ps && button !== 'VIEW', cross,
       arrow: /^(UP|DOWN|LEFT|RIGHT|UD|LR)$/.test(button), bright: button === 'LR', lit: points.filter(({ want }) => want === 1), x: (rows[0].length - 1) / 2 - from.x, y: (rows.length - 1) / 2 - from.y, size: rows.length, wide: rows[0].length,
     };
   });
@@ -240,8 +362,10 @@ function createMatcher() {
      */
     function shape(left, top, light, washed) {
       for (const drawing of shapes) {
-        const { button, n, across, along, xs, ys, least, most, up, arrow, lit, x, y, size, wide, slack } = drawing;
+        const { button, n, across, along, xs, ys, least, most, up, arrow, lit, x, y, size, wide, slack, told, cross } = drawing;
         if (left + across[0] < 0 || left + across[1] >= width || top + along[0] < 0 || top + along[1] >= height) continue;
+        // The arm of an arrow of a PlayStation is white: the shelves of a gun shop, half as bright, were as like one as the arrow itself.
+        if (cross && light < 200) continue;
         const at = top * width + left;
         // A grey button on something brighter, as on the sea of the map: its thin outline takes on some of that.
         // So does that of the arrow to both sides, when what is behind is brighter than its grey arms: FILTER in the camera of the phone.
@@ -282,7 +406,7 @@ function createMatcher() {
         // The arrow to both sides comes to 0.798 there.
         // Of a grey stick on a road of the map it is 0.70 at least, and of things in the scene 0.51 at most.
         const inner = pale && (arrow || stick) && score > 0.6 ? filling(drawing, left + dx, top + dy, scale) : 0;
-        if (score < (pale && light > 200 ? 0.76 : inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.982 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (arrow && inner < 0.965 ? 0.8 : 0.74) : 0.77)) || tint(middle) > 40) continue;
+        if (score < (pale && light > 200 ? 0.76 : inner > (stick ? 0.6 : 0.985) ? 0.6 : pale && (stick || (washed && inner < 0.95)) ? Infinity : { RY: 0.93, LY: 0.93, LS_DOWN: 0.94, LS_UP: 0.94, RS_DOWN: 0.982 }[button] ?? (light < 80 ? 0.85 : button === 'LR' && !pale ? 0.87 : pale ? (arrow && inner < 0.965 ? 0.8 : 0.74) : 0.77)) || (tint(middle) > 40 && !cross)) continue;      // the arrows of a PlayStation show what is behind in their middle
         // The lit arm is white: 7 more blue than red at most in the stream. The dot of a place on the map: 26.
         const blue = ({ x: px, y: py }) => { const k = 4 * (Math.round(top + dy + py * scale) * width + Math.round(left + dx + px * scale)); return rgba[k + 2] - rgba[k]; };
         if (arrow && lit.reduce((sum, point) => sum + blue(point), 0) > 16 * lit.length) continue;
@@ -293,7 +417,21 @@ function createMatcher() {
           if (colour > 21 * count) continue;
         }
         // These are looked at far more closely than a letter on a disc, so they win from one.
-        add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: score + 1 });
+        // A PlayStation draws more white than ink, and any white disc or dot is most of a drawing: what is `inside` has to
+        // fit too. In a recording of 556 pictures that was 0.88 at least for a button and all of it 0.94; another sign on
+        // the same disc came to 0.87 and 0.91, and the corner of a QR code to 0.81 and 0.88. The grey arms of an arrow
+        // came to 0.73 and all of it to 0.93; bright things in 3,124 pictures of the game to 0.60 and 0.90. The pad to
+        // touch, which has nothing inside, came to 0.98, and white boxes in the phone to 0.954.
+        // shortcut: the triangle is drawn, not taken from a picture, so less is asked of it. One page of the game had it since (0.96 and 0.98); ask as much once it is seen to pass in play.
+        const sign = told ? filling(drawing, left + dx, top + dy, scale) : score;
+        if (ps) {
+          const [within, whole] = cross ? [0.65, 0.915] : button === 'Y' ? [0.75, 0.85] : button === 'VIEW' ? [0, 0.965] : [0.87, 0.92];
+          // On something bright, as the arm of a man in a fight, the thin outline is lost and all of it fits less: 0.897 and 0.905
+          // for the square to press there, with 0.92 and 0.94 inside (two pictures at 720p, 1 Jan 2027). What is inside then tells alone.
+          const bare = /^[ABX]$/.test(button) && sign >= 0.91 && score >= 0.88;
+          if ((sign < within || score < whole) && !bare) continue;
+        }
+        add({ button, x: cx, y: cy, size: size * scale, wide: wide * scale, score: (cross ? score : sign) + 1 });
       }
     }
     function hold({ x, y, wide }) {
@@ -344,9 +482,10 @@ function createMatcher() {
         // The others have an upright left edge, or nearly so: lit, with the dark outline beside it, for three rows.
         const inside = grey[at + 1];
         const edge = (k) => Math.abs(grey[k + 1] - inside) < inside * 0.3 && Math.min(grey[k - 1], grey[k - 2]) < inside * (washed ? 0.92 : inside < 130 && grey[k - 4] > inside ? 0.72 : 0.65);
-        if (inside > light * 0.9 && edge(at) && edge(at - width) && edge(at + width)) shape(left, y, inside, washed);
+        // On a PlayStation a sign can be so close to the edge of its disc that the white between them is one pixel and a half.
+        if (inside > light * (ps ? 0.7 : 0.9) && edge(at) && edge(at - width) && edge(at + width)) shape(left, y, ps ? Math.max(light, inside) : inside, washed);
         // They are 17 to 21 wide. The player on the small map is an arrow on a disc too, not unlike an A, but of 11.
-        for (let size = 15; size <= 23 && left + size < width; size++) {
+        for (let size = 15; masks.length && size <= 23 && left + size < width; size++) {
           const right = left + size - 2;
           const other = grey[at + size - 2];
           if (Math.abs(other - light) > (Math.min(other, light) > 150 ? 75 : 30) || light - grey[at + size] < 24) continue;
@@ -411,7 +550,7 @@ function createMatcher() {
       discs.set([...at(0.39), ...at(0.56), ...at(0.5), 0, 0], 4 * ((size - 15) * 32 + 2 * i));
     });
   }
-  matchPrompts.sieve = { points, fits, long, discs, shapes: shapes.flatMap(({ n, slack, arrow, bright }) => [n, slack, bright ? 2 : arrow ? 1 : 0]) };
+  matchPrompts.sieve = { points, fits, long, discs, shapes: shapes.flatMap(({ n, slack, arrow, bright }) => [n, slack, bright ? 2 : arrow ? 1 : 0]), ps: !!ps };
   return matchPrompts;
 }
 

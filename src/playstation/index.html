@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' blob:; worker-src blob:; style-src 'self'; img-src 'self' data: blob: https://*.playstation.net https://*.playstation.com; media-src mediastream:">
+  <title>PlayStation Remote Play</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="choosing">
+  <video autoplay playsinline></video>
+  <main id="pick" hidden>
+    <header>
+      <h1>เลือกเครื่อง PlayStation</h1>
+      <button id="me" popovertarget="account"><img alt="" width="44" height="44"><span></span></button>
+      <div id="account" popover>
+        <button id="again" popovertarget="account" popovertargetaction="hide">ค้นหาเครื่องอีกครั้ง</button>
+        <button id="signout" popovertarget="account" popovertargetaction="hide">ออกจากระบบ</button>
+      </div>
+    </header>
+    <div id="consoles"></div>
+  </main>
+  <div id="status">
+    <p id="note"></p>
+    <p id="failed" hidden><button id="retry">ลองอีกครั้ง</button> <button id="back">กลับไปหน้าเลือกเครื่อง</button></p>
+    <form id="pin" hidden>
+      <input id="digits" type="password" inputmode="numeric" pattern="\d{4}" maxlength="4" autocomplete="off" required aria-label="รหัสผ่านเข้าสู่ระบบ PS5 ตัวเลข 4 หลัก">
+      <button>ยืนยัน</button> <button type="button" id="leave">กลับไปหน้าเลือกเครื่อง</button>
+    </form>
+  </div>
+  <p><button id="signin" hidden>ลงชื่อเข้าใช้ PlayStation Network</button></p>
+  <script src="page.js"></script>
+</body>
+</html>

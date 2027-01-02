@@ -82,7 +82,22 @@ function showTab(id) {
   render();
 }
 
+/** The machine to play on. Not part of a profile: the keys are the same for both. */
+async function choose(change) {
+  const next = structuredClone(config);
+  change(next);
+  try { config = await api.save(next); } catch { notify('บันทึกไม่สำเร็จ ลองอีกครั้ง', true); }
+  renderPlatform();
+}
+function renderPlatform() {
+  const ps = config.platform === 'ps';
+  $('#platform').value = config.platform;
+  $('#ps').hidden = !ps;
+  $('#psState').textContent = meta.psBridge ? '' : 'ยังไม่ได้ติดตั้งตัวเชื่อม PlayStation ในเครื่องนี้ ดูวิธีติดตั้งใน README';
+}
+
 function render() {
+  renderPlatform();
   for (const command of commands.values()) {
     const row = rows.get(command.id);
     const state = JSON.stringify([codesOf(command.id), listening?.id === command.id ? listening.index : null]);
@@ -343,6 +358,7 @@ async function main() {
   for (const button of document.querySelectorAll('nav [data-view]')) button.onclick = () => show(button.dataset.view);
   $('#goSetup').onclick = () => show('keys');
   $('#play').onclick = () => api.play();
+  $('#platform').onchange = (e) => choose((c) => { c.platform = e.target.value; });
   $('#showLog').onclick = () => api.showLog();
   const form = $('#feedback form');
   const hint = () => { form.text.placeholder = form.kind.value === 'idea' ? 'อยากให้แอปทำอะไรได้ หรือทำอะไรให้ดีขึ้น' : 'เกิดอะไรขึ้น ตอนกำลังทำอะไรในเกม และกดปุ่มอะไร'; };

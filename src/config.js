@@ -46,6 +46,7 @@ const APP_ACTIONS = [
  *   slot    pick this slot of the weapon wheel, clockwise from the top;  turn: go this many further
  *   move    walking and driving: a key held while the situation changes goes on with its new meaning
  *   opens   what is on screen while the key is down; those keys then come first
+ *   ps      what it does on a PlayStation instead, whose pad to touch is a button more
  *
  * `when` tells the player what brings a set of keys up.
  */
@@ -60,7 +61,8 @@ const AUTO_DRIVE = [[['RT'], 150, 'autodrive'], [[], 3500, 'autodrive'], [['B'],
 const MOVING = [
   cmd('FOCUS', 'Focus', ['CapsLock'], { hold: ['LS', 'RS'] }),
   cmd('LOOK_BACK', 'มองหลัง / ซูมตอนเล็ง', ['KeyC'], { hold: ['RS'] }),
-  cmd('CAMERA', 'เปลี่ยนมุมกล้อง', ['KeyV'], { hold: ['VIEW'] }),
+  // On a PlayStation the game has the map where an Xbox has this, and shows no button for it on any page of its scheme.
+  cmd('CAMERA', 'เปลี่ยนมุมกล้อง (Xbox เท่านั้น)', ['KeyV'], { hold: ['VIEW'], ps: { hold: [] } }),
   cmd('STICK', 'บิดหรือหมุนของด้วยเมาส์ในมินิเกม (ค้าง)', ['KeyJ'], { stick: true }),
   cmd('HALF_LT', 'เบรกหรือเล็งเบาๆ (ค้าง, 7 ลด 8 เพิ่ม)', ['KeyU'], { half: 'LT' }), cmd('HALF_RT', 'เร่งหรือยิงเบาๆ (ค้าง, 9 ลด 0 เพิ่ม)', ['KeyO'], { half: 'RT' }),
 ];
@@ -73,12 +75,13 @@ const PARTNER = [
   cmd('PARTNER', 'สั่งคู่หู', ['AltLeft'], { hold: ['RIGHT'], least: DPAD_HOLD, opens: 'partner' }),
   cmd('SWITCH', 'สลับ Jason / Lucia', ['F5'], { steps: [[['RIGHT'], DPAD_HOLD], [['RIGHT', 'RB'], 120], [['RIGHT'], 80]] }),
 ];
-const system = (confirm) => [
-  cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100], [[], 2500, 'map']], alone: true }),
+const SYSTEM = [
+  // An Xbox has no button for the map. A PlayStation has: its pad to touch, which is sent for View.
+  cmd('MAP', 'แผนที่', ['KeyM'], { steps: [[['MENU'], 100], [[], 1500, 'menu'], [['A'], 100], [[], 2500, 'map']], alone: true, ps: { hold: ['VIEW'] } }),
   cmd('PAUSE', 'เมนูของเกม (Esc เปิดได้เสมอ)', [], { hold: ['MENU'] }),
-  cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
-  // For whatever the game asks when PadBridge does not know that something is open. Where Space is A already, that will do.
-  cmd('CONFIRM', 'ตกลง', confirm, { hold: ['A'] }),
+  cmd('GUIDE', 'ปุ่ม Xbox (PlayStation: ชุดปุ่มหน้าเครื่อง)', ['F9'], { hold: ['GUIDE'] }),
+  // For whatever the game or the console asks when PadBridge does not know that something is open.
+  cmd('CONFIRM', 'ตกลง', ['Enter'], { hold: ['A'] }),
   cmd('CANCEL', 'ย้อนกลับ', ['Backspace'], { hold: ['B'] }),
 ];
 const RADIO = [
@@ -124,7 +127,7 @@ const COMMANDS = {
         cmd('HUD', 'แผนที่ย่อและเวลา (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
         cmd('RADIO', 'วิทยุหูฟัง', ['ArrowLeft'], { hold: ['LEFT'], opens: 'radio' }),
         cmd('DPAD_RIGHT', 'จุดระเบิด (ค้าง = สั่งคู่หู)', ['ArrowRight'], { hold: ['RIGHT'], opens: 'partner', spare: true }),
-        ...PARTNER, ...system([]),
+        ...PARTNER, ...SYSTEM,
       ],
     },
   },
@@ -156,7 +159,7 @@ const COMMANDS = {
         ...MOVING,
         cmd('PHONE', 'มือถือ (ค้าง = โต้ตอบ)', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'น้ำมันและสภาพรถ (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
-        ...PARTNER, ...system([]),
+        ...PARTNER, ...SYSTEM,
       ],
     },
   },
@@ -180,7 +183,7 @@ const COMMANDS = {
         ...MOVING,
         cmd('PHONE', 'มือถือ', ['KeyT'], { hold: ['UP'], opens: 'phone' }),
         cmd('HUD', 'น้ำมันและสภาพเครื่อง (ค้าง = นำทางด่วน)', ['KeyZ'], { hold: ['DOWN'], opens: 'markers' }),
-        ...PARTNER, ...system(['Enter']),
+        ...PARTNER, ...SYSTEM,
       ],
     },
   },
@@ -199,7 +202,7 @@ const COMMANDS = {
         // As on the map, which has lists over it with the same two commands.
         cmd('RS', 'คำสั่งเสริม 5 เช่น PAUSE PREVIEW', ['KeyV'], { hold: ['RS'] }), cmd('LS', 'คำสั่งเสริม 6', ['KeyC'], { hold: ['LS'] }),
         cmd('STICK', 'เลื่อนหรือหมุนด้วยเมาส์ (ค้าง)', ['KeyJ'], { stick: true }),
-        cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
+        cmd('PAUSE', 'ปิดเมนู', ['KeyP'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox (PlayStation: ชุดปุ่มหน้าเครื่อง)', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
   },
@@ -220,14 +223,14 @@ const COMMANDS = {
         cmd('PREV_TAB', 'แท็บก่อนหน้า', ['KeyQ'], { hold: ['LB'] }), cmd('NEXT_TAB', 'แท็บถัดไป', ['KeyE'], { hold: ['RB'] }),
         // B is on no button of the mouse, so that a stray click does not leave the map. Escape sends it too; see onEscape() in preload.js.
         cmd('LEAVE', 'ย้อนกลับหนึ่งขั้น เช่นกลับไปเมนูที่เปิดแผนที่', ['Backspace'], { hold: ['B'] }),
-        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม / ปิดรายการบนแผนที่', ['KeyM'], { hold: ['MENU'] }), cmd('GUIDE', 'ปุ่ม Xbox', ['F9'], { hold: ['GUIDE'] }),
+        cmd('CLOSE', 'ปิดแผนที่ กลับเข้าเกม / ปิดรายการบนแผนที่', ['KeyM'], { hold: ['MENU'], ps: { hold: ['B'] } }), cmd('GUIDE', 'ปุ่ม Xbox (PlayStation: ชุดปุ่มหน้าเครื่อง)', ['F9'], { hold: ['GUIDE'] }),
       ],
     },
   },
-  // Outside the game: Home, the guide, the store, other apps. Everything a controller has.
+  // Outside the game: Home, the guide, the store, other apps, and the pages of a PlayStation. Everything a controller has.
   xbox: {
     name: 'Xbox',
-    when: 'สลับให้เองเมื่อออกจากเกมไปหน้า Home, Guide, Store หรือแอปอื่น ขยับเมาส์เพื่อเลื่อนได้',
+    when: 'สลับให้เองเมื่อออกจากเกมไปหน้า Home, Guide, Store หรือแอปอื่น บน PlayStation กด F9 เพื่อสลับเอง ขยับเมาส์เพื่อเลื่อนได้',
     groups: {
       เลื่อนและเลือก: [
         cmd('UP', 'ขึ้น', ['ArrowUp', 'WheelUp'], { hold: ['UP'] }), cmd('DOWN', 'ลง', ['ArrowDown', 'WheelDown'], { hold: ['DOWN'] }),
@@ -238,7 +241,7 @@ const COMMANDS = {
         cmd('LB', 'แท็บก่อนหน้า (LB)', ['KeyQ'], { hold: ['LB'] }), cmd('RB', 'แท็บถัดไป (RB)', ['KeyE'], { hold: ['RB'] }),
         cmd('RT', 'ปุ่ม RT', ['PageUp'], { hold: ['RT'] }), cmd('LT', 'ปุ่ม LT', ['PageDown'], { hold: ['LT'] }),
         cmd('VIEW', 'ปุ่ม View', ['KeyV'], { hold: ['VIEW'] }), cmd('MENU', 'ปุ่ม Menu (ตัวเลือก)', ['KeyM'], { hold: ['MENU'] }),
-        cmd('GUIDE', 'ปุ่ม Xbox (เปิด / ปิด Guide)', ['F9'], { hold: ['GUIDE'] }),
+        cmd('GUIDE', 'ปุ่ม Xbox: Guide (PlayStation: ชุดปุ่มของเกม)', ['F9'], { hold: ['GUIDE'] }),
       ],
       ก้านจอย: [
         cmd('LS_UP', 'ก้านซ้ายขึ้น', [W], { hold: ['LS_UP'] }), cmd('LS_DOWN', 'ก้านซ้ายลง', [S], { hold: ['LS_DOWN'] }),
@@ -356,6 +359,9 @@ const COMMANDS = {
 };
 /** Every command of a situation, in one list. */
 const commandsOf = (layer) => Object.values(COMMANDS[layer].groups).flat();
+/** The sets of keys as the page of a console gets them: on a PlayStation a command with `ps` does that. */
+const commandsFor = (console) => (console !== 'PlayStation' ? COMMANDS : Object.fromEntries(Object.entries(COMMANDS).map(([set, { groups, ...rest }]) =>
+  [set, { ...rest, groups: Object.fromEntries(Object.entries(groups).map(([name, list]) => [name, list.map(({ id, label, keys, ps, ...does }) => ({ id, label, keys, ...(ps ?? does) }))])) }])));
 const LAYERS = Object.keys(COMMANDS);
 
 // deadzone..fps describe how the game turns the camera, measured with Look Sensitivity 14, Response
@@ -381,11 +387,17 @@ const PICTURES = {
     { id: '720HQ', name: '720p คุณภาพสูง', gives: 'ภาพนุ่มลงเมื่อเต็มจอ แต่ข้อมูลน้อย จึงค้างและกระตุกยากกว่า เหมาะกับ Wi-Fi หรือคอมรุ่นเก่า', data: 'ราว 5 GB ต่อชั่วโมง (11 Mbit/s)' },
     { id: '720', name: '720p', gives: 'สำหรับเน็ตช้า ภาพแตกง่ายและตัวหนังสือเล็กอ่านยาก', data: 'ราว 3 GB ต่อชั่วโมง (7 Mbit/s)' },
   ],
+  // What each asks for is PICTURE in src/ps.js. A PS5 sends no more than 1080p to Remote Play.
+  ps: [
+    { id: '1080HQ', name: '1080p คุณภาพสูง', gives: 'คมเต็มจอ Full HD และภาพแตกน้อยตอนขับเร็ว เน็ตต้องนิ่งทั้งฝั่งเครื่องและฝั่งคอม', data: 'ราว 9 GB ต่อชั่วโมง (20 Mbit/s)' },
+    { id: '1080', name: '1080p', gives: 'คมเต็มจอ Full HD แต่ภาพแตกเป็นช่องได้ตอนขับเร็วหรือระเบิด', data: 'ราว 7 GB ต่อชั่วโมง (15 Mbit/s)' },
+    { id: '720', name: '720p', gives: 'ภาพนุ่มลงเมื่อเต็มจอ แต่ข้อมูลน้อยและคอมทำงานเบา จึงค้างและกระตุกยากกว่า', data: 'ราว 4.5 GB ต่อชั่วโมง (10 Mbit/s)' },
+  ],
 };
 /** Ready choices for a player who would rather not weigh sizes. Each one sets every console. */
 const PICTURE_PRESETS = {
-  smooth: { name: 'เน้นความลื่นไหล', gives: 'ภาพ 720p ข้อมูลน้อยและคอมทำงานเบา จึงค้างและกระตุกยากกว่า แลกกับภาพที่นุ่มลงเมื่อเต็มจอ', xbox: '720HQ' },
-  sharp: { name: 'เน้นความสวยงาม', gives: 'ภาพละเอียดที่สุดที่เครื่องส่งได้ ต้องใช้เน็ตนิ่งและคอมที่ไหว ถ้าภาพกระตุกให้เลือกอีกแบบ', xbox: '1440' },
+  smooth: { name: 'เน้นความลื่นไหล', gives: 'ภาพ 720p ข้อมูลน้อยและคอมทำงานเบา จึงค้างและกระตุกยากกว่า แลกกับภาพที่นุ่มลงเมื่อเต็มจอ', xbox: '720HQ', ps: '720' },
+  sharp: { name: 'เน้นความสวยงาม', gives: 'ภาพละเอียดที่สุดที่เครื่องส่งได้ ต้องใช้เน็ตนิ่งและคอมที่ไหว ถ้าภาพกระตุกให้เลือกอีกแบบ', xbox: '1440', ps: '1080HQ' },
 };
 const LIMITS = {
   driveScale: [0.25, 3], flyScale: [0.25, 3],
@@ -396,8 +408,8 @@ const LIMITS = {
 // Escape is used by PadBridge itself; the others don't give reliable key-up events.
 const RESERVED = ['Escape', 'MetaLeft', 'MetaRight'];
 const MAX_PER_ACTION = 4;
-// Goes up when saved keys no longer fit: from 4 on they belong to commands, not to buttons.
-const REV = 4;
+// From 4 on saved keys belong to commands, not to buttons: older ones no longer fit. 5: Enter confirms on foot and in a vehicle.
+const KEPT = 4, REV = 5;
 
 const isObject = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
 const isValidCode = (c) => typeof c === 'string' && /^[A-Za-z0-9]{1,32}$/.test(c) && !RESERVED.includes(c);
@@ -421,9 +433,11 @@ function fillKeys(commands, given, used) {
 function sanitizeProfile(input) {
   const src = isObject(input) ? input : {};
   const rev = Number.isInteger(src.rev) ? src.rev : 1;
-  const given = rev >= REV && isObject(src.keys) ? src.keys : {};
+  const given = rev >= KEPT && isObject(src.keys) ? src.keys : {};
+  // A profile saved before Enter confirmed there has that command without a key, as it was then: it takes Enter, if that is free.
+  const saved = (id) => { const own = isObject(given[id]) ? given[id] : {}; return rev < 5 && own.CONFIRM?.length === 0 ? { ...own, CONFIRM: undefined } : own; };
 
-  const app = rev >= REV && isObject(src.app) ? { ...src.app } : {};
+  const app = rev >= KEPT && isObject(src.app) ? { ...src.app } : {};
   // Without a toggle there is no way to start capturing.
   if (!Array.isArray(app.TOGGLE) || !app.TOGGLE.some(isValidCode)) delete app.TOGGLE;
   // A shortcut added by an update must not take a key the user already bound to a command.
@@ -433,23 +447,27 @@ function sanitizeProfile(input) {
   }
   const appUsed = new Set();
   const appKeys = fillKeys(APP_ACTIONS, app, appUsed);
-  const keys = Object.fromEntries(LAYERS.map((id) => [id, fillKeys(commandsOf(id), isObject(given[id]) ? given[id] : {}, new Set(appUsed))]));
+  const keys = Object.fromEntries(LAYERS.map((id) => [id, fillKeys(commandsOf(id), saved(id), new Set(appUsed))]));
 
   let m = isObject(src.mouse) ? src.mouse : {};
   // Before revision 2, without a calibration, the rest was tuned by eye against other numbers.
   if (rev < 2 && !m.calibrated) m = { dpi: m.dpi, invertY: m.invertY };
   const mouse = { ...MOUSE };
   for (const [key, [min, max]] of Object.entries(LIMITS)) {
-    if (['verticalTurn', 'adsTurn'].includes(key) && rev < REV) continue;   // used to be measured, badly
+    if (['verticalTurn', 'adsTurn'].includes(key) && rev < KEPT) continue;   // used to be measured, badly
     if (Number.isFinite(m[key])) mouse[key] = Math.min(max, Math.max(min, m[key]));
   }
   for (const key of ['invertY', 'calibrated', 'lowLatency', 'uncoalesced', 'steerAtOnce', 'autoBreakIn', 'hudOCR', 'thaiSubs']) if (typeof m[key] === 'boolean') mouse[key] = m[key];
 
   const chosen = isObject(src.picture) ? src.picture : {};
-  const picture = Object.fromEntries(Object.entries(PICTURES).map(([console, sizes]) => [console, (sizes.find(({ id }) => id === chosen[console]) ?? sizes[0]).id]));
+  const picture = Object.fromEntries(Object.entries({ xbox: 'auto', ps: '1080' }).map(([console, usual]) =>
+    [console, PICTURES[console].find(({ id }) => id === chosen[console])?.id ?? usual]));
 
   return { name: 'GTA VI', rev: REV, app: appKeys, keys, mouse, picture };
 }
+
+// The models of PlayStation that have a picture. Neither PSN nor the console says which one it is, so the player does.
+const PS_MODELS = ['disc', 'digital', 'pro'];
 
 /**
  * Turn untrusted input (disk, import, IPC) into a complete, conflict-free config. The file still
@@ -457,7 +475,14 @@ function sanitizeProfile(input) {
  */
 function sanitize(input) {
   const given = isObject(input) && isObject(input.profiles) ? input.profiles : {};
-  return { version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) } };
+  const models = isObject(input) && isObject(input.psModels) ? input.psModels : {};
+  return {
+    version: 2, active: 'gta6', profiles: { gta6: sanitizeProfile(given.gta6) },
+    // The console to play on. The keys and the mouse are the same for both.
+    platform: input?.platform === 'ps' ? 'ps' : 'xbox',
+    // Which picture goes with a PlayStation, by its name; one that is not here has the first model.
+    psModels: Object.fromEntries(Object.entries(models).filter(([name, model]) => name.length <= 64 && PS_MODELS.indexOf(model) > 0).slice(0, 32)),
+  };
 }
 
 /** What goes into the file: only what the player changed, so that better defaults of a later version reach everybody. */
@@ -468,4 +493,4 @@ function changes(config) {
   return { ...config, profiles: { gta6 } };
 }
 
-module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, LIMITS, PICTURES, PICTURE_PRESETS, RESERVED, MAX_PER_ACTION, sanitize, changes };
+module.exports = { BUTTONS, APP_ACTIONS, COMMANDS, LAYERS, commandsOf, commandsFor, LIMITS, PICTURES, PICTURE_PRESETS, RESERVED, MAX_PER_ACTION, PS_MODELS, sanitize, changes };

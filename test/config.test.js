@@ -6,11 +6,21 @@ const { COMMANDS, LAYERS, changes, commandsOf, sanitize, PICTURES, PICTURE_PRESE
 /** What the app makes of a saved GTA VI profile. */
 const read = (profile) => sanitize({ profiles: { gta6: { rev: 4, ...profile } } }).profiles.gta6;
 
+test('Enter confirms on foot and in a vehicle too, also for a profile saved before it did', () => {
+  const fresh = sanitize().profiles.gta6;
+  for (const layer of ['foot', 'drive', 'fly']) assert.deepEqual(fresh.keys[layer].CONFIRM, ['Enter'], layer);
+  const old = read({ keys: { foot: { CONFIRM: [], JUMP: ['KeyN'] }, drive: { CONFIRM: [] } } });       // revision 4, as it was saved
+  assert.deepEqual([old.keys.foot.CONFIRM, old.keys.drive.CONFIRM, old.keys.foot.JUMP], [['Enter'], ['Enter'], ['KeyN']]);
+  assert.deepEqual(read({ keys: { foot: { CONFIRM: [], JUMP: ['Enter'] } } }).keys.foot.CONFIRM, [], 'not when the player gave Enter to something else');
+  const emptied = sanitize({ profiles: { gta6: { ...old, keys: { ...old.keys, foot: { ...old.keys.foot, CONFIRM: [] } } } } }).profiles.gta6;
+  assert.deepEqual(emptied.keys.foot.CONFIRM, [], 'taken away after that, it stays away');
+});
+
 test('every command has a key or is done by another one, and no key is used twice in a situation', () => {
   const p = sanitize().profiles.gta6;
   for (const layer of LAYERS) {
-    // Escape opens the menu of the game, and Space is A.
-    for (const [id, codes] of Object.entries(p.keys[layer])) assert.ok(codes.length || (['foot', 'drive', 'fly'].includes(layer) && ['PAUSE', 'CONFIRM'].includes(id)), `${layer} ${id}`);
+    // Escape opens the menu of the game.
+    for (const [id, codes] of Object.entries(p.keys[layer])) assert.ok(codes.length || (['foot', 'drive', 'fly'].includes(layer) && id === 'PAUSE'), `${layer} ${id}`);
     const codes = [...Object.values(p.keys[layer]), ...Object.values(p.app)].flat();
     assert.deepEqual(codes.filter((c, i) => codes.indexOf(c) !== i), []);
     const ids = commandsOf(layer).map(({ id }) => id);
@@ -93,6 +103,13 @@ test('the size of the picture is one of those the page of Xbox knows, and the pa
   for (const picture of [undefined, null, 'x', { xbox: '4320' }, { xbox: 1080 }, { xbox: 'toString' }]) assert.equal(read({ picture }).picture.xbox, 'auto');
   const saved = JSON.parse(JSON.stringify(changes({ ...sanitize(), profiles: { gta6: read({ picture: { xbox: '720HQ' } }) } })));
   assert.equal(sanitize(saved).profiles.gta6.picture.xbox, '720HQ');
+  // A PlayStation has no page that decides: 1080p, as Sony's own app asks for.
+  assert.equal(read({}).picture.ps, '1080');
+  for (const { id } of PICTURES.ps) assert.deepEqual(read({ picture: { ps: id } }).picture, { xbox: 'auto', ps: id });
+  for (const ps of [undefined, 'auto', '1440', 720]) assert.equal(read({ picture: { ps } }).picture.ps, '1080');
+  // The page has a place for the sizes of every console: without one it would not open at all.
+  const page = require('node:fs').readFileSync(require('node:path').join(__dirname, '../src/settings/index.html'), 'utf8');
+  for (const console of Object.keys(PICTURES)) assert.match(page, new RegExp(`<fieldset data-console="${console}">`));
   // What each one gives is told beside it, and each of the two ready choices sets every console to a size of its own.
   for (const { id, name, gives, data } of Object.values(PICTURES).flat()) assert.ok(name && gives.length > 20 && (id === 'auto' || /GB .*Mbit\/s/.test(data)), id);
   assert.deepEqual(Object.keys(PICTURE_PRESETS), ['smooth', 'sharp']);

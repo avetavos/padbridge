@@ -22,6 +22,7 @@
     "look": "electron scripts/read.js look",
     "live": "node scripts/live.js",
     "predist:mac": "npm run build:mouse",
+    "predist:win": "npm run build:mouse win32",
     "test": "node --test",
     "subs:server": "cd server && npx --yes wrangler@4 deploy && npx --yes wrangler@4 d1 execute padbridge-subtitles --remote --yes --file schema.sql && npx --yes wrangler@4 secret put SUB_KEY",
     "subs:look": "node scripts/subtitle-look.js",
@@ -42,8 +43,11 @@
     "productName": "PadBridge",
     "files": [
       "src/**/*",
-      "!src/native/*.m",
+      "!src/native/*.{c,gyp,m}",
       "package.json"
+    ],
+    "asarUnpack": [
+      "src/native/*.node"
     ],
     "directories": {
       "buildResources": "build"
@@ -69,9 +73,6 @@
       "allowToChangeInstallationDirectory": true
     },
     "mac": {
-      "asarUnpack": [
-        "src/native/*.node"
-      ],
       "target": [
         {
           "target": "dmg",

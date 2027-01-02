@@ -1,0 +1,10 @@
+ps5-disc.svg, ps5-digital.svg, ps5-pro.svg: the pictures of the consoles in the list of consoles
+
+  Of:       PlayStation 5 with a disc drive, PlayStation 5 Digital Edition and PlayStation 5 Pro
+  From:     product pictures of Sony Interactive Entertainment, as the shop dutyvalue.com shows them
+  Changed:  the background cut away (and the controller beside the Pro), the outline traced as a curve,
+            the picture put inside that outline in an SVG file
+
+These pictures are Sony's. They are here so that the player sees which console is which. No licence of
+this repository covers them. PlayStation, PS5 and DualSense are trademarks of Sony Interactive
+Entertainment, which has no part in PadBridge.

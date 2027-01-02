@@ -153,8 +153,8 @@ const LETTERS = {
   U: '##..##|##..##|##..##|##..##|##..##|##..##|##..##|######|.####.',
   X: '##.##|##.##|####.|.###.|.###.|####.|##.##|##.##|##.##',
 };
-/** A prompt in the bottom right corner: a word, dark around its letters, and a white disc with a B. */
-function prompt(word, { light = 235, behind = 60, noise = 12 } = {}) {
+/** A prompt in the bottom right corner: a word, dark around its letters, and a white disc with a B, or with the circle of a PlayStation. */
+function prompt(word, { light = 235, behind = 60, noise = 12, circle = false } = {}) {
   const random = randomizer(7);
   const grey = Uint8Array.from({ length: 800 }, () => behind + random() * noise);
   const lit = [];
@@ -166,7 +166,10 @@ function prompt(word, { light = 235, behind = 60, noise = 12 } = {}) {
   }
   const inside = '####|#..#|#..#|####|#..#|#..#|####'.split('|');
   for (let j = 1; j <= 13; j++) {
-    for (let i = 36; i <= 49; i++) if (Math.hypot(i - 42.5, j - 7) < 6.9 && inside[j - 4]?.[i - 41] !== '#') lit.push([i, j]);
+    for (let i = 36; i <= 49; i++) {
+      const far = Math.hypot(i - 42, j - 7);
+      if (circle ? far < 6.6 && !(far > 3.3 && far < 4.7) : Math.hypot(i - 42.5, j - 7) < 6.9 && inside[j - 4]?.[i - 41] !== '#') lit.push([i, j]);
+    }
   }
   if (word) {
     for (const [i, j] of lit) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) grey[(j + dy) * 50 + i + dx] = 20;
@@ -196,6 +199,13 @@ test('BACK, EXIT, CLOSE MENU and the NO of a question tell that something is ope
     for (const word of ['DROP', 'TAXI', 'ROPE', 'PUTON', 'ON', 'NOD', 'RUNTO', '']) assert.equal(findExit(prompt(word, { behind })), false, `${word} on ${behind}`);
   }
   assert.equal(findExit(new Uint8Array(800).fill(255)), false);
+});
+
+test('a PlayStation says the same with its circle where an Xbox has the B', () => {
+  for (const behind of [20, 60, 150]) {
+    for (const word of ['BACK', 'EXIT', 'MENU', 'NO']) assert.equal(findExit(prompt(word, { behind, circle: true })), true, `${word} on ${behind}`);
+    for (const word of ['DROP', 'TAXI', 'ROPE', 'ON', 'RUNTO']) assert.equal(findExit(prompt(word, { behind, circle: true })), false, `${word} on ${behind}`);
+  }
 });
 
 test('the weapon wheel: which place is chosen, and which have something in them', () => {
@@ -375,12 +385,12 @@ test('a video frame is drawn once, because each draw converts all of it again', 
 // ── Reading the stream ──
 const sources = ['prompts', 'screen'].map((name) => readFileSync(require.resolve(`../src/${name}`), 'utf8'));
 /** Run the generated worker on demand, so that the stream can change in the middle of a read. */
-function watcher(t, blocked = false, recognition, report) {
+function watcher(t, blocked = false, recognition, report, ps) {
   t.mock.timers.enable({ apis: ['setTimeout', 'setInterval'] });
   const work = [], seen = [], reads = [], frames = [];
   let closed = 0, now = 0;
   const video = { videoWidth: 1920, videoHeight: 1080, srcObject: { active: true, getVideoTracks: () => [{}] }, requestVideoFrameCallback: (fn) => { frames.push(fn); } };
-  const s = { video, work, seen, reads, sweeps: [], rows: [], wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
+  const s = { video, work, seen, reads, sweeps: [], rows: [], scripts: [], wait: 0, also: { ring: false, words: !!recognition }, get closed() { return closed; } };
   const pad = { watching: () => s.wait, choosing: () => false, pressing: () => ['LT'], looksFor: () => s.also, gameState: () => s.state(), saw: (result) => { seen.push(result); s.saw?.(result); } };
   class OffscreenCanvas {
     constructor(width, height) { Object.assign(this, { width, height }); }
@@ -401,6 +411,7 @@ function watcher(t, blocked = false, recognition, report) {
   }
   class Worker {
     constructor(script) {
+      s.scripts.push(script);
       if (blocked) { work.push(() => this.onerror()); return; }
       this.self = { postMessage: (data) => queueMicrotask(() => this.onmessage({ data })) };
       runInNewContext(script, { self: this.self, OffscreenCanvas });
@@ -421,7 +432,7 @@ function watcher(t, blocked = false, recognition, report) {
     VideoFrame: class { close() { closed++; } },
   };
   runInNewContext(sources.join('\n').replaceAll("'use strict';", ''), world);
-  s.label = world.watchScreen(pad, () => s.video, undefined, recognition, report);
+  s.label = world.watchScreen(pad, () => s.video, undefined, recognition, report, ps);
   s.tick = async (ms) => { now += ms; t.mock.timers.tick(ms); await setImmediate(); };
   s.frame = async () => { for (const fn of frames.splice(0)) fn(); await setImmediate(); };
   s.finish = async () => { work.shift()(); await setImmediate(); };
@@ -429,6 +440,18 @@ function watcher(t, blocked = false, recognition, report) {
   s.picture = async (ms = 100) => { await s.tick(ms); await s.frame(); if (work.length) await s.finish(); };
   return s;
 }
+
+test('a PlayStation gets the matcher of its own buttons, here and in the worker', async (t) => {
+  const asked = [];
+  for (const ps of [true, undefined]) createScan(PARTS, (which) => { asked.push(which); return () => []; }, ps);
+  assert.deepEqual(asked, [true, undefined]);
+  for (const ps of [true, undefined]) {
+    const s = watcher(t, false, undefined, undefined, ps);
+    await s.tick(500);                                            // notices the video, and starts the worker
+    assert.equal(s.scripts.length > 0 && s.scripts.every((script) => script.includes(`}, ${!!ps});`)), true, `the worker is made with ${!!ps}`);
+    t.mock.timers.reset();
+  }
+});
 
 test('every frame is looked at while something is changing, one at a time', async (t) => {
   const s = watcher(t);
@@ -553,6 +576,27 @@ test('a computer that is quick goes through all of the picture for new buttons a
   s.label('auto', {});
   await s.tick(500);
   assert.deepEqual([s.rows[0], await rows(20), await rows(8), await rows(25), await rows(40)], [1, 1, 4, 4, 1]);
+});
+test('a picture that stands still is read all the same: a PlayStation sends none while nothing moves', async (t) => {
+  const s = watcher(t);
+  await s.tick(500);                                              // notices the video: a page is fading in
+  assert.equal(s.work.length, 1);
+  await s.tick(30);
+  await s.frame();                                                // the page as it stays comes during that read, and is the last
+  await s.tick(30);
+  await s.finish();
+  assert.equal(s.seen.length, 1);
+  await s.tick(200);
+  assert.equal(s.work.length, 1, 'what stands on the screen is read, without a new picture');
+  await s.finish();
+  assert.equal(s.seen.length, 2);
+  s.wait = 90;
+  await s.tick(300);
+  assert.equal(s.work.length, 1, 'and again, as often as when pictures come');
+  await s.finish();
+  s.wait = null;
+  await s.tick(300);
+  assert.equal(s.work.length, 0, 'not when nobody needs to know');
 });
 test('a stream that changed during the read, or a picture that is too old, does not count', async (t) => {
   const s = watcher(t);

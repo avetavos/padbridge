@@ -1,0 +1,32 @@
+name: Keys
+
+# Presses real keys on a Windows and on a Mac: what the system makes of them does not show in `npm test`.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths: ['src/native/*', 'scripts/build-mouse.js', 'scripts/try-keys.js', '.github/workflows/keys.yml']
+
+permissions:
+  contents: read
+
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix: { os: [windows-latest, macos-latest] }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: npm run build:mouse
+      # Ctrl+Space changes the language there, as it does for whoever has two.
+      - if: runner.os == 'macOS'
+        run: defaults write com.apple.symbolichotkeys AppleSymbolicHotKeys -dict-add 60 '<dict><key>enabled</key><true/><key>value</key><dict><key>type</key><string>standard</string><key>parameters</key><array><integer>32</integer><integer>49</integer><integer>262144</integer></array></dict></dict>'
+      - run: npx electron scripts/try-keys.js
+      # For an installer made on a Mac, which cannot build it.
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        with: { name: keys-win32, path: src/native/keys-win32.node, if-no-files-found: error }

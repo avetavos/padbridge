@@ -35,12 +35,21 @@
       <h1>GTA VI</h1>
       <p>ปุ่มเหมือน GTA V บน PC และเปลี่ยนชุดให้เองตามที่เห็นบนจอ ทั้งเดินเท้า ขับรถ บิน เมนู แผนที่ มือถือ และหน้า Home ของ Xbox</p>
       <div class="actions">
+        <select id="platform" aria-label="เครื่องที่จะเล่น" title="ปุ่มและเมาส์เป็นชุดเดียวกันทั้งสองเครื่อง">
+          <option value="xbox">Xbox</option>
+          <option value="ps">PlayStation</option>
+        </select>
         <button id="play" class="primary">เปิด Remote Play</button>
         <button id="goSetup">ตั้งปุ่ม</button>
+      </div>
+      <div id="ps" hidden>
+        <p id="psState"></p>
+        <p>กด "เปิด Remote Play" แล้วลงชื่อเข้าใช้ PlayStation Network และเลือกเครื่องในหน้าต่างเล่น</p>
       </div>
       <h2>ระหว่างเล่น</h2>
       <ul>
         <li><kbd data-key="TOGGLE"></kbd> จับหรือปล่อยเมาส์, Esc เปิดเมนูของเกมหรือย้อนกลับ, <kbd data-key="OVERLAY"></kbd> ดูผังปุ่มของสถานการณ์นั้น</li>
+        <li>ตอนเต็มจอ ปุ่มทั้งหมดเข้าเกมอย่างเดียว จะสลับไปโปรแกรมอื่นให้กด <kbd data-key="TOGGLE"></kbd> ก่อน</li>
         <li>ถ้าแอปเลือกชุดปุ่มผิด กด <kbd data-key="PLACE"></kbd> เดินเท้าหรือรถ, <kbd data-key="FLY"></kbd> เครื่องบิน, <kbd data-key="POINTER"></kbd> เมนู</li>
       </ul>
       <p id="calState"></p>
@@ -156,8 +165,11 @@
       <h1>ภาพ</h1>
       <p>เลือกว่าให้เครื่องส่งภาพละเอียดแค่ไหนมาให้เล่น ยิ่งละเอียดยิ่งคม แต่ใช้เน็ตและแรงคอมมากขึ้น ถ้าภาพค้างหรือกระตุก ให้ลดลงทีละขั้น</p>
       <div id="presets"></div>
-      <fieldset data-console="xbox"><legend>Xbox</legend></fieldset>
-      <p>เปลี่ยนระหว่างเล่นได้ ค่าที่เลือกที่นี่ใช้แทนค่าในหน้าเว็บของ Xbox ดูขนาดภาพที่ได้จริงด้วย <kbd data-key="STATS"></kbd></p>
+      <div id="sizes">
+        <fieldset data-console="xbox"><legend>Xbox</legend><p>เปลี่ยนระหว่างเล่นได้ ใช้แทนค่าในหน้าเว็บของ Xbox</p></fieldset>
+        <fieldset data-console="ps"><legend>PlayStation</legend><p>ถ้าเปลี่ยนระหว่างเล่น ค่าใหม่ใช้เมื่อเชื่อมต่อครั้งถัดไป</p></fieldset>
+      </div>
+      <p>ดูขนาดภาพที่ได้จริงระหว่างเล่นด้วย <kbd data-key="STATS"></kbd></p>
     </section>
   </main>
 

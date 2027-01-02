@@ -1,0 +1,98 @@
+/* The colours and shapes are those of the PS App, measured from the owner's pictures of it: page #121314, card
+   #1c1d1f, the chosen thing #2c2d33, words white and #a4a7ad, blue #249cff, and the green of "online" #0dd474.
+   What comes next is a white pill, as the button in focus is on the console. Sony's own font is not ours to use. */
+html, body { height: 100%; margin: 0; background: #000; overflow: hidden; color-scheme: dark; }
+video { width: 100%; height: 100%; object-fit: contain; }
+/* What the page says is in the middle of the window, and what the player can do about it hangs under the words. */
+#status { position: fixed; inset: 50% 0 auto; transform: translateY(-50%); padding: 0 32px; text-align: center; }
+#note { margin: 0; color: #fff; font: 16px/1.6 system-ui, sans-serif; }
+#failed { position: absolute; inset: 100% 0 auto; margin: 26px 0 0; }
+
+button { font: 600 15px/1.4 system-ui, sans-serif; color: #fff; background: none; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 999px; padding: 9px 22px; cursor: pointer; }
+button:hover:enabled { border-color: #fff; background: rgba(255, 255, 255, 0.1); }
+button:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+#signin, #retry, #pin button:not(#leave), #consoles em { color: #121314; background: #fff; border-color: #fff; }
+#signin:hover, #retry:hover, #pin button:not(#leave):hover, #consoles .play:hover:enabled em { background: #d9dce2; border-color: #d9dce2; }
+
+/* While a console is being reached: blue light drifts behind the words, as the console itself glows blue while it
+   starts. The window must never look stuck, and the owner wants no bar or spinner beside the light. Each light goes
+   there and back (alternate), so the motion has no place where it starts over. */
+body:is(.waiting, .failed) { background: none; }   /* the light is behind the body, on the dark of the page */
+body:is(.waiting, .failed)::before, body:is(.waiting, .failed)::after { content: ''; position: fixed; inset: -25%; z-index: -1; pointer-events: none; will-change: transform; }
+body:is(.waiting, .failed)::before { background: radial-gradient(closest-side, rgba(0, 112, 209, 0.6), rgba(0, 67, 156, 0.2) 55%, transparent 78%) 15% 85% / 72% 72% no-repeat, #121314; animation: drift 4s ease-in-out infinite alternate; }
+body:is(.waiting, .failed)::after { background: radial-gradient(closest-side, rgba(47, 140, 255, 0.36), rgba(0, 67, 156, 0.14) 55%, transparent 78%) 88% 12% / 60% 60% no-repeat; animation: drift 6s ease-in-out infinite alternate-reverse; }
+@keyframes drift { from { transform: translate3d(-7%, 5%, 0) scale(1); } to { transform: translate3d(9%, -7%, 0) scale(1.3); } }
+body:is(.waiting, .failed) #note { font-size: 20px; font-weight: 300; }
+@keyframes breathe { from { opacity: 0.45; } to { opacity: 1; } }
+/* For those who asked for less motion: the light stays where it is, and only brightens and dims. */
+@media (prefers-reduced-motion: reduce) {
+  body:is(.waiting, .failed)::before, body:is(.waiting, .failed)::after { animation: breathe 3s ease-in-out infinite alternate; }
+}
+/* A try that failed: the same light, stopped where it was when the try ended (the owner's wish). The last picture of
+   the game goes, and two buttons say what can come next. This rule is after every rule that sets the animation. */
+body.failed::before, body.failed::after { animation-play-state: paused; }
+body.failed video { display: none; }
+body.failed #note { font-size: 17px; font-weight: 400; max-width: 38em; margin: 0 auto; text-wrap: balance; }
+#failed button { margin: 0 4px; }
+/* The console wants the login passcode of its user: four digits, which it takes from the pad, and here from the keys. */
+#pin { position: absolute; inset: 100% 0 auto; margin: 26px 0 0; }
+#digits { display: block; width: 7em; margin: 0 auto 22px; padding: 10px 0 10px 0.6em; font: 600 24px/1.3 system-ui, sans-serif; letter-spacing: 0.6em; text-align: center; color: #fff; background: #1c1d1f; border: 1px solid rgba(255, 255, 255, 0.5); border-radius: 12px; }
+#digits:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+#pin button { margin: 0 4px; }
+
+/* Before the game there is no picture: the dark page of the PS App. */
+body.choosing { background: #121314; overflow: auto; }
+body.choosing video { display: none; }
+body.choosing #status { inset: 40% 0 auto; transform: none; }
+#signin { position: fixed; inset: 52% 0 auto; margin: 0 auto; width: max-content; }
+#pick[hidden], #signin[hidden] { display: none; }
+
+/* The bottom of the window belongs to the app's own hints, so the list ends above them. */
+#pick { box-sizing: border-box; max-width: 1040px; margin: 0 auto; padding: 56px 48px 120px; color: #fff; font: 15px/1.6 system-ui, sans-serif; }
+#pick header { display: flex; align-items: center; justify-content: space-between; gap: 24px; margin: 0 0 28px; }
+#pick h1 { margin: 0; font-size: 34px; font-weight: 300; line-height: 1.25; }
+/* Who is signed in, as on the first page of the PS App: the picture of the profile in a circle, and the name. It is
+   the button of a menu (a popover, which closes by itself), hung under it by its right edge. */
+#me { display: flex; align-items: center; gap: 12px; padding: 4px 16px 4px 4px; font-size: 16px; font-weight: 400; border-color: transparent; overflow-wrap: anywhere; anchor-name: --me; }
+#me:has(img[hidden]) { padding: 10px 16px; }
+#me:hover, #me:has(+ #account:popover-open) { background: #1c1d1f; border-color: rgba(255, 255, 255, 0.14); }   /* the circle of the picture still shows on this */
+#me::after { content: ''; flex: none; border: 5px solid transparent; border-top-color: #a4a7ad; border-bottom: 0; }   /* it opens downwards */
+#me img[hidden] { display: none; }
+#me img { flex: none; border-radius: 50%; object-fit: cover; background: #2c2d33; }
+#account { position-anchor: --me; inset: auto; top: anchor(bottom); right: anchor(right); margin: 8px 0 0; padding: 8px; min-width: 230px; color: #fff; background: #1c1d1f; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 12px; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.6); }
+#account button { display: block; width: 100%; padding: 10px 14px; text-align: left; font-weight: 400; border-color: transparent; border-radius: 8px; }
+#account button:hover { background: #2c2d33; }
+#consoles { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 20px; }
+/* A card is the button that plays, and on its corner the small one that says which model the picture shows. */
+#consoles div { position: relative; display: grid; }
+#consoles div:only-child { grid-column: 1 / -1; }
+#consoles .model { position: absolute; top: 12px; left: 12px; padding: 4px 12px; font-size: 12px; background: rgba(0, 0, 0, 0.72); border-color: rgba(255, 255, 255, 0.22); }
+#consoles .model:hover { background: #2c2d33; border-color: #fff; }
+#consoles .model::after { content: 'เปลี่ยน'; margin-left: 8px; color: #249cff; }
+#consoles .play { display: grid; justify-items: start; align-content: start; padding: 0 0 24px; overflow: hidden; text-align: left; font-weight: 400; background: #1c1d1f; border-color: transparent; border-radius: 12px; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45); }
+#consoles .play:hover:enabled { background: #242528; border-color: rgba(255, 255, 255, 0.6); }
+#consoles .play:disabled { cursor: default; }
+/* The console stands in blue light from below, as the things in the app's display case do. */
+#consoles img { box-sizing: border-box; display: block; width: 100%; height: 240px; margin-bottom: 18px; padding: 14px 0; object-fit: contain; background: radial-gradient(90% 80% at 50% 112%, rgba(36, 111, 201, 0.7), transparent 72%), #0b0c0c; }
+#consoles .play:disabled img { opacity: 0.4; filter: grayscale(1); }
+#consoles b { padding: 0 24px; font-size: 22px; font-weight: 600; line-height: 1.3; overflow-wrap: anywhere; }
+/* The state of the console: a dot of its colour and the word for it, then what that means for a click. */
+#consoles small { margin-top: 6px; padding: 0 24px; font-size: 14px; font-weight: 600; }
+#consoles span { margin-top: 2px; padding: 0 24px; color: #a4a7ad; font-size: 13px; line-height: 1.5; }
+#consoles small::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #8b8e94; }
+#consoles small.on::before { background: #0dd474; }
+#consoles small.rest::before { background: #f0a23b; }   /* the orange of the console's own light in rest mode */
+#consoles small.away::before { background: #249cff; }
+#consoles small.lost::before { background: #ff5c5c; }
+#consoles em { margin: 18px 24px 0; padding: 9px 24px; border: 1px solid #fff; border-radius: 999px; font-style: normal; font-weight: 600; }
+/* One console, the usual case: the picture beside the words, across the whole width. */
+#consoles div:only-child .play { grid-template: 1fr auto auto auto auto 1fr / minmax(220px, 36%) 1fr; padding: 0; }
+#consoles div:only-child .play img { grid-area: 1 / 1 / -1 / 2; height: 300px; margin: 0; }
+#consoles div:only-child .play b { grid-area: 2 / 2; font-size: 30px; }
+#consoles div:only-child .play small { grid-area: 3 / 2; font-size: 15px; }
+#consoles div:only-child .play span { grid-area: 4 / 2; font-size: 14px; }
+#consoles div:only-child .play em { grid-area: 5 / 2; }
+
+/* signin.html: our own words above Sony's page. */
+#hint { margin: 0; padding: 10px 16px; color: #a4a7ad; font: 13px/1.5 system-ui, sans-serif; }
+#hint b { color: #fff; }

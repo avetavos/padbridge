@@ -3,6 +3,7 @@
 //   npm run look -- drive a.jpg b.png      what it sees; the pictures with the labels on them go to dist/look
 //                                          (foot, drive, fly, menu or map: whose keys are on the labels)
 //   npm run look -- foot LT a.jpg b.jpg    the same while LT is held; the pictures follow one another, as in a video
+//   npm run look -- ps menu a.png          the same for a picture of a PlayStation, which draws its own buttons
 //   npm run look                           the same with a scene drawn here, for when there is no picture of the game
 //   npm run bench:read                     how long that takes in a video, in scenes drawn here
 //   npm run bench:read -- d07344f a.jpg    the same next to the code of a commit, in your own pictures
@@ -16,7 +17,7 @@ const { forComputer } = require('../src/keynames');
 
 const root = path.join(__dirname, '..');
 const [mode, ...given] = process.argv.slice(2);
-const files = given.filter((name) => fs.existsSync(name)), words = given.filter((name) => !fs.existsSync(name));
+const files = given.filter((name) => fs.existsSync(name)), words = given.filter((name) => !fs.existsSync(name) && name !== 'ps'), ps = given.includes('ps');
 /** A file of the app: the one of now, or of a commit. */
 const code = (name, commit) => (commit ? execFileSync('git', ['show', `${commit}:src/${name}`], { cwd: root, encoding: 'utf8' }) : fs.readFileSync(path.join(root, 'src', name), 'utf8'));
 
@@ -62,14 +63,14 @@ function setUp() {
 }
 
 /** In the window: reads a picture as if the video stood still, and puts the labels on it. */
-async function look(screen, prompts, keys, file, labels, down) {
+async function look(screen, prompts, keys, file, labels, down, ps) {
   const canvas = document.querySelector('canvas') ?? document.body.appendChild(document.createElement('canvas'));
   document.body.style.margin = 0;
   Object.assign(canvas, { width: 1920, height: 1080, videoWidth: 1920, videoHeight: 1080 });
   const paint = canvas.getContext('2d');
   if (file) paint.drawImage(await open(file), 0, 0, 1920, 1080); else drawn(paint);
   const { createScan, PARTS } = use(screen), { createMatcher, createLabels } = use(prompts);
-  globalThis.scan ??= createScan(PARTS, createMatcher);
+  globalThis.scan ??= createScan(PARTS, createMatcher, ps);
   let seen;
   for (let i = 0; i < 8; i++) seen = scan(canvas, { ...job, wheel: true, down }, () => {});       // each part of the picture twice
   globalThis.label?.(null);
@@ -225,13 +226,13 @@ app.whenReady().then(async () => {
   await run(setUp);
   if (mode !== 'look') await window.webContents.executeJavaScript(`globalThis.connect = ${connect}; 0`);
   if (mode === 'look') {
-    const world = await makeWorld(), [place = 'foot', ...down] = words;
+    const world = await makeWorld({}, { ps }), [place = 'foot', ...down] = words;
     if (place === 'map') world.api.saw({ ui: 'map' });
     else world.tap({ foot: 'F8', drive: 'F1', fly: 'F2', menu: 'F3' }[place]);
     if (place === 'foot') world.tap('F8');
     fs.mkdirSync(path.join(root, 'dist/look'), { recursive: true });
     for (const file of files.length ? files : [null]) {
-      const { marks, hits, ...seen } = await run(look, code('screen.js'), code('prompts.js'), forComputer(process.platform, code('keys.svg')).file, file && path.resolve(file), world.labels, down);
+      const { marks, hits, ...seen } = await run(look, code('screen.js'), code('prompts.js'), forComputer(process.platform, code('keys.svg')).file, file && path.resolve(file), world.labels, down, ps);
       console.log(`\n${file ?? 'drawn here'}: ${JSON.stringify(seen)}`);
       console.table(marks.map(({ button, x, y, size, dim, down: low, ring, held, said }) => ({ button, x: Math.round(x), y: Math.round(y), size: +size.toFixed(1), dim, down: low, ring, held, said })));
       await new Promise((done) => { setTimeout(done, 300); });               // drawn by then

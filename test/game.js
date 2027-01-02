@@ -19,6 +19,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
     near: false,               // close to the destination, where the cinematic camera shows the small map too
     route: false,              // on the way there: the map shows how far it is
     compass: false,            // with the compass on it does not: there is the line, and 'pink' once only the dot is left
+    touch: false,              // a PlayStation: the pad to touch opens the map, with no menu behind it
   };
   const later = [];
   const at = (ms, fn) => later.push([world.now + ms, fn]);
@@ -77,6 +78,7 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
       // Down and Menu together: the cinematic camera. In there, holding B lets the car drive itself.
       if (pressed('MENU') && on.has('DOWN') && game.place !== 'foot') game.scene = true;
       else if (pressed('MENU')) { game.done.push('pause'); go('pause', 260); }
+      if (pressed('VIEW') && game.touch) { game.done.push('map'); game.direct = true; go('map', 630); }
       if (game.scene && game.engine && on.has('B') && !game.turned && world.now - since.B > 1200) {
         game.turned = true;
         game.auto = !game.auto;
@@ -104,12 +106,12 @@ function startGame(world, { place = 'foot', vehicle = 'car', destination = false
         game.done.push(`weapon ${game.weapon}`);
       }
     } else if (open) {
-      const back = { pause: null, map: 'pause', list: 'map', page: 'pause', phone: null, shop: null }[game.screen];
+      const back = { pause: null, map: game.direct ? null : 'pause', list: 'map', page: 'pause', phone: null, shop: null }[game.screen];
       if (game.screen === 'counter') {                              // a shop that is only left by holding B
         if (on.has('B') && world.now - since.B > 800) { game.done.push('left'); go(null); }
       } else if (leaves) { game.done.push('back'); go(back, 230); }
-      else if (pressed('MENU') && game.screen !== 'phone') { game.done.push('close'); go(null); }
-      else if (pressed('A') && game.screen === 'pause') { game.done.push('map'); go('map', 630); }
+      else if (pressed('MENU') && game.screen !== 'phone' && !game.touch) { game.done.push('close'); go(null); }        // not known of a PlayStation
+      else if (pressed('A') && game.screen === 'pause') { game.done.push('map'); game.direct = false; go('map', 630); }
       else for (const id of ['A', 'X', 'UP', 'DOWN', 'LEFT', 'RIGHT']) if (pressed(id)) game.done.push(id);
     }
     game.axes = axes;
